@@ -148,6 +148,10 @@ const APP_ACCENT: Record<MarkId, string> = {
 
 /** The apps you can swipe through on the home bar (the ones with a full shell). */
 const SWIPE_HOMES: HomeId[] = ['one01', 'one', 'winzi', 'mixstar'];
+/** Center-logo carousel geometry: chip size, slot spacing, clip window. */
+const NAV_CHIP = 56;
+const NAV_SLOT = 70;
+const NAV_CLIP = 60;
 
 function Mark({ mark, size, accent, eye }: { mark: MarkId; size: number; accent: string; eye?: string }) {
   switch (mark) {
@@ -583,32 +587,58 @@ function MobileBottomBar({ th, tab, setTab, onSwitch, onSwipeApp, bottomInset }:
   // flips between that app's two neighbours.
   const swipeRef = useRef(onSwipeApp);
   swipeRef.current = onSwipeApp;
+  const animatingRef = useRef(false);
   const pan = useRef(
     PanResponder.create({
       // Capture so a clear sideways drag wins over the inner Pressable (tap/long-press)
-      onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.1,
-      onPanResponderMove: (_, g) => slideX.setValue(Math.max(-44, Math.min(44, g.dx))),
+      onMoveShouldSetPanResponderCapture: (_, g) => !animatingRef.current && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.1,
+      onPanResponderMove: (_, g) => slideX.setValue(Math.max(-NAV_SLOT, Math.min(NAV_SLOT, g.dx))),
       onPanResponderRelease: (_, g) => {
-        if (Math.abs(g.dx) > 46 || Math.abs(g.vx) > 0.45) swipeRef.current(g.dx < 0 ? 1 : -1); // left → next
-        Animated.spring(slideX, { toValue: 0, useNativeDriver: true, bounciness: 6, speed: 16 }).start();
+        const far = Math.abs(g.dx) > NAV_SLOT * 0.4 || Math.abs(g.vx) > 0.4;
+        if (far) {
+          // finish the card slide, swap the app at the end, then snap back to center
+          const dir: 1 | -1 = g.dx < 0 ? 1 : -1; // left → next
+          animatingRef.current = true;
+          Animated.timing(slideX, { toValue: dir === 1 ? -NAV_SLOT : NAV_SLOT, duration: 140, useNativeDriver: true }).start(() => {
+            swipeRef.current(dir);
+            slideX.setValue(0);
+            animatingRef.current = false;
+          });
+        } else {
+          Animated.spring(slideX, { toValue: 0, useNativeDriver: true, bounciness: 8, speed: 18 }).start();
+        }
       },
       onPanResponderTerminate: () => Animated.spring(slideX, { toValue: 0, useNativeDriver: true }).start(),
     }),
   ).current;
+  const ci = Math.max(0, SWIPE_HOMES.indexOf(th.homeId));
   return (
     <LinearGradient colors={[`${th.bg}00`, th.bg]} style={[styles.bottomBar, { paddingBottom: Math.max(bottomInset, 10) }]}>
       <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('market'); }}>
         <ShopIcon size={26} color={tab === 'market' ? th.text : th.muted} />
       </Pressable>
-      <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: slideX }] }}>
+      <Animated.View {...pan.panHandlers} style={styles.navCenterWrap}>
         <Pressable
-          style={styles.navCenterWrap}
           onPress={() => { haptic.select(); if (tab === 'home') onSwitch(); else setTab('home'); }}
           onLongPress={() => { haptic.press(); onSwitch(); }}
           delayLongPress={320}
         >
           <View style={[styles.navCenter, { opacity: tab === 'home' ? 1 : 0.5 }]}>
-            <Mark mark={th.mark} size={60} accent={th.homeId === 'one01' ? th.text : th.accent} eye={th.bg} />
+            <View style={styles.navClip} pointerEvents="none">
+              <Animated.View style={[styles.navStrip, { transform: [{ translateX: slideX }] }]}>
+                {[-1, 0, 1].map((k) => {
+                  const mk = SWIPE_HOMES[((ci + k) % 4 + 4) % 4] as MarkId;
+                  const chipBg = mk === 'one01' ? '#fff' : DARK_TILE;
+                  const peak = -k * NAV_SLOT; // slideX value at which this chip is centered
+                  const scale = slideX.interpolate({ inputRange: [peak - NAV_SLOT, peak, peak + NAV_SLOT], outputRange: [0.8, 1, 0.8], extrapolate: 'clamp' });
+                  return (
+                    <Animated.View key={k} style={[styles.navChip, { left: k * NAV_SLOT - NAV_CHIP / 2, backgroundColor: chipBg, transform: [{ scale }] }]}>
+                      <Mark mark={mk} size={36} accent={mk === 'one01' ? '#111318' : markAccent(mk)} eye={chipBg} />
+                    </Animated.View>
+                  );
+                })}
+              </Animated.View>
+            </View>
           </View>
         </Pressable>
       </Animated.View>
@@ -2385,6 +2415,9 @@ const styles = StyleSheet.create({
   navBtn: { width: 52, alignItems: 'center' },
   navCenterWrap: { alignItems: 'center' },
   navCenter: { alignItems: 'center', justifyContent: 'center', marginTop: -20 },
+  navClip: { width: NAV_CLIP, height: NAV_CHIP, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  navStrip: { position: 'absolute', left: NAV_CLIP / 2, top: 0, width: 0, height: NAV_CHIP },
+  navChip: { position: 'absolute', top: 0, width: NAV_CHIP, height: NAV_CHIP, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
 
   /* desktop nav */
   desktopNav: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 24 },
