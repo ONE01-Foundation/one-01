@@ -183,6 +183,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const pagerIndexRef = useRef(0);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // scroll offset of the pager, native-driven → each page scales as it leaves/enters
+  // centre (cards lifting on black = the "flow" feel), without any JS work per frame
+  const scrollX = useRef(new Animated.Value(0)).current;
   // the browser chrome (status bar + toolbar) blacks out WHILE you drag, then fades
   // back to the settled app's colour. Done imperatively (no React state) so it never
   // re-renders the screen mid-swipe — that re-render was the old jank.
@@ -364,6 +367,27 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     if (settleTimer.current) clearTimeout(settleTimer.current);
     commitPage(e.nativeEvent.contentOffset.x);
   };
+  // native-driven scroll → scrollX (powers the per-page scale). The JS listener (warm-mount
+  // + settle + chrome) is called through a ref so the Animated.event stays stable forever
+  // (no re-attach) yet always runs this render's handler (current width/homeId, no stale).
+  const scrollCbRef = useRef(onPagerScroll);
+  scrollCbRef.current = onPagerScroll;
+  // useNativeDriver:false so the value updates on web too (RNW's native path doesn't feed
+  // the JS value); the pages are kept-alive + memoised, so nothing re-renders during the
+  // scroll and the per-frame cost is just a scale setNativeProps — stays smooth.
+  const onPagerAnimatedScroll = useMemo(
+    () => Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: false, listener: (e: unknown) => scrollCbRef.current(e as { nativeEvent: { contentOffset: { x: number } } }) }),
+    [scrollX],
+  );
+  // a sideways flick on the floating logo pages to the adjacent app (same native glide
+  // as a screen swipe — scrollTo animates the pager, which drives scale + chrome + commit)
+  const flickApp = (dir: 1 | -1) => {
+    const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
+    const next = Math.max(0, Math.min(SWIPE_HOMES.length - 1, i + dir));
+    if (next === i) return;
+    ensureMounted(SWIPE_HOMES[next]);
+    pagerRef.current?.scrollTo({ x: next * width, animated: true });
+  };
   const buyPillar = (price: string, title: string, kind: 'market' | 'create'): boolean => {
     if (kind === 'create') { haptic.success(); showToast(`Opened “${title}” in Creator`); return true; }
     const n = parseInt(price.replace(/[^0-9]/g, ''), 10) || 0;
@@ -500,28 +524,38 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         <>
           {/* app pager: a NATIVE horizontal paging ScrollView of the shell screens. The
               swipe between apps is the browser/OS scroll itself — instant, flick-to-flick,
-              no JS commit and no lock (exactly like the wallet cards). Every page stays
-              mounted (keep-alive); market/create rides above the current one. */}
-          <ScrollView
+              no JS commit and no lock (like the wallet cards). Each page scales down as it
+              leaves centre (native-driven off scrollX) so the apps read as cards lifting on
+              black — the "flow". Every page stays mounted; market/create rides above. */}
+          <Animated.ScrollView
             ref={pagerRef}
             horizontal
             pagingEnabled
             showsHorizontalScrollIndicator={false}
             scrollEventThrottle={16}
             onScrollBeginDrag={onPagerBegin}
-            onScroll={onPagerScroll}
+            onScroll={onPagerAnimatedScroll}
             onMomentumScrollEnd={onPagerSettle}
             onScrollEndDrag={onPagerSettle}
             style={styles.flex}
           >
-            {SWIPE_HOMES.map((hid) => (
-              <View key={hid} style={{ width, height, backgroundColor: shellTheme(hid, appearance).bg, paddingTop: insets.top }}>
-                {mounted.includes(hid) ? (
-                  <HomePane hid={hid} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
-                ) : null}
-              </View>
-            ))}
-          </ScrollView>
+            {SWIPE_HOMES.map((hid, idx) => {
+              const scale = scrollX.interpolate({
+                inputRange: [(idx - 1) * width, idx * width, (idx + 1) * width],
+                outputRange: [0.9, 1, 0.9],
+                extrapolate: 'clamp',
+              });
+              return (
+                <Animated.View key={hid} style={{ width, height, transform: [{ scale }] }}>
+                  <View style={{ flex: 1, backgroundColor: shellTheme(hid, appearance).bg, paddingTop: insets.top }}>
+                    {mounted.includes(hid) ? (
+                      <HomePane hid={hid} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
+                    ) : null}
+                  </View>
+                </Animated.View>
+              );
+            })}
+          </Animated.ScrollView>
           {/* market / create of the current app sits above the pager */}
           {tab !== 'home' && (
             <View style={[styles.swipePane, { width, height, backgroundColor: th.bg, paddingTop: insets.top }]}>
@@ -531,8 +565,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
               <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
             </View>
           )}
-          {/* the persistent logo floats above — tap = switcher / home (the swipe pages the ScrollView) */}
-          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} bottomInset={insets.bottom} />
+          {/* the persistent logo floats above — tap = switcher / home, sideways flick = page apps */}
+          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onFlick={flickApp} bottomInset={insets.bottom} />
         </>
       )}
 
@@ -723,13 +757,20 @@ function MobileBottomBar({ th, tab, setTab, bottomInset }: { th: ShellTheme; tab
   );
 }
 
-/** The single persistent logo — floats above the app pager as the anchor. Tap opens
- *  the switcher (or returns home when on market/create); the sideways swipe between
- *  apps is the pager's own native scroll, not this handle. */
-function FloatingLogo({ th, isHome, onHome, onSwitch, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; bottomInset: number }) {
+/** The single persistent logo — floats above the app pager as the anchor + a swipe
+ *  handle. Tap opens the switcher (or returns home when on market/create); a sideways
+ *  flick on it pages to the adjacent app (same native glide as swiping the screen). */
+function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onFlick: (dir: 1 | -1) => void; bottomInset: number }) {
+  const flickRef = useRef(onFlick); flickRef.current = onFlick;
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
+      onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 40 || Math.abs(g.vx) > 0.3) flickRef.current(g.dx < 0 ? 1 : -1); },
+    }),
+  ).current;
   return (
     <View pointerEvents="box-none" style={[styles.floatLogoBar, { paddingBottom: Math.max(bottomInset, 10) }]}>
-      <View style={styles.navCenterWrap}>
+      <View {...pan.panHandlers} style={styles.navCenterWrap}>
         <Pressable
           onPress={() => { haptic.select(); if (isHome) onSwitch(); else onHome(); }}
           onLongPress={() => { haptic.press(); onSwitch(); }}
