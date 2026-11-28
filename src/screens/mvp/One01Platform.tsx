@@ -315,10 +315,17 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       swipeAnimating.current = true;
       // a no-bounce spring carries the finger's momentum and decelerates smoothly
       Animated.spring(swipeX, { toValue: dir === 1 ? -span : span, useNativeDriver: true, speed: 12, bounciness: 0, overshootClamping: true }).start(() => {
-        cycleHome(dir);       // the incoming card already shows this app's real content
-        swipeX.setValue(0);
-        swipeAnimating.current = false;
-        endSwipe();
+        // The card sits off-screen at ∓span and the incoming card is centred. Swap the
+        // app NOW (the current card re-renders to it while still off-screen — never the
+        // OLD app at centre), then on the NEXT frame — once React has committed it —
+        // snap the card back to 0 and drop the incoming card. This ordering kills the
+        // native "see the previous app → flick back → flick again" glitch.
+        cycleHome(dir);
+        requestAnimationFrame(() => {
+          swipeX.setValue(0);
+          swipeAnimating.current = false;
+          endSwipe();
+        });
       });
     } else {
       Animated.spring(swipeX, { toValue: 0, useNativeDriver: true, speed: 16, bounciness: 0, overshootClamping: true }).start(() => endSwipe());
@@ -661,7 +668,8 @@ function MobileBottomBar({ th, tab, setTab, bottomInset }: { th: ShellTheme; tab
       <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('market'); }}>
         <ShopIcon size={26} color={tab === 'market' ? th.text : th.muted} />
       </Pressable>
-      <View style={styles.navCenterWrap} />
+      {/* holds the centre space for the floating logo so shop/create stay at the edges */}
+      <View style={styles.navSpacer} />
       <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('create'); }}>
         <CreateIcon size={26} color={tab === 'create' ? th.text : th.muted} />
       </Pressable>
@@ -691,7 +699,7 @@ function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, b
           onLongPress={() => { haptic.press(); onSwitch(); }}
           delayLongPress={320}
         >
-          <View style={styles.navCenter}>
+          <View style={[styles.navCenter, { opacity: isHome ? 1 : 0.5 }]}>
             <Mark mark={th.mark} size={60} accent={th.homeId === 'one01' ? th.text : th.accent} eye={th.bg} />
           </View>
         </Pressable>
@@ -2466,9 +2474,10 @@ const styles = StyleSheet.create({
 
   /* mobile bottom bar */
   bottomBar: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 34, paddingTop: 46, paddingHorizontal: 24 },
-  floatLogoBar: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingTop: 46 },
+  floatLogoBar: { position: 'absolute', bottom: 0, left: '50%', marginLeft: -44, width: 88, alignItems: 'center', paddingTop: 46 },
   navBtn: { width: 52, alignItems: 'center' },
   navCenterWrap: { alignItems: 'center' },
+  navSpacer: { width: 60 },
   navCenter: { alignItems: 'center', justifyContent: 'center', marginTop: -20 },
   swipePane: { position: 'absolute', top: 0, left: 0, overflow: 'hidden' },
 
