@@ -21,6 +21,7 @@ import {
   ScrollView,
   Modal,
   Animated,
+  Easing,
   PanResponder,
   StatusBar,
   TextInput,
@@ -148,10 +149,8 @@ const APP_ACCENT: Record<MarkId, string> = {
 
 /** The apps you can swipe through on the home bar (the ones with a full shell). */
 const SWIPE_HOMES: HomeId[] = ['one01', 'one', 'winzi', 'mixstar'];
-/** Center-logo carousel geometry: chip size, slot spacing, clip window. */
-const NAV_CHIP = 56;
-const NAV_SLOT = 70;
-const NAV_CLIP = 60;
+/** Gap between the app "cards" during the screen-swipe transition. */
+const SWIPE_GAP = 16;
 
 function Mark({ mark, size, accent, eye }: { mark: MarkId; size: number; accent: string; eye?: string }) {
   switch (mark) {
@@ -181,6 +180,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const wide = width >= WIDE_AT;
+  // whole-screen app-swipe (card transition between shell apps)
+  const swipeX = useRef(new Animated.Value(0)).current;
+  const swipeAnimating = useRef(false);
 
   // persisted platform state — onboard once, one live credit balance
   const appearance = useOne01PlatformStore((s) => s.appearance);
@@ -279,13 +281,33 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     haptic.select();
     if (onboarded.includes(id)) { setHomeId(id); setTab('home'); } else setOnboardFor(id);
   };
-  // swipe the center logo left/right to move between the shell apps (no switcher)
+  // swipe the center logo left/right to card the whole screen between shell apps
   const cycleHome = (dir: 1 | -1) => {
     const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
     const next = SWIPE_HOMES[(i + dir + SWIPE_HOMES.length) % SWIPE_HOMES.length];
-    if (next === homeId) return;
+    if (next === homeId) { swipeX.setValue(0); return; }
     haptic.select();
     setHomeId(next); setTab('home');
+  };
+  const onSwipeMove = (dx: number) => {
+    if (swipeAnimating.current) return;
+    swipeX.setValue(Math.max(-width, Math.min(width, dx)));
+  };
+  const onSwipeEnd = (dx: number, vx: number) => {
+    if (swipeAnimating.current) return;
+    const span = width + SWIPE_GAP;
+    const far = Math.abs(dx) > width * 0.26 || Math.abs(vx) > 0.5;
+    if (far) {
+      const dir: 1 | -1 = dx < 0 ? 1 : -1; // left → next app
+      swipeAnimating.current = true;
+      Animated.timing(swipeX, { toValue: dir === 1 ? -span : span, duration: 230, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
+        cycleHome(dir);
+        swipeX.setValue(0);
+        swipeAnimating.current = false;
+      });
+    } else {
+      Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, speed: 18, bounciness: 4 }).start();
+    }
   };
   const buyPillar = (price: string, title: string, kind: 'market' | 'create'): boolean => {
     if (kind === 'create') { haptic.success(); showToast(`Opened “${title}” in Creator`); return true; }
@@ -385,12 +407,23 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     );
   }
 
+  const ci = Math.max(0, SWIPE_HOMES.indexOf(homeId));
+  const prevId = SWIPE_HOMES[(ci - 1 + SWIPE_HOMES.length) % SWIPE_HOMES.length];
+  const nextId = SWIPE_HOMES[(ci + 1) % SWIPE_HOMES.length];
+  const span = width + SWIPE_GAP;
+  const cardScale = swipeX.interpolate({ inputRange: [-(width + 120), -120, 0, 120, width + 120], outputRange: [0.9, 0.9, 1, 0.9, 0.9], extrapolate: 'clamp' });
+  const cardRadius = swipeX.interpolate({ inputRange: [-120, 0, 120], outputRange: [26, 0, 26], extrapolate: 'clamp' });
   return (
-    <View style={[styles.flex, { backgroundColor: th.bg, paddingTop: insets.top }]}>
-      <StatusBar barStyle={th.mode === 'dark' ? 'light-content' : 'dark-content'} />
-      <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
+    <View style={[styles.flex, { backgroundColor: '#000' }]}>
+      {/* the previous / next app as cards that slide in during a center-logo swipe */}
+      {!wide && <AppSwipeGhost homeId={prevId} appearance={appearance} width={width} height={height} topInset={insets.top} swipeX={swipeX} offset={-span} />}
+      {!wide && <AppSwipeGhost homeId={nextId} appearance={appearance} width={width} height={height} topInset={insets.top} swipeX={swipeX} offset={span} />}
+      {/* the live current app, as the center card */}
+      <Animated.View style={[styles.swipePage, { width: wide ? ('100%' as const) : width, height: wide ? ('100%' as const) : height, left: 0, backgroundColor: th.bg, paddingTop: insets.top, borderRadius: wide ? 0 : cardRadius, transform: wide ? [] : [{ translateX: swipeX }, { scale: cardScale }] }]}>
+        <StatusBar barStyle={th.mode === 'dark' ? 'light-content' : 'dark-content'} />
+        <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
 
-      <View style={styles.flex}>
+        <View style={styles.flex}>
         {tab === 'home' && <HomeContent key={homeId} th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onOpen={openDetail} onOpenDrawer={(k) => setDrawer({ kind: k })} onOpenBanner={(s) => setBannerSlide(s)} onOpenSearch={() => setSearchOpen(true)} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
         {tab === 'market' && <SurfaceView th={th} wide={wide} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={buyPillar} onOpenMarket={openMarketDetail} onBuild={buildPillar} onToast={showToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={(id) => setVentureId(id)} />}
         {tab === 'create' && <CreatorChat th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onToast={showToast} onOpenWallet={() => setSheet('wallet')} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
@@ -400,7 +433,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       {wide && <ScreenCurve th={th} />}
 
       {/* bottom bar sits below the detail overlay */}
-      {!wide && <MobileBottomBar th={th} tab={tab} setTab={setTab} onSwitch={() => setSheet('switch')} onSwipeApp={cycleHome} bottomInset={insets.bottom} />}
+      {!wide && <MobileBottomBar th={th} tab={tab} setTab={setTab} onSwitch={() => setSheet('switch')} onSwipeMove={onSwipeMove} onSwipeEnd={onSwipeEnd} bottomInset={insets.bottom} />}
 
       {/* detail opens as a card sheet (mobile) / centered card (desktop); the top bar stays above it */}
       {detail && (
@@ -423,6 +456,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
           <View style={[styles.toast, { backgroundColor: th.text }]}><Text style={[styles.toastTxt, { color: th.bg }]}>{toast}</Text></View>
         </View>
       )}
+      </Animated.View>
 
       <SheetWindow visible={sheet === 'profile'} wide={wide} tall th={th} onClose={() => setSheet(null)}>
         {(close, onScroll) => (
@@ -578,74 +612,59 @@ function MobileTopBar({ th, onWallet, onProfile, onRewards, topInset }: { th: Sh
   );
 }
 
-function MobileBottomBar({ th, tab, setTab, onSwitch, onSwipeApp, bottomInset }: { th: ShellTheme; tab: Tab; setTab: (t: Tab) => void; onSwitch: () => void; onSwipeApp: (dir: 1 | -1) => void; bottomInset: number }) {
-  // horizontal swipe on the center logo flips between apps (tap/long-press still
-  // open the switcher — the responder only captures a clear sideways drag)
-  const slideX = useRef(new Animated.Value(0)).current;
-  // the PanResponder is created once, so route through a ref to always call the
-  // LATEST handler — otherwise it freezes the current app at mount and only ever
-  // flips between that app's two neighbours.
-  const swipeRef = useRef(onSwipeApp);
-  swipeRef.current = onSwipeApp;
-  const animatingRef = useRef(false);
+function MobileBottomBar({ th, tab, setTab, onSwitch, onSwipeMove, onSwipeEnd, bottomInset }: { th: ShellTheme; tab: Tab; setTab: (t: Tab) => void; onSwitch: () => void; onSwipeMove: (dx: number) => void; onSwipeEnd: (dx: number, vx: number) => void; bottomInset: number }) {
+  // A horizontal drag on the center logo cards the WHOLE screen between apps. The
+  // PanResponder is created once, so route through refs to the latest root handlers.
+  const moveRef = useRef(onSwipeMove); moveRef.current = onSwipeMove;
+  const endRef = useRef(onSwipeEnd); endRef.current = onSwipeEnd;
   const pan = useRef(
     PanResponder.create({
-      // Capture so a clear sideways drag wins over the inner Pressable (tap/long-press)
-      onMoveShouldSetPanResponderCapture: (_, g) => !animatingRef.current && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.1,
-      onPanResponderMove: (_, g) => slideX.setValue(Math.max(-NAV_SLOT, Math.min(NAV_SLOT, g.dx))),
-      onPanResponderRelease: (_, g) => {
-        const far = Math.abs(g.dx) > NAV_SLOT * 0.4 || Math.abs(g.vx) > 0.4;
-        if (far) {
-          // finish the card slide, swap the app at the end, then snap back to center
-          const dir: 1 | -1 = g.dx < 0 ? 1 : -1; // left → next
-          animatingRef.current = true;
-          Animated.timing(slideX, { toValue: dir === 1 ? -NAV_SLOT : NAV_SLOT, duration: 140, useNativeDriver: true }).start(() => {
-            swipeRef.current(dir);
-            slideX.setValue(0);
-            animatingRef.current = false;
-          });
-        } else {
-          Animated.spring(slideX, { toValue: 0, useNativeDriver: true, bounciness: 8, speed: 18 }).start();
-        }
-      },
-      onPanResponderTerminate: () => Animated.spring(slideX, { toValue: 0, useNativeDriver: true }).start(),
+      // Capture so a clear sideways drag on the logo wins over tap/long-press
+      onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.1,
+      onPanResponderMove: (_, g) => moveRef.current(g.dx),
+      onPanResponderRelease: (_, g) => endRef.current(g.dx, g.vx),
+      onPanResponderTerminate: () => endRef.current(0, 0),
     }),
   ).current;
-  const ci = Math.max(0, SWIPE_HOMES.indexOf(th.homeId));
   return (
     <LinearGradient colors={[`${th.bg}00`, th.bg]} style={[styles.bottomBar, { paddingBottom: Math.max(bottomInset, 10) }]}>
       <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('market'); }}>
         <ShopIcon size={26} color={tab === 'market' ? th.text : th.muted} />
       </Pressable>
-      <Animated.View {...pan.panHandlers} style={styles.navCenterWrap}>
+      <View {...pan.panHandlers} style={styles.navCenterWrap}>
         <Pressable
           onPress={() => { haptic.select(); if (tab === 'home') onSwitch(); else setTab('home'); }}
           onLongPress={() => { haptic.press(); onSwitch(); }}
           delayLongPress={320}
         >
           <View style={[styles.navCenter, { opacity: tab === 'home' ? 1 : 0.5 }]}>
-            <View style={styles.navClip} pointerEvents="none">
-              <Animated.View style={[styles.navStrip, { transform: [{ translateX: slideX }] }]}>
-                {[-1, 0, 1].map((k) => {
-                  const mk = SWIPE_HOMES[((ci + k) % 4 + 4) % 4] as MarkId;
-                  const chipBg = mk === 'one01' ? '#fff' : DARK_TILE;
-                  const peak = -k * NAV_SLOT; // slideX value at which this chip is centered
-                  const scale = slideX.interpolate({ inputRange: [peak - NAV_SLOT, peak, peak + NAV_SLOT], outputRange: [0.8, 1, 0.8], extrapolate: 'clamp' });
-                  return (
-                    <Animated.View key={k} style={[styles.navChip, { left: k * NAV_SLOT - NAV_CHIP / 2, backgroundColor: chipBg, transform: [{ scale }] }]}>
-                      <Mark mark={mk} size={36} accent={mk === 'one01' ? '#111318' : markAccent(mk)} eye={chipBg} />
-                    </Animated.View>
-                  );
-                })}
-              </Animated.View>
-            </View>
+            <Mark mark={th.mark} size={60} accent={th.homeId === 'one01' ? th.text : th.accent} eye={th.bg} />
           </View>
         </Pressable>
-      </Animated.View>
+      </View>
       <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('create'); }}>
         <CreateIcon size={26} color={tab === 'create' ? th.text : th.muted} />
       </Pressable>
     </LinearGradient>
+  );
+}
+
+/** A branded placeholder "card" for a neighbouring app, slid in during the swipe
+ *  (we can't mount its live screen, so this stands in — like an app preview). */
+function AppSwipeGhost({ homeId, appearance, width, height, topInset, swipeX, offset }: { homeId: HomeId; appearance: 'light' | 'dark'; width: number; height: number; topInset: number; swipeX: Animated.Value; offset: number }) {
+  const t = shellTheme(homeId, appearance);
+  const cfg = HOME[homeId];
+  const scale = swipeX.interpolate({ inputRange: [-(width + 120), -120, 0, 120, width + 120], outputRange: [0.9, 0.9, 1, 0.9, 0.9], extrapolate: 'clamp' });
+  const radius = swipeX.interpolate({ inputRange: [-120, 0, 120], outputRange: [26, 0, 26], extrapolate: 'clamp' });
+  return (
+    <Animated.View pointerEvents="none" style={[styles.swipePage, { width, height, left: offset, backgroundColor: t.bg, paddingTop: topInset, borderRadius: radius, transform: [{ translateX: swipeX }, { scale }] }]}>
+      <TopGlow th={t} w={width} h={Math.round(height * 0.5)} />
+      <View style={styles.swipeGhostInner}>
+        <Mark mark={t.mark} size={84} accent={t.homeId === 'one01' ? t.text : t.accent} eye={t.bg} />
+        <Text style={[styles.swipeGhostName, { color: t.text }]}>{t.name}</Text>
+        <Text style={[styles.swipeGhostSub, { color: t.muted }]}>{cfg.sectionTitle}</Text>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -2415,9 +2434,10 @@ const styles = StyleSheet.create({
   navBtn: { width: 52, alignItems: 'center' },
   navCenterWrap: { alignItems: 'center' },
   navCenter: { alignItems: 'center', justifyContent: 'center', marginTop: -20 },
-  navClip: { width: NAV_CLIP, height: NAV_CHIP, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  navStrip: { position: 'absolute', left: NAV_CLIP / 2, top: 0, width: 0, height: NAV_CHIP },
-  navChip: { position: 'absolute', top: 0, width: NAV_CHIP, height: NAV_CHIP, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  swipePage: { position: 'absolute', top: 0, overflow: 'hidden' },
+  swipeGhostInner: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingBottom: 80 },
+  swipeGhostName: { fontSize: 30, fontWeight: '900', letterSpacing: 1 },
+  swipeGhostSub: { fontSize: 14, fontWeight: '600' },
 
   /* desktop nav */
   desktopNav: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 24 },
