@@ -786,6 +786,7 @@ function WalletDrop({ th, lang, onOpenFull }: { th: ShellTheme; lang: Lang; onOp
   const creations = useOne01PlatformStore((s) => s.creations);
   const credit = useOne01PlatformStore((s) => s.credit);
   const earned = creations.reduce((a, c) => a + c.collected, 0);
+  const walletAccentFg = th.accent === '#F9D800' ? '#000' : '#fff';
   return (
     <View style={[styles.navDrop, styles.navDropRight]}>
       <View style={[styles.menuPanel, { backgroundColor: th.surface, borderColor: th.border }]}>
@@ -805,7 +806,7 @@ function WalletDrop({ th, lang, onOpenFull }: { th: ShellTheme; lang: Lang; onOp
           )}
         </View>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-          <Pressable onPress={() => { haptic.success(); credit(1000, 'Deposit · virtual rails'); }} style={[styles.menuBtn, { backgroundColor: th.surface2, borderColor: th.border }]}><DepositIcon size={15} color={th.text} /><Text style={[styles.menuBtnTxt, { color: th.text }]}>{t('Deposit')}</Text></Pressable>
+          <Pressable onPress={() => { haptic.success(); credit(1000, 'Deposit · virtual rails'); }} style={[styles.menuBtn, { backgroundColor: th.accent, borderColor: th.accent }]}><DepositIcon size={15} color={walletAccentFg} /><Text style={[styles.menuBtnTxt, { color: walletAccentFg }]}>{t('Deposit')}</Text></Pressable>
           <Pressable onPress={onOpenFull} style={[styles.menuBtn, { backgroundColor: th.surface2, borderColor: th.border }]}><WithdrawIcon size={15} color={th.text} /><Text style={[styles.menuBtnTxt, { color: th.text }]}>{t('Withdraw')}</Text></Pressable>
         </View>
       </View>

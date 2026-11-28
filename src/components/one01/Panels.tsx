@@ -879,6 +879,17 @@ export function WalletPage({ th, close, onScroll, lang, onRewards }: { th: Shell
   const [section, setSection] = useState<'assets' | 'history'>('assets');
   const [pad, setPad] = useState<null | 'deposit' | 'withdraw'>(null);
   const accentFg = th.accent === '#F9D800' ? '#000' : '#fff';
+  // per-app wallet cards you can flip through (Apple-Wallet style)
+  const [cardW, setCardW] = useState(0);
+  const [activeCard, setActiveCard] = useState(0);
+  const walletCards: { id: string; mark: MarkId; name: string; accent: string; amount: number }[] = [
+    { id: 'one01', mark: 'one01', name: 'ONE01', accent: '#10B981', amount: balance },
+    { id: 'one', mark: 'one', name: 'ONE', accent: '#2ED8A7', amount: 320 },
+    { id: 'winzi', mark: 'winzi', name: 'Winzi', accent: '#F9D800', amount: 1480 },
+    { id: 'mixstar', mark: 'mixstar', name: 'MixStar', accent: '#8B5CF6', amount: 560 },
+    { id: 'xit', mark: 'xit', name: 'Xit', accent: '#48FC84', amount: 210 },
+    { id: 'sodex', mark: 'sodex', name: 'Sodex', accent: '#C9CDD4', amount: 0 },
+  ];
   // recipients for a send (inside Withdraw): people you follow first, then the rest
   const recipients = useMemo(() => {
     const followed = (id: string, seed: boolean) => (follows[id] !== undefined ? follows[id] : seed);
@@ -913,19 +924,42 @@ export function WalletPage({ th, close, onScroll, lang, onRewards }: { th: Shell
     <View style={styles.flex}>
       <PanelHead th={th} title="" onClose={close} />
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
-        {/* balance card — a calm, credit-card-style surface (not the bright accent) */}
-        <LinearGradient colors={['#262933', '#14151A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.balCard, { borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.08)' }]}>
-          <View style={styles.balTop}>
-            <View>
-              <Text style={[styles.balLbl, { color: '#C7CBD6' }]}>{t('Total balance')}</Text>
-              <Text style={styles.balAmt}><Text style={{ color: th.accent }}>⟡ </Text><Text style={{ color: '#fff' }}>{balance.toLocaleString()}</Text></Text>
-            </View>
-            <View style={styles.flex} />
-            <View style={styles.balChg}><Text style={[styles.balChgTxt, { color: '#34d399' }]}>▲ 6.2%</Text></View>
+        {/* wallet cards — one per app, flip through them (Apple-Wallet style) */}
+        <View onLayout={(e) => setCardW(e.nativeEvent.layout.width)}>
+          {cardW > 0 && (
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onScroll={(e) => { const i = Math.round(e.nativeEvent.contentOffset.x / cardW); if (i !== activeCard) setActiveCard(i); }}
+              scrollEventThrottle={16}
+            >
+              {walletCards.map((c) => {
+                const cFg = c.accent === '#F9D800' ? '#0A0A0A' : '#fff';
+                return (
+                  <View key={c.id} style={{ width: cardW }}>
+                    <LinearGradient colors={[`${c.accent}2E`, '#14151A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.balCard, { borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.1)' }]}>
+                      <View style={styles.balTop}>
+                        <View style={styles.walletCardId}>
+                          <View style={[styles.walletCardMark, { backgroundColor: c.mark === 'one01' ? '#fff' : 'rgba(0,0,0,0.25)' }]}><Mark mark={c.mark} size={18} /></View>
+                          <Text style={[styles.balLbl, { color: '#E6E8EE', fontWeight: '700' }]}>{c.name}</Text>
+                        </View>
+                        <View style={styles.flex} />
+                        <View style={[styles.walletCardChip, { backgroundColor: `${c.accent}33` }]}><Text style={[styles.walletCardChipTxt, { color: cFg }]}>{c.id === 'one01' ? t('Main') : 'App'}</Text></View>
+                      </View>
+                      <Text style={[styles.balAmt, { marginTop: 10 }]}><Text style={{ color: c.accent }}>$</Text><Text style={{ color: '#fff' }}>{c.amount.toLocaleString()}</Text></Text>
+                      <View style={{ marginTop: 6 }}><Sparkline color={`${c.accent}AA`} /></View>
+                      <Text style={[styles.balLbl, { color: '#9A9FAC', marginTop: 4 }]}>{c.name} {t('wallet')} · {t('virtual · 30d')}</Text>
+                    </LinearGradient>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          )}
+          <View style={styles.walletDots}>
+            {walletCards.map((_, i) => <View key={i} style={[styles.walletDot, { backgroundColor: i === activeCard ? th.text : th.border, width: i === activeCard ? 16 : 6 }]} />)}
           </View>
-          <View style={{ marginTop: 6 }}><Sparkline color="#8A8F9C" /></View>
-          <Text style={[styles.balLbl, { color: '#9A9FAC', marginTop: 4 }]}>≈ ${balance.toLocaleString()} · {t('virtual credits · 30d')}</Text>
-        </LinearGradient>
+        </View>
 
         {/* two primary actions: deposit + withdraw */}
         <View style={styles.wBtnRow}>
@@ -1118,6 +1152,12 @@ const styles = StyleSheet.create({
   /* wallet */
   balCard: { borderRadius: 20, padding: 22, marginTop: 4 },
   balTop: { flexDirection: 'row', alignItems: 'flex-start' },
+  walletCardId: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  walletCardMark: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  walletCardChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  walletCardChipTxt: { fontSize: 11, fontWeight: '800' },
+  walletDots: { flexDirection: 'row', gap: 6, justifyContent: 'center', alignItems: 'center', marginTop: 12 },
+  walletDot: { height: 6, borderRadius: 3 },
   balChg: { backgroundColor: 'rgba(255,255,255,0.22)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   balChgTxt: { fontSize: 12, fontWeight: '800' },
   balLbl: { fontSize: 13, fontWeight: '600' },
