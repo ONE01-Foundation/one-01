@@ -12,7 +12,7 @@
  * then a section (Projects for ONE01 · Games / Shows for products). Background
  * is the product's canvas with a per-product glow at the top.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -184,10 +184,23 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const swipeAnimating = useRef(false);
   const swipeActiveRef = useRef(false);
   const [swiping, setSwiping] = useState(false);
-  // which neighbour to mount — only ONE, so Expo/native stays smooth (two full
-  // app screens at once janks). 1 = next (drag left), -1 = prev (drag right).
-  const swipeDirRef = useRef(0);
-  const [swipeDir, setSwipeDir] = useState(0);
+  // keep-alive: each shell app's screen stays mounted once visited, so switching is
+  // just a slide of a pre-rendered pane — no re-render, no multi-second freeze.
+  const [mounted, setMounted] = useState<HomeId[]>(['one01']);
+  const ensureMounted = useCallback((id: HomeId) => setMounted((m) => (m.includes(id) ? m : [...m, id])), []);
+  // a stable handler bag (identity never changes) so React.memo on HomePane holds
+  // across swipes; the ref carries the live closures, re-pointed each render below.
+  const handlersRef = useRef<HomeHandlers>(null as unknown as HomeHandlers);
+  const homeHandlers = useMemo<HomeHandlers>(() => ({
+    onOpen: (k, i) => handlersRef.current.onOpen(k, i),
+    onOpenDrawer: (k) => handlersRef.current.onOpenDrawer(k),
+    onOpenBanner: (s) => handlersRef.current.onOpenBanner(s),
+    onOpenSearch: () => handlersRef.current.onOpenSearch(),
+    onOpenVenture: (id) => handlersRef.current.onOpenVenture(id),
+    onWallet: () => handlersRef.current.onWallet(),
+    onProfile: () => handlersRef.current.onProfile(),
+    onRewards: () => handlersRef.current.onRewards(),
+  }), []);
 
   // persisted platform state — onboard once, one live credit balance
   const appearance = useOne01PlatformStore((s) => s.appearance);
@@ -281,6 +294,16 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
 
   // a focused drawer view belongs to the current home/tab — drop it on any switch
   useEffect(() => { setDrawer(null); }, [tab, homeId]);
+  // any app change (swipe / switcher / wallet) keeps that app's pane mounted
+  useEffect(() => { ensureMounted(homeId); }, [homeId, ensureMounted]);
+  // warm the other shell apps shortly after load — staggered, off the critical path —
+  // so every pane is pre-rendered before the user swipes and even the first swipe to
+  // each app is freeze-free (keep-alive: they then stay mounted for the session)
+  useEffect(() => {
+    if (!entered || wide) return;
+    const timers = SWIPE_HOMES.map((id, i) => setTimeout(() => ensureMounted(id), 450 + i * 280));
+    return () => timers.forEach(clearTimeout);
+  }, [entered, wide, ensureMounted]);
 
   const enterProduct = (id: ProductId) => {
     markOnboarded(id);
@@ -301,11 +324,13 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const onSwipeMove = (dx: number) => {
     if (swipeAnimating.current) return;
     if (!swipeActiveRef.current) { swipeActiveRef.current = true; setSwiping(true); }
-    const dir = dx < 0 ? 1 : dx > 0 ? -1 : swipeDirRef.current; // mount the neighbour we're heading to
-    if (dir !== swipeDirRef.current) { swipeDirRef.current = dir; setSwipeDir(dir); }
+    // pre-mount the neighbour we're heading to (first visit only; then kept alive)
+    const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
+    const dir = dx < 0 ? 1 : dx > 0 ? -1 : 0;
+    if (dir !== 0) ensureMounted(SWIPE_HOMES[(i + dir + SWIPE_HOMES.length) % SWIPE_HOMES.length]);
     swipeX.setValue(Math.max(-width, Math.min(width, dx)));
   };
-  const endSwipe = () => { swipeActiveRef.current = false; swipeDirRef.current = 0; setSwiping(false); setSwipeDir(0); };
+  const endSwipe = () => { swipeActiveRef.current = false; setSwiping(false); };
   const onSwipeEnd = (dx: number, vx: number) => {
     if (swipeAnimating.current) return;
     const span = width + SWIPE_GAP;
@@ -313,13 +338,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     if (far) {
       const dir: 1 | -1 = dx < 0 ? 1 : -1; // left → next app
       swipeAnimating.current = true;
-      // a no-bounce spring carries the finger's momentum and decelerates smoothly
-      Animated.spring(swipeX, { toValue: dir === 1 ? -span : span, useNativeDriver: true, speed: 12, bounciness: 0, overshootClamping: true }).start(() => {
-        // The card sits off-screen at ∓span and the incoming card is centred. Swap the
-        // app NOW (the current card re-renders to it while still off-screen — never the
-        // OLD app at centre), then on the NEXT frame — once React has committed it —
-        // snap the card back to 0 and drop the incoming card. This ordering kills the
-        // native "see the previous app → flick back → flick again" glitch.
+      // the target pane is already mounted (keep-alive) and sliding in — a no-bounce
+      // spring glides to it, then we swap the current index and reset (panes just
+      // reposition, no content re-render → no freeze, no flick).
+      Animated.spring(swipeX, { toValue: dir === 1 ? -span : span, useNativeDriver: true, speed: 14, bounciness: 0, overshootClamping: true }).start(() => {
         cycleHome(dir);
         requestAnimationFrame(() => {
           swipeX.setValue(0);
@@ -429,39 +451,31 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     );
   }
 
+  // keep the ref pointing at this render's live closures so the stable homeHandlers
+  // (passed to every memoized pane) always call through to the current state setters
+  handlersRef.current = {
+    onOpen: openDetail,
+    onOpenDrawer: (k) => setDrawer({ kind: k }),
+    onOpenBanner: (s) => setBannerSlide(s),
+    onOpenSearch: () => setSearchOpen(true),
+    onOpenVenture: (id) => setVentureId(id),
+    onWallet: () => setSheet('wallet'),
+    onProfile: openProfile,
+    onRewards: () => setSheet('rewards'),
+  };
+
   const ci = Math.max(0, SWIPE_HOMES.indexOf(homeId));
-  const prevId = SWIPE_HOMES[(ci - 1 + SWIPE_HOMES.length) % SWIPE_HOMES.length];
-  const nextId = SWIPE_HOMES[(ci + 1) % SWIPE_HOMES.length];
   const span = width + SWIPE_GAP;
-  const cardScale = swipeX.interpolate({ inputRange: [-width, -60, 0, 60, width], outputRange: [0.9, 0.92, 1, 0.92, 0.9], extrapolate: 'clamp' });
-  // radius is a plain number (not animated) so the transforms can run on the NATIVE
+  // radius is a plain number (not animated) so the transforms stay on the NATIVE
   // driver → smooth on Expo (borderRadius can't be native-driven)
   const cardRad = swiping ? 24 : 0;
-  const tabContent = (
-    <>
-      {tab === 'home' && <HomeContent th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onOpen={openDetail} onOpenDrawer={(k) => setDrawer({ kind: k })} onOpenBanner={(s) => setBannerSlide(s)} onOpenSearch={() => setSearchOpen(true)} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
-      {tab === 'market' && <SurfaceView th={th} wide={wide} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={buyPillar} onOpenMarket={openMarketDetail} onBuild={buildPillar} onToast={showToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={(id) => setVentureId(id)} />}
-      {tab === 'create' && <CreatorChat th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onToast={showToast} onOpenWallet={() => setSheet('wallet')} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
-    </>
-  );
-  const noop = () => {};
-  // a neighbour app's REAL screen (chrome + home) as a card that slides + fades in
-  const neighborCard = (hid: HomeId, offset: number) => {
-    const nt = shellTheme(hid, appearance);
-    const opacity = swipeX.interpolate(
-      offset < 0
-        ? { inputRange: [0, span * 0.5, span], outputRange: [0.15, 0.7, 1], extrapolate: 'clamp' }
-        : { inputRange: [-span, -span * 0.5, 0], outputRange: [1, 0.7, 0.15], extrapolate: 'clamp' },
-    );
-    return (
-      <Animated.View key={hid} pointerEvents="none" style={[styles.swipePane, { width, height, backgroundColor: nt.bg, paddingTop: insets.top, borderRadius: cardRad, opacity, transform: [{ translateX: swipeX.interpolate({ inputRange: [0, 1], outputRange: [offset, offset + 1] }) }, { scale: cardScale }] }]}>
-        <TopGlow th={nt} w={width} h={Math.round(height * 0.62)} />
-        <View style={styles.flex}><HomeContent th={nt} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={noop} onOpenDrawer={noop} onOpenBanner={noop} onOpenSearch={noop} onOpenVenture={noop} lang={lang} /></View>
-        <MobileBottomBar th={nt} tab="home" setTab={noop} bottomInset={insets.bottom} />
-        <MobileTopBar th={nt} onWallet={noop} onProfile={noop} onRewards={noop} topInset={insets.top} />
-      </Animated.View>
-    );
-  };
+  // market / create for the CURRENT app — an overlay above the home filmstrip
+  const marketCreate =
+    tab === 'market' ? (
+      <SurfaceView th={th} wide={wide} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={buyPillar} onOpenMarket={openMarketDetail} onBuild={buildPillar} onToast={showToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={(id) => setVentureId(id)} />
+    ) : tab === 'create' ? (
+      <CreatorChat th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onToast={showToast} onOpenWallet={() => setSheet('wallet')} onOpenVenture={(id) => setVentureId(id)} lang={lang} />
+    ) : null;
   return (
     <View style={[styles.flex, { backgroundColor: '#000' }]}>
       <StatusBar barStyle={th.mode === 'dark' ? 'light-content' : 'dark-content'} />
@@ -469,22 +483,40 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       {wide ? (
         <View style={[styles.flex, { backgroundColor: th.bg, paddingTop: insets.top }]}>
           <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
-          <View style={styles.flex}>{tabContent}</View>
+          <View style={styles.flex}>
+            {tab === 'home' && <HomeContent th={th} wide topPad={topPad} bottomPad={bottomPad} onOpen={openDetail} onOpenDrawer={(k) => setDrawer({ kind: k })} onOpenBanner={(s) => setBannerSlide(s)} onOpenSearch={() => setSearchOpen(true)} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
+            {marketCreate}
+          </View>
           <ScreenCurve th={th} />
           <DesktopNav th={th} tab={tab} setTab={setTab} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} onPickApp={pickApp} onSettings={() => setSheet('settings')} onExit={onExit} lang={lang} />
         </View>
       ) : (
         <>
-          {/* ONE neighbour card (the app we're heading to) — real content, mounted only mid-swipe */}
-          {swiping && swipeDir === -1 && neighborCard(prevId, -span)}
-          {swiping && swipeDir === 1 && neighborCard(nextId, span)}
-          {/* the live current app — the whole screen (bars included) is the card */}
-          <Animated.View style={[styles.swipePane, { width, height, backgroundColor: th.bg, paddingTop: insets.top, borderRadius: cardRad, transform: [{ translateX: swipeX }, { scale: cardScale }] }]}>
-            <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
-            <View style={styles.flex}>{tabContent}</View>
-            <MobileBottomBar th={th} tab={tab} setTab={setTab} bottomInset={insets.bottom} />
-            <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
-          </Animated.View>
+          {/* keep-alive filmstrip: every visited app's home stays mounted; a swipe just
+              slides the panes (each already rendered), so there's no mid-swipe freeze. */}
+          {SWIPE_HOMES.map((hid, idx) => {
+            if (!mounted.includes(hid)) return null;
+            const rel = idx - ci; // panes left (−) / right (+) of the current one
+            // each pane scales down as it leaves centre and back up as it arrives
+            const scale = swipeX.interpolate({ inputRange: [(-rel - 1) * span, -rel * span, (1 - rel) * span], outputRange: [0.9, 1, 0.9], extrapolate: 'clamp' });
+            return (
+              <Animated.View
+                key={hid}
+                style={[styles.swipePane, { left: rel * span, width, height, backgroundColor: shellTheme(hid, appearance).bg, paddingTop: insets.top, borderRadius: cardRad, transform: [{ translateX: swipeX }, { scale }] }]}
+              >
+                <HomePane hid={hid} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
+              </Animated.View>
+            );
+          })}
+          {/* market / create of the current app sits above the (kept-alive) home filmstrip */}
+          {tab !== 'home' && (
+            <View style={[styles.swipePane, { width, height, backgroundColor: th.bg, paddingTop: insets.top }]}>
+              <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
+              <View style={styles.flex}>{marketCreate}</View>
+              <MobileBottomBar th={th} tab={tab} setTab={setTab} bottomInset={insets.bottom} />
+              <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
+            </View>
+          )}
           {/* the single persistent logo floats above every card — a static anchor + the handle */}
           <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onSwipeMove={onSwipeMove} onSwipeEnd={onSwipeEnd} bottomInset={insets.bottom} />
         </>
@@ -707,6 +739,49 @@ function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, b
     </View>
   );
 }
+
+/** Stable callback bag handed to every keep-alive home pane. Because the object
+ *  identity never changes (useMemo [] + a ref for the live closures), React.memo
+ *  on HomePane holds across swipes — panes never re-render, so sliding is free. */
+type HomeHandlers = {
+  onOpen: (kind: DetailKind, item: HomeItem) => void;
+  onOpenDrawer: (kind: DrawerKind) => void;
+  onOpenBanner: (slide: ShellHero) => void;
+  onOpenSearch: () => void;
+  onOpenVenture: (id: string) => void;
+  onWallet: () => void;
+  onProfile: () => void;
+  onRewards: () => void;
+};
+
+/** One shell app's full phone screen (glow + home content + bars), kept mounted
+ *  for the life of the session. Memoized on its props (all stable except hid),
+ *  so a swipe — which only moves the wrapping Animated.View — costs no re-render. */
+const HomePane = React.memo(function HomePane({ hid, appearance, width, height, topInset, bottomInset, topPad, bottomPad, lang, setTab, h }: {
+  hid: HomeId;
+  appearance: 'light' | 'dark';
+  width: number;
+  height: number;
+  topInset: number;
+  bottomInset: number;
+  topPad: number;
+  bottomPad: number;
+  lang: Lang;
+  setTab: (t: Tab) => void;
+  h: HomeHandlers;
+}) {
+  const t = shellTheme(hid, appearance);
+  return (
+    <>
+      <TopGlow th={t} w={width} h={Math.round(height * 0.62)} />
+      <View style={styles.flex}>
+        <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} />
+      </View>
+      <MobileBottomBar th={t} tab="home" setTab={setTab} bottomInset={bottomInset} />
+      <MobileTopBar th={t} onWallet={h.onWallet} onProfile={h.onProfile} onRewards={h.onRewards} topInset={topInset} />
+    </>
+  );
+});
 
 /* ─────────────────────────────── desktop nav ─────────────────────────────── */
 
