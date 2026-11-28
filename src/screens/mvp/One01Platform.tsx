@@ -182,14 +182,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // external app change (switcher / wallet) jumps the pager without fighting a scroll.
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const pagerIndexRef = useRef(0);
-  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // scroll offset of the pager, native-driven → each page scales as it leaves/enters
-  // centre (cards lifting on black = the "flow" feel), without any JS work per frame
+  // scroll offset of the pager → each page scales as it leaves/enters centre (cards on
+  // black = the "flow"), and the floating logo shrinks mid-transition then grows back as
+  // the new app's mark — which hides the brief logo-swap delay
   const scrollX = useRef(new Animated.Value(0)).current;
-  // the browser chrome (status bar + toolbar) blacks out WHILE you drag, then fades
-  // back to the settled app's colour. Done imperatively (no React state) so it never
-  // re-renders the screen mid-swipe — that re-render was the old jank.
-  const chromeDark = useRef(false);
   // keep-alive: each shell app's screen stays mounted once visited, so switching is
   // just a slide of a pre-rendered pane — no re-render, no multi-second freeze.
   const [mounted, setMounted] = useState<HomeId[]>(['one01']);
@@ -329,42 +325,23 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     haptic.select();
     if (onboarded.includes(id)) { setHomeId(id); setTab('home'); } else setOnboardFor(id);
   };
-  // paint the web browser chrome (status bar + toolbar) a colour — no React state, just
-  // a direct style write, so it can run every scroll frame without a re-render. The 240ms
-  // CSS transition set on the elements (in the theme-color effect) fades it.
-  const paintChrome = (bg: string) => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    try {
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', bg);
-      document.documentElement.style.backgroundColor = bg;
-      if (document.body) document.body.style.backgroundColor = bg;
-    } catch { /* no DOM */ }
-  };
-  // the app pager settled on a page → adopt that app (updates the logo/theme only;
-  // the slide itself was 100% native, no JS commit, so there's no delay) + restore the
-  // chrome to this app's colour (whether or not the app actually changed)
+  // adopt the page the pager is nearest to — updates the logo/theme (the chrome follows
+  // via the theme-color effect). Committed at the HALFWAY crossing (from onPagerScroll),
+  // so the logo swaps while it's shrunk mid-transition, not after the slide finishes.
   const commitPage = (x: number) => {
     const idx = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
     pagerIndexRef.current = idx;
     const id = SWIPE_HOMES[idx];
-    if (chromeDark.current) { chromeDark.current = false; paintChrome(shellTheme(id, appearance).bg); }
     if (id !== homeId) { haptic.select(); setHomeId(id); setTab('home'); ensureMounted(id); }
   };
-  // black the chrome out the instant a drag starts
-  const onPagerBegin = () => { if (!chromeDark.current) { chromeDark.current = true; paintChrome('#000000'); } };
-  // keep neighbours warm as the user drags, and settle after scrolling stops (the
-  // debounce makes it fire from a real browser scroll where momentum events don't)
   const onPagerScroll = (e: { nativeEvent: { contentOffset: { x: number } } }) => {
     const x = e.nativeEvent.contentOffset.x;
-    onPagerBegin(); // safety net if onScrollBeginDrag didn't fire (web)
     const near = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
     ensureMounted(SWIPE_HOMES[near]);
-    if (settleTimer.current) clearTimeout(settleTimer.current);
-    settleTimer.current = setTimeout(() => commitPage(x), 140);
+    // crossed the midpoint toward another page → commit now (logo is at its smallest here)
+    if (near !== pagerIndexRef.current) commitPage(x);
   };
   const onPagerSettle = (e: { nativeEvent: { contentOffset: { x: number } } }) => {
-    if (settleTimer.current) clearTimeout(settleTimer.current);
     commitPage(e.nativeEvent.contentOffset.x);
   };
   // native-driven scroll → scrollX (powers the per-page scale). The JS listener (warm-mount
@@ -379,6 +356,18 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     () => Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: false, listener: (e: unknown) => scrollCbRef.current(e as { nativeEvent: { contentOffset: { x: number } } }) }),
     [scrollX],
   );
+  // the floating logo's scale across the swipe: full at each page, pinched to 0.5 at the
+  // midpoints. Paired with the halfway commit, the mark swaps while pinched, then grows
+  // back as the NEW app's logo → the swap reads as intentional, not a late jump.
+  const logoScale = useMemo(() => {
+    const inputRange: number[] = [];
+    const outputRange: number[] = [];
+    for (let i = 0; i < SWIPE_HOMES.length; i++) {
+      inputRange.push(i * width); outputRange.push(1);
+      if (i < SWIPE_HOMES.length - 1) { inputRange.push((i + 0.5) * width); outputRange.push(0.5); }
+    }
+    return scrollX.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
+  }, [scrollX, width]);
   // a sideways flick on the floating logo pages to the adjacent app (same native glide
   // as a screen swipe — scrollTo animates the pager, which drives scale + chrome + commit)
   const flickApp = (dir: 1 | -1) => {
@@ -533,7 +522,6 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
             pagingEnabled
             showsHorizontalScrollIndicator={false}
             scrollEventThrottle={16}
-            onScrollBeginDrag={onPagerBegin}
             onScroll={onPagerAnimatedScroll}
             onMomentumScrollEnd={onPagerSettle}
             onScrollEndDrag={onPagerSettle}
@@ -565,8 +553,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
               <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
             </View>
           )}
-          {/* the persistent logo floats above — tap = switcher / home, sideways flick = page apps */}
-          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onFlick={flickApp} bottomInset={insets.bottom} />
+          {/* the persistent logo floats above — tap = switcher / home, sideways flick = page apps;
+              it pinches small mid-swipe and grows back as the new app's mark */}
+          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onFlick={flickApp} scale={logoScale} bottomInset={insets.bottom} />
         </>
       )}
 
@@ -760,7 +749,7 @@ function MobileBottomBar({ th, tab, setTab, bottomInset }: { th: ShellTheme; tab
 /** The single persistent logo — floats above the app pager as the anchor + a swipe
  *  handle. Tap opens the switcher (or returns home when on market/create); a sideways
  *  flick on it pages to the adjacent app (same native glide as swiping the screen). */
-function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onFlick: (dir: 1 | -1) => void; bottomInset: number }) {
+function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, scale, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onFlick: (dir: 1 | -1) => void; scale: Animated.AnimatedInterpolation<number>; bottomInset: number }) {
   const flickRef = useRef(onFlick); flickRef.current = onFlick;
   const pan = useRef(
     PanResponder.create({
@@ -776,9 +765,10 @@ function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, bottomInset }: { 
           onLongPress={() => { haptic.press(); onSwitch(); }}
           delayLongPress={320}
         >
-          <View style={[styles.navCenter, { opacity: isHome ? 1 : 0.5 }]}>
+          {/* pinches small mid-swipe, grows back as the new app's mark (hides the swap delay) */}
+          <Animated.View style={[styles.navCenter, { opacity: isHome ? 1 : 0.5, transform: [{ scale }] }]}>
             <Mark mark={th.mark} size={60} accent={th.homeId === 'one01' ? th.text : th.accent} eye={th.bg} />
-          </View>
+          </Animated.View>
         </Pressable>
       </View>
     </View>
