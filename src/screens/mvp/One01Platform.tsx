@@ -416,9 +416,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const prevId = SWIPE_HOMES[(ci - 1 + SWIPE_HOMES.length) % SWIPE_HOMES.length];
   const nextId = SWIPE_HOMES[(ci + 1) % SWIPE_HOMES.length];
   const span = width + SWIPE_GAP;
-  const cardScale = swipeX.interpolate({ inputRange: [-width, -50, 0, 50, width], outputRange: [0.92, 0.94, 1, 0.94, 0.92], extrapolate: 'clamp' });
-  const cardRadius = swipeX.interpolate({ inputRange: [-50, 0, 50], outputRange: [22, 0, 22], extrapolate: 'clamp' });
-  const logoShift = swipeX.interpolate({ inputRange: [-width, 0, width], outputRange: [-26, 0, 26], extrapolate: 'clamp' });
+  const cardScale = swipeX.interpolate({ inputRange: [-width, -60, 0, 60, width], outputRange: [0.9, 0.92, 1, 0.92, 0.9], extrapolate: 'clamp' });
+  const cardRadius = swipeX.interpolate({ inputRange: [-60, 0, 60], outputRange: [26, 0, 26], extrapolate: 'clamp' });
+  const logoScale = swipeX.interpolate({ inputRange: [-150, 0, 150], outputRange: [0.9, 1, 0.9], extrapolate: 'clamp' });
   const tabContent = (
     <>
       {tab === 'home' && <HomeContent key={homeId} th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onOpen={openDetail} onOpenDrawer={(k) => setDrawer({ kind: k })} onOpenBanner={(s) => setBannerSlide(s)} onOpenSearch={() => setSearchOpen(true)} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
@@ -427,13 +427,20 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     </>
   );
   const noop = () => {};
-  // a neighbour app's REAL home as a sliding card (recognisable, no loading splash)
-  const neighborPane = (hid: HomeId, offset: number) => {
+  // a neighbour app's REAL screen (chrome + home) as a card that slides + fades in
+  const neighborCard = (hid: HomeId, offset: number) => {
     const nt = shellTheme(hid, appearance);
+    const opacity = swipeX.interpolate(
+      offset < 0
+        ? { inputRange: [0, span * 0.5, span], outputRange: [0.15, 0.7, 1], extrapolate: 'clamp' }
+        : { inputRange: [-span, -span * 0.5, 0], outputRange: [1, 0.7, 0.15], extrapolate: 'clamp' },
+    );
     return (
-      <Animated.View key={hid} pointerEvents="none" style={[styles.swipePane, { width, height, backgroundColor: nt.bg, paddingTop: insets.top, borderRadius: cardRadius, transform: [{ translateX: swipeX.interpolate({ inputRange: [0, 1], outputRange: [offset, offset + 1] }) }, { scale: cardScale }] }]}>
+      <Animated.View key={hid} pointerEvents="none" style={[styles.swipePane, { width, height, backgroundColor: nt.bg, paddingTop: insets.top, borderRadius: cardRadius, opacity, transform: [{ translateX: swipeX.interpolate({ inputRange: [0, 1], outputRange: [offset, offset + 1] }) }, { scale: cardScale }] }]}>
         <TopGlow th={nt} w={width} h={Math.round(height * 0.62)} />
-        <HomeContent th={nt} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={noop} onOpenDrawer={noop} onOpenBanner={noop} onOpenSearch={noop} onOpenVenture={noop} lang={lang} />
+        <View style={styles.flex}><HomeContent th={nt} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={noop} onOpenDrawer={noop} onOpenBanner={noop} onOpenSearch={noop} onOpenVenture={noop} lang={lang} /></View>
+        <MobileBottomBar th={nt} tab="home" setTab={noop} bottomInset={insets.bottom} />
+        <MobileTopBar th={nt} onWallet={noop} onProfile={noop} onRewards={noop} topInset={insets.top} />
       </Animated.View>
     );
   };
@@ -441,28 +448,31 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     <View style={[styles.flex, { backgroundColor: '#000' }]}>
       <StatusBar barStyle={th.mode === 'dark' ? 'light-content' : 'dark-content'} />
 
-      {/* content area: cards between the two bars; the bars themselves stay put */}
       {wide ? (
         <View style={[styles.flex, { backgroundColor: th.bg, paddingTop: insets.top }]}>
           <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
           <View style={styles.flex}>{tabContent}</View>
           <ScreenCurve th={th} />
+          <DesktopNav th={th} tab={tab} setTab={setTab} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} onPickApp={pickApp} onSettings={() => setSheet('settings')} onExit={onExit} lang={lang} />
         </View>
       ) : (
-        <View style={styles.flex}>
-          {swiping && neighborPane(prevId, -span)}
-          {swiping && neighborPane(nextId, span)}
+        <>
+          {/* neighbour app cards (real content), mounted only during a swipe */}
+          {swiping && neighborCard(prevId, -span)}
+          {swiping && neighborCard(nextId, span)}
+          {/* the live current app — the whole screen (bars included) is the card */}
           <Animated.View style={[styles.swipePane, { width, height, backgroundColor: th.bg, paddingTop: insets.top, borderRadius: cardRadius, transform: [{ translateX: swipeX }, { scale: cardScale }] }]}>
             <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
             <View style={styles.flex}>{tabContent}</View>
+            <MobileBottomBar th={th} tab={tab} setTab={setTab} bottomInset={insets.bottom} />
+            <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
           </Animated.View>
-        </View>
+          {/* the single persistent logo floats above every card (anchor + handle) */}
+          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onSwipeMove={onSwipeMove} onSwipeEnd={onSwipeEnd} logoScale={logoScale} bottomInset={insets.bottom} />
+        </>
       )}
 
-      {/* bottom bar = fixed "ground"; the logo slides with the drag */}
-      {!wide && <MobileBottomBar th={th} tab={tab} setTab={setTab} onSwitch={() => setSheet('switch')} onSwipeMove={onSwipeMove} onSwipeEnd={onSwipeEnd} logoShift={logoShift} bottomInset={insets.bottom} />}
-
-      {/* detail opens as a card sheet (mobile) / centered card (desktop); the top bar stays above it */}
+      {/* detail opens as a card sheet (mobile) / centered card (desktop) */}
       {detail && (
         <DetailOverlay th={th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onToast={showToast} />
       )}
@@ -470,12 +480,6 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       {/* a focused drawer: desktop = full page, mobile = bottom sheet */}
       {drawer && tab === 'home' && (
         <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} lang={lang} />
-      )}
-
-      {wide ? (
-        <DesktopNav th={th} tab={tab} setTab={setTab} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} onPickApp={pickApp} onSettings={() => setSheet('settings')} onExit={onExit} lang={lang} />
-      ) : (
-        <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
       )}
 
       {toast && (
@@ -638,14 +642,30 @@ function MobileTopBar({ th, onWallet, onProfile, onRewards, topInset }: { th: Sh
   );
 }
 
-function MobileBottomBar({ th, tab, setTab, onSwitch, onSwipeMove, onSwipeEnd, logoShift, bottomInset }: { th: ShellTheme; tab: Tab; setTab: (t: Tab) => void; onSwitch: () => void; onSwipeMove: (dx: number) => void; onSwipeEnd: (dx: number, vx: number) => void; logoShift: Animated.AnimatedInterpolation<number>; bottomInset: number }) {
-  // The bar is fixed "ground"; a horizontal drag on the logo cards the CONTENT behind
-  // it between apps. The PanResponder is created once → route through refs to the root.
+function MobileBottomBar({ th, tab, setTab, bottomInset }: { th: ShellTheme; tab: Tab; setTab: (t: Tab) => void; bottomInset: number }) {
+  // Part of the app card (moves with it). The center is an empty spacer — the ONE
+  // persistent logo floats above every card (see FloatingLogo).
+  return (
+    <LinearGradient colors={[`${th.bg}00`, th.bg]} style={[styles.bottomBar, { paddingBottom: Math.max(bottomInset, 10) }]}>
+      <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('market'); }}>
+        <ShopIcon size={26} color={tab === 'market' ? th.text : th.muted} />
+      </Pressable>
+      <View style={styles.navCenterWrap} />
+      <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('create'); }}>
+        <CreateIcon size={26} color={tab === 'create' ? th.text : th.muted} />
+      </Pressable>
+    </LinearGradient>
+  );
+}
+
+/** The single persistent logo — floats above every app card as the anchor + the
+ *  swipe handle. Tap opens the switcher (or returns home); a sideways drag cards
+ *  the whole app screen behind it between shell apps. */
+function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, logoScale, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onSwipeMove: (dx: number) => void; onSwipeEnd: (dx: number, vx: number) => void; logoScale: Animated.AnimatedInterpolation<number>; bottomInset: number }) {
   const moveRef = useRef(onSwipeMove); moveRef.current = onSwipeMove;
   const endRef = useRef(onSwipeEnd); endRef.current = onSwipeEnd;
   const pan = useRef(
     PanResponder.create({
-      // Capture so a clear sideways drag on the logo wins over tap/long-press
       onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.1,
       onPanResponderMove: (_, g) => moveRef.current(g.dx),
       onPanResponderRelease: (_, g) => endRef.current(g.dx, g.vx),
@@ -653,26 +673,19 @@ function MobileBottomBar({ th, tab, setTab, onSwitch, onSwipeMove, onSwipeEnd, l
     }),
   ).current;
   return (
-    <LinearGradient colors={[`${th.bg}00`, th.bg]} style={[styles.bottomBar, { paddingBottom: Math.max(bottomInset, 10) }]}>
-      <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('market'); }}>
-        <ShopIcon size={26} color={tab === 'market' ? th.text : th.muted} />
-      </Pressable>
+    <View pointerEvents="box-none" style={[styles.floatLogoBar, { paddingBottom: Math.max(bottomInset, 10) }]}>
       <View {...pan.panHandlers} style={styles.navCenterWrap}>
         <Pressable
-          onPress={() => { haptic.select(); if (tab === 'home') onSwitch(); else setTab('home'); }}
+          onPress={() => { haptic.select(); if (isHome) onSwitch(); else onHome(); }}
           onLongPress={() => { haptic.press(); onSwitch(); }}
           delayLongPress={320}
         >
-          {/* the logo slides sideways with the drag — the handle for the content cards */}
-          <Animated.View style={[styles.navCenter, { opacity: tab === 'home' ? 1 : 0.5, transform: [{ translateX: logoShift }] }]}>
+          <Animated.View style={[styles.navCenter, { transform: [{ scale: logoScale }] }]}>
             <Mark mark={th.mark} size={60} accent={th.homeId === 'one01' ? th.text : th.accent} eye={th.bg} />
           </Animated.View>
         </Pressable>
       </View>
-      <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('create'); }}>
-        <CreateIcon size={26} color={tab === 'create' ? th.text : th.muted} />
-      </Pressable>
-    </LinearGradient>
+    </View>
   );
 }
 
@@ -2439,6 +2452,7 @@ const styles = StyleSheet.create({
 
   /* mobile bottom bar */
   bottomBar: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 34, paddingTop: 46, paddingHorizontal: 24 },
+  floatLogoBar: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingTop: 46 },
   navBtn: { width: 52, alignItems: 'center' },
   navCenterWrap: { alignItems: 'center' },
   navCenter: { alignItems: 'center', justifyContent: 'center', marginTop: -20 },
