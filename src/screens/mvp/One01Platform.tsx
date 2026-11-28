@@ -148,8 +148,6 @@ const APP_ACCENT: Record<MarkId, string> = {
 
 /** The apps you can swipe through on the home bar (the ones with a full shell). */
 const SWIPE_HOMES: HomeId[] = ['one01', 'one', 'winzi', 'mixstar'];
-/** Gap between the app "cards" during the screen-swipe transition. */
-const SWIPE_GAP = 16;
 
 function Mark({ mark, size, accent, eye }: { mark: MarkId; size: number; accent: string; eye?: string }) {
   switch (mark) {
@@ -179,11 +177,12 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const wide = width >= WIDE_AT;
-  // whole-screen app-swipe (iOS-switcher cards; a floating logo is the handle)
-  const swipeX = useRef(new Animated.Value(0)).current;
-  const swipeAnimating = useRef(false);
-  const swipeActiveRef = useRef(false);
-  const [swiping, setSwiping] = useState(false);
+  // app pager: a native horizontal paging ScrollView between shell apps (wallet-style
+  // card switching — no JS commit, no delay). pagerIndexRef = the settled page so an
+  // external app change (switcher / wallet) jumps the pager without fighting a scroll.
+  const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const pagerIndexRef = useRef(0);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // keep-alive: each shell app's screen stays mounted once visited, so switching is
   // just a slide of a pre-rendered pane — no re-render, no multi-second freeze.
   const [mounted, setMounted] = useState<HomeId[]>(['one01']);
@@ -250,9 +249,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // the current product, so the safe-area regions match instead of the ONE app's light
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    // while a swipe is in flight the backdrop behind the cards is black, so paint the
-    // browser chrome (status bar + toolbar) black too, else they stay the app's colour
-    const bg = swiping ? '#000000' : shellTheme(homeId, appearance).bg;
+    // the native pager shows the real neighbour app during the slide (no black backdrop),
+    // so the chrome just follows the settled app's colour
+    const bg = shellTheme(homeId, appearance).bg;
     // replace any existing theme-color metas (the base build ships light ones)
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.parentNode && m.parentNode.removeChild(m));
     const meta = document.createElement('meta');
@@ -260,12 +259,11 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     meta.setAttribute('content', bg);
     document.head.appendChild(meta);
     try {
-      // fade the black in/out (and the app colour back) rather than snapping
       document.documentElement.style.transition = 'background-color 240ms ease';
       document.documentElement.style.backgroundColor = bg;
       if (document.body) { document.body.style.transition = 'background-color 240ms ease'; document.body.style.backgroundColor = bg; }
     } catch { /* no DOM */ }
-  }, [homeId, appearance, swiping]);
+  }, [homeId, appearance]);
 
   // tapping a notification / feed post jumps to whatever it's about
   const onNotifNav = (nav: NotifNav) => {
@@ -304,6 +302,17 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     const timers = SWIPE_HOMES.map((id, i) => setTimeout(() => ensureMounted(id), 450 + i * 280));
     return () => timers.forEach(clearTimeout);
   }, [entered, wide, ensureMounted]);
+  // when the app changes from OUTSIDE the pager (switcher / wallet / notification), jump
+  // the pager to that page. No-op when the change came from the pager itself (the settle
+  // handler already set pagerIndexRef to this index), so a user swipe is never fought.
+  useEffect(() => {
+    if (wide) return;
+    const idx = Math.max(0, SWIPE_HOMES.indexOf(homeId));
+    if (pagerIndexRef.current !== idx) {
+      pagerIndexRef.current = idx;
+      pagerRef.current?.scrollTo({ x: idx * width, animated: false });
+    }
+  }, [homeId, width, wide]);
 
   const enterProduct = (id: ProductId) => {
     markOnboarded(id);
@@ -313,45 +322,26 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     haptic.select();
     if (onboarded.includes(id)) { setHomeId(id); setTab('home'); } else setOnboardFor(id);
   };
-  // swipe the center logo left/right to card the whole screen between shell apps
-  const cycleHome = (dir: 1 | -1) => {
-    const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
-    const next = SWIPE_HOMES[(i + dir + SWIPE_HOMES.length) % SWIPE_HOMES.length];
-    if (next === homeId) { swipeX.setValue(0); return; }
-    haptic.select();
-    setHomeId(next); setTab('home');
+  // the app pager settled on a page → adopt that app (updates the logo/theme only;
+  // the slide itself was 100% native, no JS commit, so there's no delay)
+  const commitPage = (x: number) => {
+    const idx = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
+    pagerIndexRef.current = idx;
+    const id = SWIPE_HOMES[idx];
+    if (id !== homeId) { haptic.select(); setHomeId(id); setTab('home'); ensureMounted(id); }
   };
-  const onSwipeMove = (dx: number) => {
-    if (swipeAnimating.current) return;
-    if (!swipeActiveRef.current) { swipeActiveRef.current = true; setSwiping(true); }
-    // pre-mount the neighbour we're heading to (first visit only; then kept alive)
-    const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
-    const dir = dx < 0 ? 1 : dx > 0 ? -1 : 0;
-    if (dir !== 0) ensureMounted(SWIPE_HOMES[(i + dir + SWIPE_HOMES.length) % SWIPE_HOMES.length]);
-    swipeX.setValue(Math.max(-width, Math.min(width, dx)));
+  // keep neighbours warm as the user drags, and settle after scrolling stops (the
+  // debounce makes it fire from a real browser scroll where momentum events don't)
+  const onPagerScroll = (e: { nativeEvent: { contentOffset: { x: number } } }) => {
+    const x = e.nativeEvent.contentOffset.x;
+    const near = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
+    ensureMounted(SWIPE_HOMES[near]);
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => commitPage(x), 140);
   };
-  const endSwipe = () => { swipeActiveRef.current = false; setSwiping(false); };
-  const onSwipeEnd = (dx: number, vx: number) => {
-    if (swipeAnimating.current) return;
-    const span = width + SWIPE_GAP;
-    const far = Math.abs(dx) > width * 0.22 || Math.abs(vx) > 0.35;
-    if (far) {
-      const dir: 1 | -1 = dx < 0 ? 1 : -1; // left → next app
-      swipeAnimating.current = true;
-      // the target pane is already mounted (keep-alive) and sliding in — a no-bounce
-      // spring glides to it, then we swap the current index and reset (panes just
-      // reposition, no content re-render → no freeze, no flick).
-      Animated.spring(swipeX, { toValue: dir === 1 ? -span : span, useNativeDriver: true, speed: 14, bounciness: 0, overshootClamping: true }).start(() => {
-        cycleHome(dir);
-        requestAnimationFrame(() => {
-          swipeX.setValue(0);
-          swipeAnimating.current = false;
-          endSwipe();
-        });
-      });
-    } else {
-      Animated.spring(swipeX, { toValue: 0, useNativeDriver: true, speed: 16, bounciness: 0, overshootClamping: true }).start(() => endSwipe());
-    }
+  const onPagerSettle = (e: { nativeEvent: { contentOffset: { x: number } } }) => {
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    commitPage(e.nativeEvent.contentOffset.x);
   };
   const buyPillar = (price: string, title: string, kind: 'market' | 'create'): boolean => {
     if (kind === 'create') { haptic.success(); showToast(`Opened “${title}” in Creator`); return true; }
@@ -464,12 +454,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     onRewards: () => setSheet('rewards'),
   };
 
-  const ci = Math.max(0, SWIPE_HOMES.indexOf(homeId));
-  const span = width + SWIPE_GAP;
-  // radius is a plain number (not animated) so the transforms stay on the NATIVE
-  // driver → smooth on Expo (borderRadius can't be native-driven)
-  const cardRad = swiping ? 24 : 0;
-  // market / create for the CURRENT app — an overlay above the home filmstrip
+  // market / create for the CURRENT app — an overlay above the home pager
   const marketCreate =
     tab === 'market' ? (
       <SurfaceView th={th} wide={wide} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={buyPillar} onOpenMarket={openMarketDetail} onBuild={buildPillar} onToast={showToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={(id) => setVentureId(id)} />
@@ -492,23 +477,30 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         </View>
       ) : (
         <>
-          {/* keep-alive filmstrip: every visited app's home stays mounted; a swipe just
-              slides the panes (each already rendered), so there's no mid-swipe freeze. */}
-          {SWIPE_HOMES.map((hid, idx) => {
-            if (!mounted.includes(hid)) return null;
-            const rel = idx - ci; // panes left (−) / right (+) of the current one
-            // each pane scales down as it leaves centre and back up as it arrives
-            const scale = swipeX.interpolate({ inputRange: [(-rel - 1) * span, -rel * span, (1 - rel) * span], outputRange: [0.9, 1, 0.9], extrapolate: 'clamp' });
-            return (
-              <Animated.View
-                key={hid}
-                style={[styles.swipePane, { left: rel * span, width, height, backgroundColor: shellTheme(hid, appearance).bg, paddingTop: insets.top, borderRadius: cardRad, transform: [{ translateX: swipeX }, { scale }] }]}
-              >
-                <HomePane hid={hid} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
-              </Animated.View>
-            );
-          })}
-          {/* market / create of the current app sits above the (kept-alive) home filmstrip */}
+          {/* app pager: a NATIVE horizontal paging ScrollView of the shell screens. The
+              swipe between apps is the browser/OS scroll itself — instant, flick-to-flick,
+              no JS commit and no lock (exactly like the wallet cards). Every page stays
+              mounted (keep-alive); market/create rides above the current one. */}
+          <ScrollView
+            ref={pagerRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onScroll={onPagerScroll}
+            onMomentumScrollEnd={onPagerSettle}
+            onScrollEndDrag={onPagerSettle}
+            style={styles.flex}
+          >
+            {SWIPE_HOMES.map((hid) => (
+              <View key={hid} style={{ width, height, backgroundColor: shellTheme(hid, appearance).bg, paddingTop: insets.top }}>
+                {mounted.includes(hid) ? (
+                  <HomePane hid={hid} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
+                ) : null}
+              </View>
+            ))}
+          </ScrollView>
+          {/* market / create of the current app sits above the pager */}
           {tab !== 'home' && (
             <View style={[styles.swipePane, { width, height, backgroundColor: th.bg, paddingTop: insets.top }]}>
               <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
@@ -517,8 +509,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
               <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
             </View>
           )}
-          {/* the single persistent logo floats above every card — a static anchor + the handle */}
-          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onSwipeMove={onSwipeMove} onSwipeEnd={onSwipeEnd} bottomInset={insets.bottom} />
+          {/* the persistent logo floats above — tap = switcher / home (the swipe pages the ScrollView) */}
+          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} bottomInset={insets.bottom} />
         </>
       )}
 
@@ -709,23 +701,13 @@ function MobileBottomBar({ th, tab, setTab, bottomInset }: { th: ShellTheme; tab
   );
 }
 
-/** The single persistent logo — floats above every app card as the anchor + the
- *  swipe handle. Tap opens the switcher (or returns home); a sideways drag cards
- *  the whole app screen behind it between shell apps. */
-function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onSwipeMove: (dx: number) => void; onSwipeEnd: (dx: number, vx: number) => void; bottomInset: number }) {
-  const moveRef = useRef(onSwipeMove); moveRef.current = onSwipeMove;
-  const endRef = useRef(onSwipeEnd); endRef.current = onSwipeEnd;
-  const pan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.1,
-      onPanResponderMove: (_, g) => moveRef.current(g.dx),
-      onPanResponderRelease: (_, g) => endRef.current(g.dx, g.vx),
-      onPanResponderTerminate: () => endRef.current(0, 0),
-    }),
-  ).current;
+/** The single persistent logo — floats above the app pager as the anchor. Tap opens
+ *  the switcher (or returns home when on market/create); the sideways swipe between
+ *  apps is the pager's own native scroll, not this handle. */
+function FloatingLogo({ th, isHome, onHome, onSwitch, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; bottomInset: number }) {
   return (
     <View pointerEvents="box-none" style={[styles.floatLogoBar, { paddingBottom: Math.max(bottomInset, 10) }]}>
-      <View {...pan.panHandlers} style={styles.navCenterWrap}>
+      <View style={styles.navCenterWrap}>
         <Pressable
           onPress={() => { haptic.select(); if (isHome) onSwitch(); else onHome(); }}
           onLongPress={() => { haptic.press(); onSwitch(); }}
@@ -754,9 +736,9 @@ type HomeHandlers = {
   onRewards: () => void;
 };
 
-/** One shell app's full phone screen (glow + home content + bars), kept mounted
- *  for the life of the session. Memoized on its props (all stable except hid),
- *  so a swipe — which only moves the wrapping Animated.View — costs no re-render. */
+/** One shell app's full phone screen (glow + home content + bars). Lives as one
+ *  page of the native app pager, kept mounted for the session. Memoized on its props
+ *  (all stable except hid) so committing a new current app never re-renders the panes. */
 const HomePane = React.memo(function HomePane({ hid, appearance, width, height, topInset, bottomInset, topPad, bottomPad, lang, setTab, h }: {
   hid: HomeId;
   appearance: 'light' | 'dark';
