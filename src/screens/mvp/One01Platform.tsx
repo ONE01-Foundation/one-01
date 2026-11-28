@@ -238,7 +238,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // the current product, so the safe-area regions match instead of the ONE app's light
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    const bg = shellTheme(homeId, appearance).bg;
+    // while a swipe is in flight the backdrop behind the cards is black, so paint the
+    // browser chrome (status bar + toolbar) black too, else they stay the app's colour
+    const bg = swiping ? '#000000' : shellTheme(homeId, appearance).bg;
     // replace any existing theme-color metas (the base build ships light ones)
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.parentNode && m.parentNode.removeChild(m));
     const meta = document.createElement('meta');
@@ -249,7 +251,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       document.documentElement.style.backgroundColor = bg;
       if (document.body) document.body.style.backgroundColor = bg;
     } catch { /* no DOM */ }
-  }, [homeId, appearance]);
+  }, [homeId, appearance, swiping]);
 
   // tapping a notification / feed post jumps to whatever it's about
   const onNotifNav = (nav: NotifNav) => {
