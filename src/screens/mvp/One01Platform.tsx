@@ -21,7 +21,6 @@ import {
   ScrollView,
   Modal,
   Animated,
-  Easing,
   PanResponder,
   StatusBar,
   TextInput,
@@ -248,8 +247,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     meta.setAttribute('content', bg);
     document.head.appendChild(meta);
     try {
+      // fade the black in/out (and the app colour back) rather than snapping
+      document.documentElement.style.transition = 'background-color 240ms ease';
       document.documentElement.style.backgroundColor = bg;
-      if (document.body) document.body.style.backgroundColor = bg;
+      if (document.body) { document.body.style.transition = 'background-color 240ms ease'; document.body.style.backgroundColor = bg; }
     } catch { /* no DOM */ }
   }, [homeId, appearance, swiping]);
 
@@ -312,14 +313,15 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     if (far) {
       const dir: 1 | -1 = dx < 0 ? 1 : -1; // left → next app
       swipeAnimating.current = true;
-      Animated.timing(swipeX, { toValue: dir === 1 ? -span : span, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(() => {
+      // a no-bounce spring carries the finger's momentum and decelerates smoothly
+      Animated.spring(swipeX, { toValue: dir === 1 ? -span : span, useNativeDriver: true, speed: 12, bounciness: 0, overshootClamping: true }).start(() => {
         cycleHome(dir);       // the incoming card already shows this app's real content
         swipeX.setValue(0);
         swipeAnimating.current = false;
         endSwipe();
       });
     } else {
-      Animated.spring(swipeX, { toValue: 0, useNativeDriver: true, speed: 20, bounciness: 2 }).start(() => endSwipe());
+      Animated.spring(swipeX, { toValue: 0, useNativeDriver: true, speed: 16, bounciness: 0, overshootClamping: true }).start(() => endSwipe());
     }
   };
   const buyPillar = (price: string, title: string, kind: 'market' | 'create'): boolean => {
@@ -428,11 +430,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // radius is a plain number (not animated) so the transforms can run on the NATIVE
   // driver → smooth on Expo (borderRadius can't be native-driven)
   const cardRad = swiping ? 24 : 0;
-  const logoScale = swipeX.interpolate({ inputRange: [-150, 0, 150], outputRange: [0.9, 1, 0.9], extrapolate: 'clamp' });
-  const logoTX = swipeX.interpolate({ inputRange: [-width, 0, width], outputRange: [-52, 0, 52], extrapolate: 'clamp' });
   const tabContent = (
     <>
-      {tab === 'home' && <HomeContent key={homeId} th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onOpen={openDetail} onOpenDrawer={(k) => setDrawer({ kind: k })} onOpenBanner={(s) => setBannerSlide(s)} onOpenSearch={() => setSearchOpen(true)} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
+      {tab === 'home' && <HomeContent th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onOpen={openDetail} onOpenDrawer={(k) => setDrawer({ kind: k })} onOpenBanner={(s) => setBannerSlide(s)} onOpenSearch={() => setSearchOpen(true)} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
       {tab === 'market' && <SurfaceView th={th} wide={wide} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={buyPillar} onOpenMarket={openMarketDetail} onBuild={buildPillar} onToast={showToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={(id) => setVentureId(id)} />}
       {tab === 'create' && <CreatorChat th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onToast={showToast} onOpenWallet={() => setSheet('wallet')} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
     </>
@@ -478,8 +478,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
             <MobileBottomBar th={th} tab={tab} setTab={setTab} bottomInset={insets.bottom} />
             <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
           </Animated.View>
-          {/* the single persistent logo floats above every card (anchor + handle), sliding with the finger */}
-          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onSwipeMove={onSwipeMove} onSwipeEnd={onSwipeEnd} logoScale={logoScale} logoTX={logoTX} bottomInset={insets.bottom} />
+          {/* the single persistent logo floats above every card — a static anchor + the handle */}
+          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onSwipeMove={onSwipeMove} onSwipeEnd={onSwipeEnd} bottomInset={insets.bottom} />
         </>
       )}
 
@@ -672,7 +672,7 @@ function MobileBottomBar({ th, tab, setTab, bottomInset }: { th: ShellTheme; tab
 /** The single persistent logo — floats above every app card as the anchor + the
  *  swipe handle. Tap opens the switcher (or returns home); a sideways drag cards
  *  the whole app screen behind it between shell apps. */
-function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, logoScale, logoTX, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onSwipeMove: (dx: number) => void; onSwipeEnd: (dx: number, vx: number) => void; logoScale: Animated.AnimatedInterpolation<number>; logoTX: Animated.AnimatedInterpolation<number>; bottomInset: number }) {
+function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onSwipeMove: (dx: number) => void; onSwipeEnd: (dx: number, vx: number) => void; bottomInset: number }) {
   const moveRef = useRef(onSwipeMove); moveRef.current = onSwipeMove;
   const endRef = useRef(onSwipeEnd); endRef.current = onSwipeEnd;
   const pan = useRef(
@@ -691,9 +691,9 @@ function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, l
           onLongPress={() => { haptic.press(); onSwitch(); }}
           delayLongPress={320}
         >
-          <Animated.View style={[styles.navCenter, { transform: [{ translateX: logoTX }, { scale: logoScale }] }]}>
+          <View style={styles.navCenter}>
             <Mark mark={th.mark} size={60} accent={th.homeId === 'one01' ? th.text : th.accent} eye={th.bg} />
-          </Animated.View>
+          </View>
         </Pressable>
       </View>
     </View>
@@ -896,6 +896,8 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   const { width } = useWindowDimensions();
   const colW = wide ? Math.min(width - 88, 980) : Math.min(width, 600) - 36;
   const [cat, setCat] = useState('all');
+  // the home no longer remounts on an app swipe (no key) — reset the filter on switch
+  useEffect(() => { setCat('all'); }, [th.homeId]);
   const ventures = useOne01PlatformStore((s) => s.ventures);
   const baseItems = cat === 'all' ? home.items : home.items.filter((it) => it.cat === cat);
   // only graduated ventures ("unicorns" — reached the final stage) join the home Projects;
