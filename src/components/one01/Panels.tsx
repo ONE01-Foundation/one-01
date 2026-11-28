@@ -865,7 +865,7 @@ function AmountPad({ th, kind, balance, people = [], onClose, onConfirm }: {
   );
 }
 
-export function WalletPage({ th, close, onScroll, lang, onRewards }: { th: ShellTheme; close: () => void; onScroll?: ScrollHandler; lang: Lang; onRewards?: () => void }) {
+export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwitchApp }: { th: ShellTheme; close: () => void; onScroll?: ScrollHandler; lang: Lang; onRewards?: () => void; appId?: string; onSwitchApp?: (id: string) => void }) {
   const insets = useSafeAreaInsets();
   const t = (en: string) => tr(lang, en);
   const balance = useOne01PlatformStore((s) => s.balance);
@@ -879,17 +879,35 @@ export function WalletPage({ th, close, onScroll, lang, onRewards }: { th: Shell
   const [section, setSection] = useState<'assets' | 'history'>('assets');
   const [pad, setPad] = useState<null | 'deposit' | 'withdraw'>(null);
   const accentFg = th.accent === '#F9D800' ? '#000' : '#fff';
-  // per-app wallet cards you can flip through (Apple-Wallet style)
+  // per-app wallet cards you can flip through (Apple-Wallet style) — flipping also
+  // switches the app behind the wallet, so the wallet is a 3rd way to switch apps
+  const cardScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [cardW, setCardW] = useState(0);
-  const [activeCard, setActiveCard] = useState(0);
   const walletCards: { id: string; mark: MarkId; name: string; accent: string; amount: number }[] = [
     { id: 'one01', mark: 'one01', name: 'ONE01', accent: '#10B981', amount: balance },
     { id: 'one', mark: 'one', name: 'ONE', accent: '#2ED8A7', amount: 320 },
     { id: 'winzi', mark: 'winzi', name: 'Winzi', accent: '#F9D800', amount: 1480 },
     { id: 'mixstar', mark: 'mixstar', name: 'MixStar', accent: '#8B5CF6', amount: 560 },
-    { id: 'xit', mark: 'xit', name: 'Xit', accent: '#48FC84', amount: 210 },
-    { id: 'sodex', mark: 'sodex', name: 'Sodex', accent: '#C9CDD4', amount: 0 },
   ];
+  const appIndex = Math.max(0, walletCards.findIndex((c) => c.id === appId));
+  const [activeCard, setActiveCard] = useState(appIndex);
+  // open on the card for the app the wallet was opened from (once width is known)
+  const didInitCard = useRef(false);
+  useEffect(() => {
+    if (cardW > 0 && !didInitCard.current) {
+      didInitCard.current = true;
+      if (appIndex > 0) { setActiveCard(appIndex); cardScrollRef.current?.scrollTo({ x: appIndex * cardW, animated: false }); }
+    }
+  }, [cardW, appIndex]);
+  // when a card settles on a DIFFERENT app, switch the app behind the wallet (the
+  // wallet stays open) — a 3rd way to move between apps. Debounced so a fling past
+  // several cards only commits the one it lands on.
+  useEffect(() => {
+    const c = walletCards[activeCard];
+    if (!didInitCard.current || !c || c.id === appId) return;
+    const t = setTimeout(() => onSwitchApp?.(c.id), 260);
+    return () => clearTimeout(t);
+  }, [activeCard]); // eslint-disable-line react-hooks/exhaustive-deps
   // recipients for a send (inside Withdraw): people you follow first, then the rest
   const recipients = useMemo(() => {
     const followed = (id: string, seed: boolean) => (follows[id] !== undefined ? follows[id] : seed);
@@ -928,6 +946,7 @@ export function WalletPage({ th, close, onScroll, lang, onRewards }: { th: Shell
         <View onLayout={(e) => setCardW(e.nativeEvent.layout.width)}>
           {cardW > 0 && (
             <ScrollView
+              ref={cardScrollRef}
               horizontal
               pagingEnabled
               showsHorizontalScrollIndicator={false}

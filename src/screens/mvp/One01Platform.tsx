@@ -180,11 +180,15 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const wide = width >= WIDE_AT;
-  // content-area app-swipe (cards the real content between shell apps; bars stay put)
+  // whole-screen app-swipe (iOS-switcher cards; a floating logo is the handle)
   const swipeX = useRef(new Animated.Value(0)).current;
   const swipeAnimating = useRef(false);
   const swipeActiveRef = useRef(false);
   const [swiping, setSwiping] = useState(false);
+  // which neighbour to mount — only ONE, so Expo/native stays smooth (two full
+  // app screens at once janks). 1 = next (drag left), -1 = prev (drag right).
+  const swipeDirRef = useRef(0);
+  const [swipeDir, setSwipeDir] = useState(0);
 
   // persisted platform state — onboard once, one live credit balance
   const appearance = useOne01PlatformStore((s) => s.appearance);
@@ -293,10 +297,12 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   };
   const onSwipeMove = (dx: number) => {
     if (swipeAnimating.current) return;
-    if (!swipeActiveRef.current) { swipeActiveRef.current = true; setSwiping(true); } // mount neighbour cards
+    if (!swipeActiveRef.current) { swipeActiveRef.current = true; setSwiping(true); }
+    const dir = dx < 0 ? 1 : dx > 0 ? -1 : swipeDirRef.current; // mount the neighbour we're heading to
+    if (dir !== swipeDirRef.current) { swipeDirRef.current = dir; setSwipeDir(dir); }
     swipeX.setValue(Math.max(-width, Math.min(width, dx)));
   };
-  const endSwipe = () => { swipeActiveRef.current = false; setSwiping(false); };
+  const endSwipe = () => { swipeActiveRef.current = false; swipeDirRef.current = 0; setSwiping(false); setSwipeDir(0); };
   const onSwipeEnd = (dx: number, vx: number) => {
     if (swipeAnimating.current) return;
     const span = width + SWIPE_GAP;
@@ -304,14 +310,14 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     if (far) {
       const dir: 1 | -1 = dx < 0 ? 1 : -1; // left → next app
       swipeAnimating.current = true;
-      Animated.timing(swipeX, { toValue: dir === 1 ? -span : span, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
+      Animated.timing(swipeX, { toValue: dir === 1 ? -span : span, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(() => {
         cycleHome(dir);       // the incoming card already shows this app's real content
         swipeX.setValue(0);
         swipeAnimating.current = false;
         endSwipe();
       });
     } else {
-      Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, speed: 20, bounciness: 2 }).start(() => endSwipe());
+      Animated.spring(swipeX, { toValue: 0, useNativeDriver: true, speed: 20, bounciness: 2 }).start(() => endSwipe());
     }
   };
   const buyPillar = (price: string, title: string, kind: 'market' | 'create'): boolean => {
@@ -417,8 +423,11 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const nextId = SWIPE_HOMES[(ci + 1) % SWIPE_HOMES.length];
   const span = width + SWIPE_GAP;
   const cardScale = swipeX.interpolate({ inputRange: [-width, -60, 0, 60, width], outputRange: [0.9, 0.92, 1, 0.92, 0.9], extrapolate: 'clamp' });
-  const cardRadius = swipeX.interpolate({ inputRange: [-60, 0, 60], outputRange: [26, 0, 26], extrapolate: 'clamp' });
+  // radius is a plain number (not animated) so the transforms can run on the NATIVE
+  // driver → smooth on Expo (borderRadius can't be native-driven)
+  const cardRad = swiping ? 24 : 0;
   const logoScale = swipeX.interpolate({ inputRange: [-150, 0, 150], outputRange: [0.9, 1, 0.9], extrapolate: 'clamp' });
+  const logoTX = swipeX.interpolate({ inputRange: [-width, 0, width], outputRange: [-52, 0, 52], extrapolate: 'clamp' });
   const tabContent = (
     <>
       {tab === 'home' && <HomeContent key={homeId} th={th} wide={wide} topPad={topPad} bottomPad={bottomPad} onOpen={openDetail} onOpenDrawer={(k) => setDrawer({ kind: k })} onOpenBanner={(s) => setBannerSlide(s)} onOpenSearch={() => setSearchOpen(true)} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
@@ -436,7 +445,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         : { inputRange: [-span, -span * 0.5, 0], outputRange: [1, 0.7, 0.15], extrapolate: 'clamp' },
     );
     return (
-      <Animated.View key={hid} pointerEvents="none" style={[styles.swipePane, { width, height, backgroundColor: nt.bg, paddingTop: insets.top, borderRadius: cardRadius, opacity, transform: [{ translateX: swipeX.interpolate({ inputRange: [0, 1], outputRange: [offset, offset + 1] }) }, { scale: cardScale }] }]}>
+      <Animated.View key={hid} pointerEvents="none" style={[styles.swipePane, { width, height, backgroundColor: nt.bg, paddingTop: insets.top, borderRadius: cardRad, opacity, transform: [{ translateX: swipeX.interpolate({ inputRange: [0, 1], outputRange: [offset, offset + 1] }) }, { scale: cardScale }] }]}>
         <TopGlow th={nt} w={width} h={Math.round(height * 0.62)} />
         <View style={styles.flex}><HomeContent th={nt} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={noop} onOpenDrawer={noop} onOpenBanner={noop} onOpenSearch={noop} onOpenVenture={noop} lang={lang} /></View>
         <MobileBottomBar th={nt} tab="home" setTab={noop} bottomInset={insets.bottom} />
@@ -457,18 +466,18 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         </View>
       ) : (
         <>
-          {/* neighbour app cards (real content), mounted only during a swipe */}
-          {swiping && neighborCard(prevId, -span)}
-          {swiping && neighborCard(nextId, span)}
+          {/* ONE neighbour card (the app we're heading to) — real content, mounted only mid-swipe */}
+          {swiping && swipeDir === -1 && neighborCard(prevId, -span)}
+          {swiping && swipeDir === 1 && neighborCard(nextId, span)}
           {/* the live current app — the whole screen (bars included) is the card */}
-          <Animated.View style={[styles.swipePane, { width, height, backgroundColor: th.bg, paddingTop: insets.top, borderRadius: cardRadius, transform: [{ translateX: swipeX }, { scale: cardScale }] }]}>
+          <Animated.View style={[styles.swipePane, { width, height, backgroundColor: th.bg, paddingTop: insets.top, borderRadius: cardRad, transform: [{ translateX: swipeX }, { scale: cardScale }] }]}>
             <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
             <View style={styles.flex}>{tabContent}</View>
             <MobileBottomBar th={th} tab={tab} setTab={setTab} bottomInset={insets.bottom} />
             <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
           </Animated.View>
-          {/* the single persistent logo floats above every card (anchor + handle) */}
-          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onSwipeMove={onSwipeMove} onSwipeEnd={onSwipeEnd} logoScale={logoScale} bottomInset={insets.bottom} />
+          {/* the single persistent logo floats above every card (anchor + handle), sliding with the finger */}
+          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onSwipeMove={onSwipeMove} onSwipeEnd={onSwipeEnd} logoScale={logoScale} logoTX={logoTX} bottomInset={insets.bottom} />
         </>
       )}
 
@@ -506,7 +515,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         )}
       </SheetWindow>
       <SheetWindow visible={sheet === 'wallet'} wide={wide} tall th={th} onClose={() => setSheet(null)}>
-        {(close, onScroll) => <WalletPage th={th} close={close} onScroll={onScroll} lang={lang} onRewards={() => setSheet('rewards')} />}
+        {(close, onScroll) => <WalletPage th={th} close={close} onScroll={onScroll} lang={lang} onRewards={() => setSheet('rewards')} appId={homeId} onSwitchApp={(id) => { if (SWIPE_HOMES.includes(id as HomeId)) { haptic.select(); setHomeId(id as HomeId); setTab('home'); } }} />}
       </SheetWindow>
       <SheetWindow visible={sheet === 'network'} wide={wide} th={th} onClose={() => setSheet(null)}>
         {(close, onScroll) => <NetworkPage th={th} close={close} onScroll={onScroll} lang={lang} />}
@@ -661,7 +670,7 @@ function MobileBottomBar({ th, tab, setTab, bottomInset }: { th: ShellTheme; tab
 /** The single persistent logo — floats above every app card as the anchor + the
  *  swipe handle. Tap opens the switcher (or returns home); a sideways drag cards
  *  the whole app screen behind it between shell apps. */
-function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, logoScale, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onSwipeMove: (dx: number) => void; onSwipeEnd: (dx: number, vx: number) => void; logoScale: Animated.AnimatedInterpolation<number>; bottomInset: number }) {
+function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, logoScale, logoTX, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onSwipeMove: (dx: number) => void; onSwipeEnd: (dx: number, vx: number) => void; logoScale: Animated.AnimatedInterpolation<number>; logoTX: Animated.AnimatedInterpolation<number>; bottomInset: number }) {
   const moveRef = useRef(onSwipeMove); moveRef.current = onSwipeMove;
   const endRef = useRef(onSwipeEnd); endRef.current = onSwipeEnd;
   const pan = useRef(
@@ -680,7 +689,7 @@ function FloatingLogo({ th, isHome, onHome, onSwitch, onSwipeMove, onSwipeEnd, l
           onLongPress={() => { haptic.press(); onSwitch(); }}
           delayLongPress={320}
         >
-          <Animated.View style={[styles.navCenter, { transform: [{ scale: logoScale }] }]}>
+          <Animated.View style={[styles.navCenter, { transform: [{ translateX: logoTX }, { scale: logoScale }] }]}>
             <Mark mark={th.mark} size={60} accent={th.homeId === 'one01' ? th.text : th.accent} eye={th.bg} />
           </Animated.View>
         </Pressable>
