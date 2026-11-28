@@ -140,6 +140,15 @@ function markAccent(mark: MarkId): string {
   return mark === 'one' ? '#2ED8A7' : mark === 'one01' ? '#111318' : '#10B981';
 }
 
+/** Brand accent per app mark — the switcher's selection ring + tile tint. */
+const APP_ACCENT: Record<MarkId, string> = {
+  one01: '#10B981', one: '#2ED8A7', winzi: '#F9D800', mixstar: '#8B5CF6',
+  xit: '#48FC84', dargwin: '#F59E0B', sodex: '#C9CDD4',
+};
+
+/** The apps you can swipe through on the home bar (the ones with a full shell). */
+const SWIPE_HOMES: HomeId[] = ['one01', 'one', 'winzi', 'mixstar'];
+
 function Mark({ mark, size, accent, eye }: { mark: MarkId; size: number; accent: string; eye?: string }) {
   switch (mark) {
     case 'one': return <OneMark size={size} color="#FFFFFF" eye="#0A0A0A" />;
@@ -266,6 +275,14 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     haptic.select();
     if (onboarded.includes(id)) { setHomeId(id); setTab('home'); } else setOnboardFor(id);
   };
+  // swipe the center logo left/right to move between the shell apps (no switcher)
+  const cycleHome = (dir: 1 | -1) => {
+    const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
+    const next = SWIPE_HOMES[(i + dir + SWIPE_HOMES.length) % SWIPE_HOMES.length];
+    if (next === homeId) return;
+    haptic.select();
+    setHomeId(next); setTab('home');
+  };
   const buyPillar = (price: string, title: string, kind: 'market' | 'create'): boolean => {
     if (kind === 'create') { haptic.success(); showToast(`Opened “${title}” in Creator`); return true; }
     const n = parseInt(price.replace(/[^0-9]/g, ''), 10) || 0;
@@ -379,7 +396,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       {wide && <ScreenCurve th={th} />}
 
       {/* bottom bar sits below the detail overlay */}
-      {!wide && <MobileBottomBar th={th} tab={tab} setTab={setTab} onSwitch={() => setSheet('switch')} bottomInset={insets.bottom} />}
+      {!wide && <MobileBottomBar th={th} tab={tab} setTab={setTab} onSwitch={() => setSheet('switch')} onSwipeApp={cycleHome} bottomInset={insets.bottom} />}
 
       {/* detail opens as a card sheet (mobile) / centered card (desktop); the top bar stays above it */}
       {detail && (
@@ -557,22 +574,44 @@ function MobileTopBar({ th, onWallet, onProfile, onRewards, topInset }: { th: Sh
   );
 }
 
-function MobileBottomBar({ th, tab, setTab, onSwitch, bottomInset }: { th: ShellTheme; tab: Tab; setTab: (t: Tab) => void; onSwitch: () => void; bottomInset: number }) {
+function MobileBottomBar({ th, tab, setTab, onSwitch, onSwipeApp, bottomInset }: { th: ShellTheme; tab: Tab; setTab: (t: Tab) => void; onSwitch: () => void; onSwipeApp: (dir: 1 | -1) => void; bottomInset: number }) {
+  // horizontal swipe on the center logo flips between apps (tap/long-press still
+  // open the switcher — the responder only captures a clear sideways drag)
+  const slideX = useRef(new Animated.Value(0)).current;
+  // the PanResponder is created once, so route through a ref to always call the
+  // LATEST handler — otherwise it freezes the current app at mount and only ever
+  // flips between that app's two neighbours.
+  const swipeRef = useRef(onSwipeApp);
+  swipeRef.current = onSwipeApp;
+  const pan = useRef(
+    PanResponder.create({
+      // Capture so a clear sideways drag wins over the inner Pressable (tap/long-press)
+      onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.1,
+      onPanResponderMove: (_, g) => slideX.setValue(Math.max(-44, Math.min(44, g.dx))),
+      onPanResponderRelease: (_, g) => {
+        if (Math.abs(g.dx) > 46 || Math.abs(g.vx) > 0.45) swipeRef.current(g.dx < 0 ? 1 : -1); // left → next
+        Animated.spring(slideX, { toValue: 0, useNativeDriver: true, bounciness: 6, speed: 16 }).start();
+      },
+      onPanResponderTerminate: () => Animated.spring(slideX, { toValue: 0, useNativeDriver: true }).start(),
+    }),
+  ).current;
   return (
     <LinearGradient colors={[`${th.bg}00`, th.bg]} style={[styles.bottomBar, { paddingBottom: Math.max(bottomInset, 10) }]}>
       <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('market'); }}>
         <ShopIcon size={26} color={tab === 'market' ? th.text : th.muted} />
       </Pressable>
-      <Pressable
-        style={styles.navCenterWrap}
-        onPress={() => { haptic.select(); if (tab === 'home') onSwitch(); else setTab('home'); }}
-        onLongPress={() => { haptic.press(); onSwitch(); }}
-        delayLongPress={320}
-      >
-        <View style={[styles.navCenter, { opacity: tab === 'home' ? 1 : 0.5 }]}>
-          <Mark mark={th.mark} size={60} accent={th.homeId === 'one01' ? th.text : th.accent} eye={th.bg} />
-        </View>
-      </Pressable>
+      <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: slideX }] }}>
+        <Pressable
+          style={styles.navCenterWrap}
+          onPress={() => { haptic.select(); if (tab === 'home') onSwitch(); else setTab('home'); }}
+          onLongPress={() => { haptic.press(); onSwitch(); }}
+          delayLongPress={320}
+        >
+          <View style={[styles.navCenter, { opacity: tab === 'home' ? 1 : 0.5 }]}>
+            <Mark mark={th.mark} size={60} accent={th.homeId === 'one01' ? th.text : th.accent} eye={th.bg} />
+          </View>
+        </Pressable>
+      </Animated.View>
       <Pressable style={styles.navBtn} onPress={() => { haptic.select(); setTab('create'); }}>
         <CreateIcon size={26} color={tab === 'create' ? th.text : th.muted} />
       </Pressable>
@@ -2090,8 +2129,22 @@ function AppSwitcher({ visible, wide, th, current, onClose, onPick }: { visible:
       </Modal>
     );
   }
-  const scrimOpacity = prog.interpolate({ inputRange: [0, 1], outputRange: [0, 0.55] });
+  const scrimOpacity = prog.interpolate({ inputRange: [0, 1], outputRange: [0, 0.6] });
   const sheetTy = prog.interpolate({ inputRange: [0, 1], outputRange: [600, 0] });
+  const tile = (id: HomeId | string, label: string, mark: MarkId, big = false) => {
+    const on = current === id;
+    const ring = APP_ACCENT[mark];
+    const checkFg = ring === '#F9D800' ? '#000' : '#fff';
+    return (
+      <Pressable key={id} onPress={() => requestClose(() => onPick(id))} style={styles.switchItem}>
+        <View style={[styles.appTile, big && styles.appTileBig, { backgroundColor: mark === 'one01' ? '#fff' : `${ring}22`, borderColor: on ? ring : 'transparent' }]}>
+          <Mark mark={mark} size={big ? 40 : 32} accent={mark === 'one01' ? '#111318' : markAccent(mark)} eye={mark === 'one01' ? '#fff' : DARK_TILE} />
+          {on && <View style={[styles.switchCheck, { backgroundColor: ring }]}><Text style={[styles.switchCheckTxt, { color: checkFg }]}>✓</Text></View>}
+        </View>
+        <Text style={[styles.appLabel, on && { color: ring, fontWeight: '800' }]}>{label}</Text>
+      </Pressable>
+    );
+  };
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={() => requestClose(onClose)}>
       <View style={styles.flex}>
@@ -2103,21 +2156,15 @@ function AppSwitcher({ visible, wide, th, current, onClose, onPick }: { visible:
             <BlurView intensity={48} tint="dark" style={styles.switchSheet}>
               <View style={styles.switchGlass} pointerEvents="none" />
               <View style={styles.switchGrab} />
-              <Pressable onPress={() => requestClose(() => onPick('one01'))} style={styles.switchTop}>
-                <View style={[styles.appTile, styles.appTileBig, { backgroundColor: '#fff', borderColor: current === 'one01' ? '#fff' : 'transparent' }]}><One01Mark size={38} color="#111318" /></View>
-                <Text style={styles.appLabel}>One01</Text>
-              </Pressable>
-              <View style={styles.switchGrid}>
-                {SWITCHER_APPS.map((a) => (
-                  <Pressable key={a.id} onPress={() => requestClose(() => onPick(a.id))} style={styles.switchItem}>
-                    <View style={[styles.appTile, { backgroundColor: DARK_TILE, borderColor: current === a.id ? a.mark === 'winzi' ? '#F9D800' : '#8B5CF6' : 'transparent' }]}>
-                      <Mark mark={a.mark} size={32} accent={markAccent(a.mark)} eye={DARK_TILE} />
-                    </View>
-                    <Text style={styles.appLabel}>{a.label}</Text>
-                  </Pressable>
-                ))}
+              <View style={styles.switchHead}>
+                <Text style={styles.switchTitle}>Switch app</Text>
+                <Pressable onPress={() => requestClose(onClose)} hitSlop={10} style={styles.switchX}><Text style={styles.switchCloseTxt}>✕</Text></Pressable>
               </View>
-              <Pressable onPress={() => requestClose(onClose)} style={styles.switchClose} hitSlop={12}><Text style={styles.switchCloseTxt}>✕</Text></Pressable>
+              <View style={styles.switchHero}>{tile('one01', 'One01', 'one01', true)}</View>
+              <Text style={styles.switchSection}>YOUR APPS</Text>
+              <View style={styles.switchGrid}>
+                {SWITCHER_APPS.map((a) => tile(a.id, a.label, a.mark))}
+              </View>
             </BlurView>
           </Animated.View>
         </View>
@@ -2628,13 +2675,18 @@ const styles = StyleSheet.create({
   switchBottom: { flex: 1, justifyContent: 'flex-end' },
   switchSheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 12, paddingBottom: 40, paddingHorizontal: 24, alignItems: 'center', overflow: 'hidden' },
   switchGlass: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(18,18,24,0.42)', borderTopWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.12)' },
-  switchGrab: { width: 44, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.3)', marginBottom: 18 },
-  switchTop: { alignItems: 'center', gap: 8, marginBottom: 22 },
-  switchGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 18, maxWidth: 320 },
+  switchGrab: { width: 44, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.3)', marginBottom: 12 },
+  switchHead: { flexDirection: 'row', alignItems: 'center', width: '100%', marginBottom: 6 },
+  switchTitle: { flex: 1, fontSize: 17, fontWeight: '800', color: '#fff' },
+  switchX: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginRight: -6 },
+  switchHero: { alignItems: 'center', marginBottom: 6 },
+  switchSection: { alignSelf: 'flex-start', fontSize: 11.5, fontWeight: '700', letterSpacing: 0.6, color: 'rgba(255,255,255,0.4)', marginTop: 6, marginBottom: 16 },
+  switchGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 16, maxWidth: 320 },
   switchItem: { width: 86, alignItems: 'center', gap: 8 },
   appTile: { width: 64, height: 64, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
-  appTileBig: { width: 72, height: 72, borderRadius: 20 },
-  appLabel: { fontSize: 13, fontWeight: '600', color: '#fff' },
-  switchClose: { marginTop: 26, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  appTileBig: { width: 74, height: 74, borderRadius: 20 },
+  appLabel: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.75)' },
+  switchCheck: { position: 'absolute', top: -5, right: -5, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: '#15161B', alignItems: 'center', justifyContent: 'center' },
+  switchCheckTxt: { fontSize: 11, fontWeight: '900' },
   switchCloseTxt: { fontSize: 20, color: 'rgba(255,255,255,0.6)' },
 });
