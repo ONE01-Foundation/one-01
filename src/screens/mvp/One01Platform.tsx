@@ -183,6 +183,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const pagerIndexRef = useRef(0);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // the browser chrome (status bar + toolbar) blacks out WHILE you drag, then fades
+  // back to the settled app's colour. Done imperatively (no React state) so it never
+  // re-renders the screen mid-swipe — that re-render was the old jank.
+  const chromeDark = useRef(false);
   // keep-alive: each shell app's screen stays mounted once visited, so switching is
   // just a slide of a pre-rendered pane — no re-render, no multi-second freeze.
   const [mounted, setMounted] = useState<HomeId[]>(['one01']);
@@ -322,18 +326,35 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     haptic.select();
     if (onboarded.includes(id)) { setHomeId(id); setTab('home'); } else setOnboardFor(id);
   };
+  // paint the web browser chrome (status bar + toolbar) a colour — no React state, just
+  // a direct style write, so it can run every scroll frame without a re-render. The 240ms
+  // CSS transition set on the elements (in the theme-color effect) fades it.
+  const paintChrome = (bg: string) => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    try {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', bg);
+      document.documentElement.style.backgroundColor = bg;
+      if (document.body) document.body.style.backgroundColor = bg;
+    } catch { /* no DOM */ }
+  };
   // the app pager settled on a page → adopt that app (updates the logo/theme only;
-  // the slide itself was 100% native, no JS commit, so there's no delay)
+  // the slide itself was 100% native, no JS commit, so there's no delay) + restore the
+  // chrome to this app's colour (whether or not the app actually changed)
   const commitPage = (x: number) => {
     const idx = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
     pagerIndexRef.current = idx;
     const id = SWIPE_HOMES[idx];
+    if (chromeDark.current) { chromeDark.current = false; paintChrome(shellTheme(id, appearance).bg); }
     if (id !== homeId) { haptic.select(); setHomeId(id); setTab('home'); ensureMounted(id); }
   };
+  // black the chrome out the instant a drag starts
+  const onPagerBegin = () => { if (!chromeDark.current) { chromeDark.current = true; paintChrome('#000000'); } };
   // keep neighbours warm as the user drags, and settle after scrolling stops (the
   // debounce makes it fire from a real browser scroll where momentum events don't)
   const onPagerScroll = (e: { nativeEvent: { contentOffset: { x: number } } }) => {
     const x = e.nativeEvent.contentOffset.x;
+    onPagerBegin(); // safety net if onScrollBeginDrag didn't fire (web)
     const near = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
     ensureMounted(SWIPE_HOMES[near]);
     if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -487,6 +508,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
             pagingEnabled
             showsHorizontalScrollIndicator={false}
             scrollEventThrottle={16}
+            onScrollBeginDrag={onPagerBegin}
             onScroll={onPagerScroll}
             onMomentumScrollEnd={onPagerSettle}
             onScrollEndDrag={onPagerSettle}
