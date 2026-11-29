@@ -589,6 +589,12 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
             onCreate={() => { setTab('create'); close(); }}
             onSettings={() => setSheet('settings')}
             onOne01={th.homeId !== 'one01' ? () => { haptic.select(); setHomeId('one01'); setTab('home'); close(); } : undefined}
+            appId={homeId}
+            onSwipeApp={(dir) => {
+              const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
+              const n = Math.max(0, Math.min(SWIPE_HOMES.length - 1, i + dir));
+              if (n !== i) { haptic.select(); setHomeId(SWIPE_HOMES[n]); setTab('home'); }
+            }}
           />
         )}
       </SheetWindow>

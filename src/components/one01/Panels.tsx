@@ -36,6 +36,15 @@ const PROJ_META: Record<string, { name: string; mark: MarkId }> = {
   one: { name: 'ONE', mark: 'one' },
 };
 
+// each app shows a different FACE of you — its own cover, bio, handle suffix and a
+// headline stat — a separate profile per product (you can set them the same later).
+const APP_PROFILE: Record<string, { tag: string; role: string; bio: string; stat: { v: string; l: string } }> = {
+  one01: { tag: 'ONE01', role: 'Maker', bio: 'Building on the shared layer — ventures, makers & the open square.', stat: { v: '3', l: 'Ventures' } },
+  one: { tag: 'ONE', role: 'Represented', bio: 'Represented by ONE — I share only what a process needs.', stat: { v: '9', l: 'Processes' } },
+  winzi: { tag: 'Winzi', role: 'Challenger', bio: 'Ranked competitor — skill matches for real stakes.', stat: { v: '#128', l: 'Rank' } },
+  mixstar: { tag: 'MixStar', role: 'Creator', bio: 'Creator & voter on AI Reality TV.', stat: { v: '42', l: 'Votes' } },
+};
+
 const DARK_TILE = '#131317';
 
 /** Pick a profile photo. On web: a file input, downscaled to a small JPEG data
@@ -260,7 +269,7 @@ function PanelHead({ th, title, onClose, right, back }: { th: ShellTheme; title:
 
 /* ─────────────────────────────── ProfilePage ─────────────────────────────── */
 
-export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, onScroll, lang, initialTab = 'posts', onNavigate, onOpenNetwork }: { th: ShellTheme; close: () => void; onExit: () => void; onCreate: () => void; onOne01?: () => void; onSettings: () => void; onScroll?: ScrollHandler; lang: Lang; initialTab?: 'posts' | 'notifs' | 'about'; onNavigate?: (nav: NotifNav) => void; onOpenNetwork?: () => void }) {
+export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, onScroll, lang, initialTab = 'posts', onNavigate, onOpenNetwork, onSwipeApp }: { th: ShellTheme; close: () => void; onExit: () => void; onCreate: () => void; onOne01?: () => void; onSettings: () => void; onScroll?: ScrollHandler; lang: Lang; initialTab?: 'posts' | 'notifs' | 'about'; onNavigate?: (nav: NotifNav) => void; onOpenNetwork?: () => void; appId?: string; onSwipeApp?: (dir: 1 | -1) => void }) {
   const insets = useSafeAreaInsets();
   const t = (en: string) => tr(lang, en);
   const [tab, setTab] = useState<'posts' | 'notifs' | 'about'>(initialTab);
@@ -272,7 +281,17 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
   const handle = useOne01PlatformStore((s) => s.handle);
   const changeAvatar = async () => { const uri = await pickAvatar(); if (uri) { haptic.success(); setAvatar(uri); } };
   const nameLabel = displayName?.trim() || 'Nobody';
-  const handleLabel = handle?.trim() ? `@${handle.trim()} · on ONE01` : '@nobody · on ONE01';
+  // this app's facet of you — its own tag / role / bio / headline stat
+  const prof = APP_PROFILE[th.homeId] ?? APP_PROFILE.one01;
+  const handleLabel = handle?.trim() ? `@${handle.trim()} · on ${prof.tag}` : `@nobody · on ${prof.tag}`;
+  // swipe the cover/identity sideways → the next app's profile (same you, another facet)
+  const swipeRef = useRef(onSwipeApp); swipeRef.current = onSwipeApp;
+  const appPan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+      onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 46 || Math.abs(g.vx) > 0.3) swipeRef.current?.(g.dx < 0 ? 1 : -1); },
+    }),
+  ).current;
   const { level, progress } = levelFor(transactions.length);
   const activity = useMemo(() => buildPosts(transactions, creations, th.accent), [transactions, creations, th.accent]);
   const notifs = useMemo(() => buildNotifs(transactions), [transactions]);
@@ -283,7 +302,7 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
   ];
   const go = (nav?: NotifNav) => { if (nav && onNavigate) onNavigate(nav); };
   const posts = activity.length ? activity : seedPosts;
-  const stats = [{ v: '128', l: 'Friends' }, { v: `${posts.length}`, l: 'Posts' }, { v: `LVL ${level}`, l: 'Level' }];
+  const stats = [{ v: '128', l: 'Friends' }, prof.stat, { v: `${posts.length}`, l: 'Posts' }];
   const logout = async () => {
     haptic.tap();
     try { await supabaseService.signOut(); } catch { /* no session / no client */ }
@@ -303,16 +322,29 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
     <View style={styles.flex}>
       <PanelHead th={th} title="" onClose={close} right={<Pressable onPress={onSettings} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}><Text style={{ color: th.muted, fontSize: 15 }}>⚙</Text></Pressable>} />
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
-        <LinearGradient colors={[`${th.glow}CC`, th.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cover} />
-        {/* centred identity: avatar, name, handle, edit */}
-        <View style={styles.profileHead}>
-          <Pressable onPress={changeAvatar} style={[styles.bigAvatar, { backgroundColor: DARK_TILE, borderColor: th.accent }]}>
-            {avatarUri ? <Image source={{ uri: avatarUri }} style={styles.bigAvatarImg} /> : <UserIcon size={40} color="#fff" />}
-            <View style={[styles.avatarCam, { backgroundColor: th.accent, borderColor: th.bg }]}><Text style={{ fontSize: 12 }}>📷</Text></View>
-          </Pressable>
-          <Text style={[styles.pName, { color: th.text }]}>{nameLabel}</Text>
-          <Text style={[styles.pHandle, { color: th.muted }]}>{handleLabel}</Text>
-          <Pressable onPress={changeAvatar} style={({ pressed }) => [styles.editBtn, { backgroundColor: th.accent }, pressed && { opacity: 0.85 }]}><Text style={[styles.editTxt, { color: th.accent === '#F9D800' ? '#000' : '#fff' }]}>{t('Edit profile')}</Text></Pressable>
+        {/* a taller, per-app cover (brand watermark + tag + role) — swipe it sideways to
+            move to the next app's profile. The avatar overlaps it, pulled up near centre. */}
+        <View {...(onSwipeApp ? appPan.panHandlers : {})}>
+          <View style={styles.cover}>
+            <LinearGradient colors={[`${th.glow}F2`, `${th.glow}55`, th.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1.1 }} style={StyleSheet.absoluteFill} />
+            <View style={styles.coverMark} pointerEvents="none"><Mark mark={th.mark} size={168} /></View>
+            <View style={styles.coverTags}>
+              <View style={[styles.coverTag, { backgroundColor: 'rgba(0,0,0,0.3)' }]}><Text style={[styles.coverTagTxt, { color: '#fff' }]}>{prof.tag}</Text></View>
+              <View style={[styles.coverTag, { backgroundColor: `${th.accent}E6` }]}><Text style={[styles.coverTagTxt, { color: th.accent === '#F9D800' ? '#000' : '#fff' }]}>{prof.role}</Text></View>
+            </View>
+            {onSwipeApp && <Text style={styles.coverHint}>‹ {t('swipe between your profiles')} ›</Text>}
+          </View>
+          {/* centred identity: avatar, name, handle, bio, edit */}
+          <View style={styles.profileHead}>
+            <Pressable onPress={changeAvatar} style={[styles.bigAvatar, { backgroundColor: DARK_TILE, borderColor: th.accent }]}>
+              {avatarUri ? <Image source={{ uri: avatarUri }} style={styles.bigAvatarImg} /> : <UserIcon size={40} color="#fff" />}
+              <View style={[styles.avatarCam, { backgroundColor: th.accent, borderColor: th.bg }]}><Text style={{ fontSize: 12 }}>📷</Text></View>
+            </Pressable>
+            <Text style={[styles.pName, { color: th.text }]}>{nameLabel}</Text>
+            <Text style={[styles.pHandle, { color: th.muted }]}>{handleLabel}</Text>
+            <Text style={[styles.pBio, { color: th.muted }]}>{prof.bio}</Text>
+            <Pressable onPress={changeAvatar} style={({ pressed }) => [styles.editBtn, { backgroundColor: th.accent }, pressed && { opacity: 0.85 }]}><Text style={[styles.editTxt, { color: th.accent === '#F9D800' ? '#000' : '#fff' }]}>{t('Edit profile')}</Text></Pressable>
+          </View>
         </View>
         <View style={styles.pad}>
           {/* level progress as a slider bar (was a ring around the avatar) */}
@@ -1099,8 +1131,14 @@ const styles = StyleSheet.create({
   headTitle: { fontSize: 18, fontWeight: '800' },
 
   /* profile */
-  cover: { height: 110 },
-  profileHead: { alignItems: 'center', paddingHorizontal: 18, marginTop: -50 },
+  cover: { height: 184, overflow: 'hidden' },
+  coverMark: { position: 'absolute', right: -22, top: 18, opacity: 0.2 },
+  coverTags: { position: 'absolute', left: 16, top: 14, flexDirection: 'row', gap: 8 },
+  coverTag: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 },
+  coverTagTxt: { fontSize: 12, fontWeight: '800', letterSpacing: 0.3 },
+  coverHint: { position: 'absolute', bottom: 56, alignSelf: 'center', color: 'rgba(255,255,255,0.72)', fontSize: 11, fontWeight: '700', letterSpacing: 0.4 },
+  pBio: { fontSize: 13, lineHeight: 18, marginTop: 8, textAlign: 'center', paddingHorizontal: 22, maxWidth: 360 },
+  profileHead: { alignItems: 'center', paddingHorizontal: 18, marginTop: -58 },
   bigAvatarRing: { width: 100, height: 100, alignItems: 'center', justifyContent: 'center' },
   bigAvatar: { width: 92, height: 92, borderRadius: 46, borderWidth: 4, alignItems: 'center', justifyContent: 'center' },
   bigAvatarImg: { width: 84, height: 84, borderRadius: 42 },
