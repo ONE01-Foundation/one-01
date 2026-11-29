@@ -270,6 +270,24 @@ export function SheetWindow({ visible, wide, th, onClose, children, dock, tall, 
     }),
   ).current;
 
+  // WEB fallback: a native ScrollView claims vertical drags, so the capture PanResponder
+  // above can't catch a down-drag over scrollable CONTENT (only over buttons/non-scroll).
+  // Raw touch handlers bubble up regardless, so track a swipe-down that STARTS at the top
+  // and close on release — drag anywhere on the card to close, with no content overscroll.
+  const touch = useRef({ startY: 0, lastY: 0, armed: false });
+  const onTouchStart = (e: import('react-native').GestureResponderEvent) => {
+    const y = e.nativeEvent.pageY ?? 0;
+    touch.current = { startY: y, lastY: y, armed: scrollY.current <= 2 };
+  };
+  const onTouchMove = (e: import('react-native').GestureResponderEvent) => {
+    touch.current.lastY = e.nativeEvent.pageY ?? touch.current.lastY;
+  };
+  const onTouchEnd = () => {
+    const dy = touch.current.lastY - touch.current.startY;
+    if (touch.current.armed && dy > 80 && scrollY.current <= 2) requestClose();
+    touch.current.armed = false;
+  };
+
   const scrimOpacity = prog.interpolate({ inputRange: [0, 1], outputRange: [0, dock ? 0.3 : 0.5] });
 
   return (
@@ -297,7 +315,7 @@ export function SheetWindow({ visible, wide, th, onClose, children, dock, tall, 
         ) : (
           <>
             <StatusBar barStyle="light-content" />
-            <Animated.View {...pan.panHandlers} style={[styles.sheet, { top: sheetTop, height: sheetH, backgroundColor: pager ? '#000' : th.bg, transform: [{ translateY: ty }] }]}>
+            <Animated.View {...pan.panHandlers} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} style={[styles.sheet, { top: sheetTop, height: sheetH, backgroundColor: pager ? '#000' : th.bg, transform: [{ translateY: ty }] }]}>
               {pager ? (
                 <SheetPager
                   apps={pager.apps}

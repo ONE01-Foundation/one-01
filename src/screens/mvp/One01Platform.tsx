@@ -1678,9 +1678,11 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearc
     if (y < -82) close(); // iOS pull-down-past-top to dismiss
   };
 
+  const grabbed = useRef(false);
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, g) => g.dy > 8 && g.dy > Math.abs(g.dx) * 2 && scrollY.current <= 1,
+      onPanResponderGrant: () => { grabbed.current = true; },
       onPanResponderMove: (_, g) => { if (g.dy > 0) ty.setValue(g.dy); },
       onPanResponderRelease: (_, g) => {
         if (g.dy > 90 || g.vy > 0.5) close();
@@ -1689,6 +1691,23 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearc
       onPanResponderTerminate: () => Animated.spring(ty, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start(),
     }),
   ).current;
+
+  // web fallback: raw touch handlers bubble over the content ScrollView (which the native
+  // scroll claims), closing on a top-anchored swipe-down the PanResponder didn't take over.
+  const touch = useRef({ startY: 0, lastY: 0, armed: false });
+  const onTouchStart = (e: import('react-native').GestureResponderEvent) => {
+    grabbed.current = false;
+    const y = e.nativeEvent.pageY ?? 0;
+    touch.current = { startY: y, lastY: y, armed: scrollY.current <= 1 };
+  };
+  const onTouchMove = (e: import('react-native').GestureResponderEvent) => {
+    touch.current.lastY = e.nativeEvent.pageY ?? touch.current.lastY;
+  };
+  const onTouchEnd = () => {
+    const dy = touch.current.lastY - touch.current.startY;
+    if (!grabbed.current && touch.current.armed && dy > 80 && scrollY.current <= 1) close();
+    touch.current.armed = false;
+  };
 
   if (wide) {
     return (
@@ -1707,7 +1726,7 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearc
       <Pressable style={StyleSheet.absoluteFill} onPress={close}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: scrimOpacity }]} pointerEvents="none" />
       </Pressable>
-      <Animated.View {...pan.panHandlers} style={[styles.detailSheet, { top: sheetTop, height: sheetH, backgroundColor: th.bg, transform: [{ translateY: ty }] }]}>
+      <Animated.View {...pan.panHandlers} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} style={[styles.detailSheet, { top: sheetTop, height: sheetH, backgroundColor: th.bg, transform: [{ translateY: ty }] }]}>
         <View style={styles.detailDrag}><View style={[styles.detailGrab, { backgroundColor: th.border }]} /></View>
         <DrawerContent th={th} kind={kind} extras={extras} main={main} onBack={close} onScroll={onDrawerScroll} onSearch={onSearch} lang={lang} />
       </Animated.View>
@@ -2604,9 +2623,11 @@ function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onTo
   const close = () => Animated.timing(ty, { toValue: sheetH, duration: 220, useNativeDriver: true }).start(() => onBack());
 
   // drag to dismiss from anywhere on the card — but only once the content is scrolled to the top
+  const grabbed = useRef(false);
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => g.dy > 8 && g.dy > Math.abs(g.dx) * 1.5 && scrollY.current <= 2,
+      onPanResponderGrant: () => { grabbed.current = true; },
       onPanResponderMove: (_, g) => { if (g.dy > 0) ty.setValue(g.dy); },
       onPanResponderRelease: (_, g) => {
         if (g.dy > 130 || g.vy > 0.8) close();
@@ -2614,6 +2635,24 @@ function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onTo
       },
     }),
   ).current;
+
+  // web fallback: over the content ScrollView the native scroll claims vertical drags, so the
+  // PanResponder above never grants there. Raw touch handlers bubble regardless — close on a
+  // swipe-down that starts at the top, but only when the PanResponder did NOT take over.
+  const touch = useRef({ startY: 0, lastY: 0, armed: false });
+  const onTouchStart = (e: import('react-native').GestureResponderEvent) => {
+    grabbed.current = false;
+    const y = e.nativeEvent.pageY ?? 0;
+    touch.current = { startY: y, lastY: y, armed: scrollY.current <= 2 };
+  };
+  const onTouchMove = (e: import('react-native').GestureResponderEvent) => {
+    touch.current.lastY = e.nativeEvent.pageY ?? touch.current.lastY;
+  };
+  const onTouchEnd = () => {
+    const dy = touch.current.lastY - touch.current.startY;
+    if (!grabbed.current && touch.current.armed && dy > 80 && scrollY.current <= 2) close();
+    touch.current.armed = false;
+  };
 
   // desktop: a regular full page (nav bar stays above it), not a popup card
   if (wide) {
@@ -2632,7 +2671,7 @@ function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onTo
       <Pressable style={StyleSheet.absoluteFill} onPress={close}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: scrimOpacity }]} pointerEvents="none" />
       </Pressable>
-      <Animated.View {...pan.panHandlers} style={[styles.detailSheet, { top: sheetTop, height: sheetH, backgroundColor: th.bg, transform: [{ translateY: ty }] }]}>
+      <Animated.View {...pan.panHandlers} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} style={[styles.detailSheet, { top: sheetTop, height: sheetH, backgroundColor: th.bg, transform: [{ translateY: ty }] }]}>
         <View style={styles.detailDrag}>
           <View style={[styles.detailGrab, { backgroundColor: th.border }]} />
         </View>
