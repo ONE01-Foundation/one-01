@@ -343,7 +343,7 @@ function PanelHead({ th, title, onClose, right, back }: { th: ShellTheme; title:
 
 /* ─────────────────────────────── ProfilePage ─────────────────────────────── */
 
-export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, onScroll, lang, initialTab = 'posts', onNavigate, onOpenNetwork }: { th: ShellTheme; close: () => void; onExit: () => void; onCreate: () => void; onOne01?: () => void; onSettings: () => void; onScroll?: ScrollHandler; lang: Lang; initialTab?: 'posts' | 'notifs' | 'about'; onNavigate?: (nav: NotifNav) => void; onOpenNetwork?: () => void }) {
+export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, onScroll, lang, initialTab = 'posts', onNavigate, onOpenNetwork, wide, onSwitchApp }: { th: ShellTheme; close: () => void; onExit: () => void; onCreate: () => void; onOne01?: () => void; onSettings: () => void; onScroll?: ScrollHandler; lang: Lang; initialTab?: 'posts' | 'notifs' | 'about'; onNavigate?: (nav: NotifNav) => void; onOpenNetwork?: () => void; wide?: boolean; onSwitchApp?: (dir: 1 | -1) => void }) {
   const insets = useSafeAreaInsets();
   const t = (en: string) => tr(lang, en);
   const [tab, setTab] = useState<'posts' | 'notifs' | 'about'>(initialTab);
@@ -399,6 +399,13 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
               <View style={[styles.coverTag, { backgroundColor: `${th.accent}E6` }]}><Text style={[styles.coverTagTxt, { color: th.accent === '#F9D800' ? '#000' : '#fff' }]}>{prof.role}</Text></View>
             </View>
             <Text style={styles.coverHint}>‹ {t('swipe between your profiles')} ›</Text>
+            {/* desktop can't swipe — arrows switch between your app profiles */}
+            {wide && onSwitchApp && (
+              <>
+                <Pressable onPress={() => onSwitchApp(-1)} style={[styles.cardArrow, { left: 12, backgroundColor: 'rgba(0,0,0,0.35)' }]}><Text style={styles.cardArrowTxt}>‹</Text></Pressable>
+                <Pressable onPress={() => onSwitchApp(1)} style={[styles.cardArrow, { right: 12, backgroundColor: 'rgba(0,0,0,0.35)' }]}><Text style={styles.cardArrowTxt}>›</Text></Pressable>
+              </>
+            )}
           </View>
           {/* centred identity: avatar, name, handle, bio, edit */}
           <View style={styles.profileHead}>
@@ -963,7 +970,7 @@ function AmountPad({ th, kind, balance, initial, people = [], onClose, onConfirm
   );
 }
 
-export function WalletPage({ th, close, onScroll, lang, onRewards, appId, initialDeposit, onDepositConsumed }: { th: ShellTheme; close: () => void; onScroll?: ScrollHandler; lang: Lang; onRewards?: () => void; appId?: string; initialDeposit?: number | null; onDepositConsumed?: () => void }) {
+export function WalletPage({ th, close, onScroll, lang, onRewards, appId, initialDeposit, onDepositConsumed, wide, onSwitchApp }: { th: ShellTheme; close: () => void; onScroll?: ScrollHandler; lang: Lang; onRewards?: () => void; appId?: string; initialDeposit?: number | null; onDepositConsumed?: () => void; wide?: boolean; onSwitchApp?: (dir: 1 | -1) => void }) {
   const insets = useSafeAreaInsets();
   const t = (en: string) => tr(lang, en);
   const balance = useOne01PlatformStore((s) => s.balance);
@@ -1043,6 +1050,13 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, initia
               <Text style={[styles.balAmt, { marginTop: 10 }]}><Text style={{ color: cardMeta.accent }}>$</Text><Text style={{ color: '#fff' }}>{cardAmount.toLocaleString()}</Text></Text>
               <View style={{ marginTop: 6 }}><Sparkline color={`${cardMeta.accent}AA`} /></View>
               <Text style={[styles.balLbl, { color: '#9A9FAC', marginTop: 4 }]}>{cardMeta.name} {t('wallet')} · {t('virtual · 30d')}</Text>
+              {/* desktop can't swipe — arrows flip to the next app's card */}
+              {wide && onSwitchApp && (
+                <>
+                  <Pressable onPress={() => onSwitchApp(-1)} style={[styles.cardArrow, { left: 8, backgroundColor: 'rgba(0,0,0,0.4)' }]}><Text style={styles.cardArrowTxt}>‹</Text></Pressable>
+                  <Pressable onPress={() => onSwitchApp(1)} style={[styles.cardArrow, { right: 8, backgroundColor: 'rgba(0,0,0,0.4)' }]}><Text style={styles.cardArrowTxt}>›</Text></Pressable>
+                </>
+              )}
             </LinearGradient>
           );
         })()}
@@ -1155,6 +1169,8 @@ const styles = StyleSheet.create({
 
   sheet: { position: 'absolute', left: 0, right: 0, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', userSelect: 'none' },
   pagerPage: { flex: 1, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
+  cardArrow: { position: 'absolute', top: '50%', marginTop: -18, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  cardArrowTxt: { color: '#fff', fontSize: 22, fontWeight: '800', lineHeight: 24 },
   drag: { paddingTop: 10, paddingBottom: 4, alignItems: 'center' },
   grab: { width: 44, height: 5, borderRadius: 3 },
   winCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },

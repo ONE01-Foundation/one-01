@@ -711,6 +711,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
             onCreate={() => { setTab('create'); close(); }}
             onSettings={() => setSheet('settings')}
             onOne01={(pageTh ?? th).homeId !== 'one01' ? () => { haptic.select(); setHomeId('one01'); setTab('home'); close(); } : undefined}
+            wide={wide}
+            onSwitchApp={(dir) => { const i = Math.max(0, SWIPE_HOMES.indexOf(homeId)); const n = (i + dir + SWIPE_HOMES.length) % SWIPE_HOMES.length; haptic.select(); setHomeId(SWIPE_HOMES[n]); setTab('home'); }}
           />
         )}
       </SheetWindow>
@@ -722,7 +724,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         onClose={() => { setDepositPreset(null); closeSheetAdopting(); }}
         pager={{ apps: SWIPE_HOMES, current: homeId, theme: (app) => shellTheme(app as HomeId, appearance), onCommit: (app) => { sheetAppRef.current = app as HomeId; } }}
       >
-        {(close, onScroll, pageTh) => <WalletPage th={pageTh ?? th} close={close} onScroll={onScroll} lang={lang} onRewards={() => setSheet('rewards')} appId={(pageTh ?? th).homeId} initialDeposit={depositPreset} onDepositConsumed={() => setDepositPreset(null)} />}
+        {(close, onScroll, pageTh) => <WalletPage th={pageTh ?? th} close={close} onScroll={onScroll} lang={lang} onRewards={() => setSheet('rewards')} appId={(pageTh ?? th).homeId} initialDeposit={depositPreset} onDepositConsumed={() => setDepositPreset(null)} wide={wide} onSwitchApp={(dir) => { const i = Math.max(0, SWIPE_HOMES.indexOf(homeId)); const n = (i + dir + SWIPE_HOMES.length) % SWIPE_HOMES.length; haptic.select(); setHomeId(SWIPE_HOMES[n]); setTab('home'); }} />}
       </SheetWindow>
       <SheetWindow visible={sheet === 'network'} wide={wide} th={th} onClose={() => setSheet(null)}>
         {(close, onScroll) => <NetworkPage th={th} close={close} onScroll={onScroll} lang={lang} />}

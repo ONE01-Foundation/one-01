@@ -279,7 +279,7 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, wide = false, to
         </View>
       )}
 
-      <ScrollView contentContainerStyle={{ paddingTop: bigHero ? 0 : wide ? topPad + 52 : 0, paddingBottom: (bigHero ? insets.bottom + 96 : insets.bottom + 40), alignItems: wide ? 'center' : 'stretch' }} showsVerticalScrollIndicator={false} onScroll={onScroll} scrollEventThrottle={16}>
+      <ScrollView contentContainerStyle={{ paddingTop: bigHero ? 0 : wide ? topPad + 52 : 0, paddingBottom: (bigHero ? insets.bottom + 96 : insets.bottom + 40), alignItems: wide ? 'center' : 'stretch' }} showsVerticalScrollIndicator={false} bounces={false} overScrollMode="never" onScroll={onScroll} scrollEventThrottle={16}>
         <View style={wide ? styles.colWide : styles.flex}>
         {bigHero ? (
           /* App-Store "big hero": full-bleed scene + overlapping icon + centred name */
