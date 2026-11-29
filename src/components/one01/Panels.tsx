@@ -784,12 +784,12 @@ const WITHDRAW_METHODS = [
 
 /** Full-sheet amount entry: a $ display (credits are 1:1 with USD), a payment-method
  *  / destination picker, and a numeric keypad. Used for both deposit and withdraw. */
-function AmountPad({ th, kind, balance, people = [], onClose, onConfirm }: {
-  th: ShellTheme; kind: 'deposit' | 'withdraw'; balance: number; people?: Person[];
+function AmountPad({ th, kind, balance, initial, people = [], onClose, onConfirm }: {
+  th: ShellTheme; kind: 'deposit' | 'withdraw'; balance: number; initial?: number; people?: Person[];
   onClose: () => void; onConfirm: (amount: number, targetName: string, isPerson?: boolean) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const [amt, setAmt] = useState('');
+  const [amt, setAmt] = useState(initial ? String(initial) : '');
   const methods = kind === 'deposit' ? DEPOSIT_METHODS : WITHDRAW_METHODS;
   const [method, setMethod] = useState(methods[0].k);
   // withdraw can go to an account (bank/card) OR to a person on ONE01 (a send)
@@ -897,7 +897,7 @@ function AmountPad({ th, kind, balance, people = [], onClose, onConfirm }: {
   );
 }
 
-export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwitchApp }: { th: ShellTheme; close: () => void; onScroll?: ScrollHandler; lang: Lang; onRewards?: () => void; appId?: string; onSwitchApp?: (id: string) => void }) {
+export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwitchApp, initialDeposit, onDepositConsumed }: { th: ShellTheme; close: () => void; onScroll?: ScrollHandler; lang: Lang; onRewards?: () => void; appId?: string; onSwitchApp?: (id: string) => void; initialDeposit?: number | null; onDepositConsumed?: () => void }) {
   const insets = useSafeAreaInsets();
   const t = (en: string) => tr(lang, en);
   const balance = useOne01PlatformStore((s) => s.balance);
@@ -911,6 +911,11 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
   const follows = useOne01PlatformStore((s) => s.follows);
   const [section, setSection] = useState<'assets' | 'history'>('assets');
   const [pad, setPad] = useState<null | 'deposit' | 'withdraw'>(null);
+  const [padInitial, setPadInitial] = useState<number | undefined>(undefined);
+  // an AI command ("deposit $20 in Winzi") routes here and opens the deposit pad pre-filled
+  useEffect(() => {
+    if (initialDeposit != null) { setPadInitial(initialDeposit || undefined); setPad('deposit'); onDepositConsumed?.(); }
+  }, [initialDeposit]); // eslint-disable-line react-hooks/exhaustive-deps
   const accentFg = th.accent === '#F9D800' ? '#000' : '#fff';
   // per-app wallet cards you can flip through (Apple-Wallet style) — flipping also
   // switches the app behind the wallet, so the wallet is a 3rd way to switch apps
@@ -955,7 +960,7 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
     else if (isPerson) { if (withdrawApp(target, amount, `Sent · ${name}`)) haptic.success(); else haptic.warning(); }
     else if (withdrawApp(target, amount, `Withdraw · ${name}`)) haptic.success();
     else haptic.warning();
-    setPad(null);
+    setPad(null); setPadInitial(undefined);
   };
   // Holdings = your cash credits + real share positions in projects (live-priced)
   const holdings: { id: string; mark: MarkId; name: string; amt: string; sub: string; pl: number | null }[] = [
@@ -1117,7 +1122,7 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
         </View>
         )}
       </ScrollView>
-      {pad && <AmountPad th={th} kind={pad} balance={walletCards[activeCard]?.amount ?? balance} people={pad === 'withdraw' ? recipients : undefined} onClose={() => setPad(null)} onConfirm={confirmPad} />}
+      {pad && <AmountPad th={th} kind={pad} balance={walletCards[activeCard]?.amount ?? balance} initial={padInitial} people={pad === 'withdraw' ? recipients : undefined} onClose={() => { setPad(null); setPadInitial(undefined); }} onConfirm={confirmPad} />}
     </View>
   );
 }

@@ -69,6 +69,7 @@ import { ProfileSetup, type AuthPrefill } from '../../components/one01/ProfileSe
 import { supabaseService, type AuthedUser } from '../../services/supabaseService';
 import { DetailPage, type DetailKind } from '../../components/one01/DetailPage';
 import { SheetWindow, ProfilePage, WalletPage, SettingsPage, NetworkPage, RewardsPage } from '../../components/one01/Panels';
+import { CommandOverlay, type Command } from '../../components/one01/CommandOverlay';
 import { MiniPlayer, type PlayKind } from '../../components/one01/MiniPlay';
 import { useOne01PlatformStore, pendingEarnings, buildNotifs, rewardsAvailable, VENTURE_LADDER, type UserCreation, type Venture, type NotifNav } from '../../stores/one01PlatformStore';
 import { onboardingFor } from '../../data/one01/onboarding';
@@ -236,6 +237,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const [ventureId, setVentureId] = useState<string | null>(null);
   const [bannerSlide, setBannerSlide] = useState<ShellHero | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  // AI command bar (hold the logo to talk / flick it up to type) + a deposit amount to
+  // pre-fill when a command like "deposit $20 in Winzi" routes into the wallet
+  const [cmdMode, setCmdMode] = useState<null | 'voice' | 'text'>(null);
+  const [depositPreset, setDepositPreset] = useState<number | null>(null);
   // auth: the signed-in Supabase user (web redirect / native), or a demo prefill
   // (WhatsApp / wallet / guest). Either one drives the one-time profile setup.
   const [authUser, setAuthUser] = useState<AuthedUser | null>(null);
@@ -376,6 +381,24 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     if (next === i) return;
     ensureMounted(SWIPE_HOMES[next]);
     pagerRef.current?.scrollTo({ x: next * width, animated: true });
+  };
+  // the AI command bar's parsed action → performed INSIDE the product (demo intents)
+  const runCommand = (c: Command) => {
+    setCmdMode(null);
+    const toApp = (id: string) => { if (SWIPE_HOMES.includes(id as HomeId)) { haptic.select(); setHomeId(id as HomeId); setTab('home'); ensureMounted(id as HomeId); } };
+    const label = (id: string) => (id === 'one01' ? 'ONE01' : id === 'one' ? 'ONE' : id === 'winzi' ? 'Winzi' : 'MixStar');
+    if (c.kind === 'deposit') {
+      toApp(c.app);
+      setDepositPreset(c.amount || null);
+      setSheet('wallet');
+      showToast(`${label(c.app)} deposit${c.amount ? ` · $${c.amount}` : ''}`);
+    } else if (c.kind === 'gameInvite') {
+      toApp(c.app);
+      haptic.success();
+      showToast(`Private ${c.game} invite${c.amount ? ` · $${c.amount}` : ''} — ready to send`);
+    } else if (c.kind === 'open') {
+      toApp(c.app);
+    }
   };
   const buyPillar = (price: string, title: string, kind: 'market' | 'create'): boolean => {
     if (kind === 'create') { haptic.success(); showToast(`Opened “${title}” in Creator`); return true; }
@@ -553,9 +576,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
               <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
             </View>
           )}
-          {/* the persistent logo floats above — tap = switcher / home, sideways flick = page apps;
-              it pinches small mid-swipe and grows back as the new app's mark */}
-          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onFlick={flickApp} scale={logoScale} bottomInset={insets.bottom} />
+          {/* the persistent logo floats above — tap = switcher / home, sideways flick = page apps,
+              hold = talk to ONE, flick up = type a command; it pinches small mid-swipe */}
+          <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onFlick={flickApp} onVoice={() => setCmdMode('voice')} onScrollUp={() => setCmdMode('text')} scale={logoScale} bottomInset={insets.bottom} />
         </>
       )}
 
@@ -598,8 +621,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
           />
         )}
       </SheetWindow>
-      <SheetWindow visible={sheet === 'wallet'} wide={wide} tall th={th} onClose={() => setSheet(null)}>
-        {(close, onScroll) => <WalletPage th={th} close={close} onScroll={onScroll} lang={lang} onRewards={() => setSheet('rewards')} appId={homeId} onSwitchApp={(id) => { if (SWIPE_HOMES.includes(id as HomeId)) { haptic.select(); setHomeId(id as HomeId); setTab('home'); } }} />}
+      <SheetWindow visible={sheet === 'wallet'} wide={wide} tall th={th} onClose={() => { setSheet(null); setDepositPreset(null); }}>
+        {(close, onScroll) => <WalletPage th={th} close={close} onScroll={onScroll} lang={lang} onRewards={() => setSheet('rewards')} appId={homeId} onSwitchApp={(id) => { if (SWIPE_HOMES.includes(id as HomeId)) { haptic.select(); setHomeId(id as HomeId); setTab('home'); } }} initialDeposit={depositPreset} onDepositConsumed={() => setDepositPreset(null)} />}
       </SheetWindow>
       <SheetWindow visible={sheet === 'network'} wide={wide} th={th} onClose={() => setSheet(null)}>
         {(close, onScroll) => <NetworkPage th={th} close={close} onScroll={onScroll} lang={lang} />}
@@ -621,6 +644,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       </SheetWindow>
       <AppSwitcher visible={sheet === 'switch'} wide={wide} th={th} current={homeId} onClose={() => setSheet(null)} onPick={pickApp} />
       <ExternalModal app={externalApp} onClose={() => setExternalApp(null)} />
+      {cmdMode && <CommandOverlay th={th} mode={cmdMode} onClose={() => setCmdMode(null)} onRun={runCommand} />}
     </View>
   );
 }
@@ -755,12 +779,18 @@ function MobileBottomBar({ th, tab, setTab, bottomInset }: { th: ShellTheme; tab
 /** The single persistent logo — floats above the app pager as the anchor + a swipe
  *  handle. Tap opens the switcher (or returns home when on market/create); a sideways
  *  flick on it pages to the adjacent app (same native glide as swiping the screen). */
-function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, scale, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onFlick: (dir: 1 | -1) => void; scale: Animated.AnimatedInterpolation<number>; bottomInset: number }) {
+function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, onVoice, onScrollUp, scale, bottomInset }: { th: ShellTheme; isHome: boolean; onHome: () => void; onSwitch: () => void; onFlick: (dir: 1 | -1) => void; onVoice: () => void; onScrollUp: () => void; scale: Animated.AnimatedInterpolation<number>; bottomInset: number }) {
   const flickRef = useRef(onFlick); flickRef.current = onFlick;
+  const upRef = useRef(onScrollUp); upRef.current = onScrollUp;
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
-      onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 40 || Math.abs(g.vx) > 0.3) flickRef.current(g.dx < 0 ? 1 : -1); },
+      // claim a sideways drag (switch apps) OR an upward flick (type a command)
+      onMoveShouldSetPanResponder: (_, g) =>
+        (Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2) || (g.dy < -12 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2),
+      onPanResponderRelease: (_, g) => {
+        if (g.dy < -38 && Math.abs(g.dy) > Math.abs(g.dx)) { upRef.current(); return; }
+        if (Math.abs(g.dx) > 40 || Math.abs(g.vx) > 0.3) flickRef.current(g.dx < 0 ? 1 : -1);
+      },
     }),
   ).current;
   return (
@@ -768,8 +798,8 @@ function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, scale, bottomInse
       <View {...pan.panHandlers} style={styles.navCenterWrap}>
         <Pressable
           onPress={() => { haptic.select(); if (isHome) onSwitch(); else onHome(); }}
-          onLongPress={() => { haptic.press(); onSwitch(); }}
-          delayLongPress={320}
+          onLongPress={() => { haptic.press(); onVoice(); }}
+          delayLongPress={300}
         >
           {/* pinches small mid-swipe, grows back as the new app's mark (hides the swap delay) */}
           <Animated.View style={[styles.navCenter, { opacity: isHome ? 1 : 0.5, transform: [{ scale }] }]}>
