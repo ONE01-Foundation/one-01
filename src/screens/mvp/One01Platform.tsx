@@ -211,6 +211,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     onWallet: () => handlersRef.current.onWallet(),
     onProfile: () => handlersRef.current.onProfile(),
     onRewards: () => handlersRef.current.onRewards(),
+    onBuy: (price, title, kind) => handlersRef.current.onBuy(price, title, kind),
+    onOpenMarket: (p) => handlersRef.current.onOpenMarket(p),
+    onBuild: (p, surface) => handlersRef.current.onBuild(p, surface),
+    onToast: (m) => handlersRef.current.onToast(m),
   }), []);
 
   // persisted platform state — onboard once, one live credit balance
@@ -365,7 +369,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     const idx = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
     pagerIndexRef.current = idx;
     const id = SWIPE_HOMES[idx];
-    if (id !== homeId) { haptic.select(); setHomeId(id); setTab('home'); ensureMounted(id); }
+    // keep the current tab — swiping pages apps on home/market/create alike
+    if (id !== homeId) { haptic.select(); setHomeId(id); ensureMounted(id); }
   };
   const onPagerScroll = (e: { nativeEvent: { contentOffset: { x: number } } }) => {
     const x = e.nativeEvent.contentOffset.x;
@@ -544,6 +549,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     onWallet: () => setSheet('wallet'),
     onProfile: openProfile,
     onRewards: () => setSheet('rewards'),
+    onBuy: buyPillar,
+    onOpenMarket: openMarketDetail,
+    onBuild: buildPillar,
+    onToast: showToast,
   };
 
   // market / create for the CURRENT app — an overlay above the home pager
@@ -570,10 +579,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       ) : (
         <>
           {/* app pager: a NATIVE horizontal paging ScrollView of the shell screens. The
-              swipe between apps is the browser/OS scroll itself — instant, flick-to-flick,
-              no JS commit and no lock (like the wallet cards). Each page scales down as it
-              leaves centre (native-driven off scrollX) so the apps read as cards lifting on
-              black — the "flow". Every page stays mounted; market/create rides above. */}
+              swipe between apps is the browser/OS scroll itself — instant, flick-to-flick.
+              Each pane renders the CURRENT TAB (home / market / create), so a sideways
+              swipe moves between apps on whatever tab you're on. Card-scale off scrollX. */}
           <Animated.ScrollView
             ref={pagerRef}
             horizontal
@@ -595,22 +603,13 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
                 <Animated.View key={hid} style={{ width, height, transform: [{ scale }] }}>
                   <View style={{ flex: 1, backgroundColor: shellTheme(hid, appearance).bg, paddingTop: insets.top }}>
                     {mounted.includes(hid) ? (
-                      <HomePane hid={hid} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
+                      <HomePane hid={hid} tab={tab} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
                     ) : null}
                   </View>
                 </Animated.View>
               );
             })}
           </Animated.ScrollView>
-          {/* market / create of the current app sits above the pager */}
-          {tab !== 'home' && (
-            <View style={[styles.swipePane, { width, height, backgroundColor: th.bg, paddingTop: insets.top }]}>
-              <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
-              <View style={styles.flex}>{marketCreate}</View>
-              <MobileBottomBar th={th} tab={tab} setTab={setTab} bottomInset={insets.bottom} />
-              <MobileTopBar th={th} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} topInset={insets.top} />
-            </View>
-          )}
           {/* the persistent logo floats above — tap = switcher / home, sideways flick = page apps,
               hold = talk to ONE, flick up = type a command; it pinches small mid-swipe */}
           <FloatingLogo th={th} isHome={tab === 'home'} onHome={() => setTab('home')} onSwitch={() => setSheet('switch')} onFlick={flickApp} onVoice={() => setCmdMode('voice')} onScrollUp={() => setCmdMode('text')} scale={logoScale} bottomInset={insets.bottom} />
@@ -869,13 +868,19 @@ type HomeHandlers = {
   onWallet: () => void;
   onProfile: () => void;
   onRewards: () => void;
+  onBuy: (price: string, title: string, kind: 'market' | 'create') => boolean;
+  onOpenMarket: (p: SurfacePillar) => void;
+  onBuild: (p: SurfacePillar, surface: string) => void;
+  onToast: (msg: string) => void;
 };
 
-/** One shell app's full phone screen (glow + home content + bars). Lives as one
- *  page of the native app pager, kept mounted for the session. Memoized on its props
- *  (all stable except hid) so committing a new current app never re-renders the panes. */
-const HomePane = React.memo(function HomePane({ hid, appearance, width, height, topInset, bottomInset, topPad, bottomPad, lang, setTab, h }: {
+/** One shell app's full phone screen for the CURRENT tab (glow + home/market/create +
+ *  bars). Lives as one page of the native app pager, kept mounted for the session. So a
+ *  sideways swipe moves between apps ON WHATEVER TAB you're on. Memoized on its props
+ *  (stable except hid/tab) → committing a new current app never re-renders the panes. */
+const HomePane = React.memo(function HomePane({ hid, tab, appearance, width, height, topInset, bottomInset, topPad, bottomPad, lang, setTab, h }: {
   hid: HomeId;
+  tab: Tab;
   appearance: 'light' | 'dark';
   width: number;
   height: number;
@@ -892,9 +897,11 @@ const HomePane = React.memo(function HomePane({ hid, appearance, width, height, 
     <>
       <TopGlow th={t} w={width} h={Math.round(height * 0.62)} />
       <View style={styles.flex}>
-        <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} />
+        {tab === 'home' && <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} />}
+        {tab === 'market' && <SurfaceView th={t} wide={false} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={h.onBuy} onOpenMarket={h.onOpenMarket} onBuild={h.onBuild} onToast={h.onToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={h.onOpenVenture} />}
+        {tab === 'create' && <CreatorChat th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onToast={h.onToast} onOpenWallet={h.onWallet} onOpenVenture={h.onOpenVenture} lang={lang} />}
       </View>
-      <MobileBottomBar th={t} tab="home" setTab={setTab} bottomInset={bottomInset} />
+      <MobileBottomBar th={t} tab={tab} setTab={setTab} bottomInset={bottomInset} />
       <MobileTopBar th={t} onWallet={h.onWallet} onProfile={h.onProfile} onRewards={h.onRewards} topInset={topInset} />
     </>
   );
@@ -1369,6 +1376,21 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
   const { width: winW } = useWindowDimensions();
   const bodyW = Math.min(winW - 88, 980);
   const [cat, setCat] = useState('all');
+  const cats = kind === 'main' ? (main?.categories ?? []) : [];
+  // free sideways swipe on the drawer body cycles the (pinned) categories
+  const cycleRef = useRef<(dir: 1 | -1) => void>(() => {});
+  cycleRef.current = (dir) => {
+    if (cats.length < 2) return;
+    const i = Math.max(0, cats.findIndex((c) => c.id === cat));
+    haptic.select();
+    setCat(cats[(i + dir + cats.length) % cats.length].id);
+  };
+  const catPan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 22 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 48 || Math.abs(g.vx) > 0.3) cycleRef.current(g.dx < 0 ? 1 : -1); },
+    }),
+  ).current;
   const rawTitle = kind === 'main' ? (main?.label ?? '') : kind === 'people' ? extras.people.label : kind === 'events' ? extras.events.label : kind === 'stats' ? extras.stats.label : extras.feed.label;
   const title = tr(lang, rawTitle);
 
@@ -1388,12 +1410,29 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
         </View>
       </View>
 
+      {/* pinned categories — stay under the title while the body scrolls (both layouts) */}
+      {kind === 'main' && main && cats.length > 1 && (
+        <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: th.border, paddingVertical: 4 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.drawerCatRow, wide && { alignSelf: 'center', minWidth: bodyW }]}>
+            {cats.map((c) => {
+              const on = c.id === cat;
+              return (
+                <Pressable key={c.id} onPress={() => { haptic.select(); setCat(c.id); }} style={[styles.pill, { backgroundColor: on ? th.accent : 'transparent', borderColor: on ? 'transparent' : th.border }]}>
+                  {c.emoji ? <Text style={{ fontSize: 14 }}>{c.emoji}</Text> : null}
+                  <Text style={[styles.pillTxt, { color: on ? (th.accent === '#F9D800' ? '#000' : '#fff') : th.muted }]}>{tr(lang, c.label)}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 10, paddingBottom: insets.bottom + 40, alignItems: wide ? 'center' : 'stretch' }}>
-        <View style={[styles.drawerBody, wide && { width: bodyW }]}>
+        <View {...catPan.panHandlers} style={[styles.drawerBody, wide && { width: bodyW }]}>
           {kind === 'main' && main && (
             main.layout === 'rows' ? (
               <View style={styles.drawerList}>
-                {main.items.map((it) => (
+                {main.items.filter((it) => cat === 'all' || it.cat === cat).map((it) => (
                   <Pressable key={it.id} onPress={() => main.onOpenItem(it)} style={({ pressed }) => [styles.drawerRow, { backgroundColor: th.surface, borderColor: th.border }, pressed && { opacity: 0.85 }]}>
                     <LinearGradient colors={it.bg ?? [DARK_TILE, '#0B0B0D']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.projTile}>
                       {it.mark ? <Mark mark={it.mark} size={36} accent={markAccent(it.mark)} eye={DARK_TILE} /> : <Text style={{ fontSize: 28 }}>{it.emoji}</Text>}
@@ -1409,22 +1448,8 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
                 ))}
               </View>
             ) : (
-              <>
-                {main.categories.length > 1 && (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.drawerCatRow}>
-                    {main.categories.map((c) => {
-                      const on = c.id === cat;
-                      return (
-                        <Pressable key={c.id} onPress={() => { haptic.select(); setCat(c.id); }} style={[styles.pill, { backgroundColor: on ? th.accent : 'transparent', borderColor: on ? 'transparent' : th.border }]}>
-                          {c.emoji ? <Text style={{ fontSize: 14 }}>{c.emoji}</Text> : null}
-                          <Text style={[styles.pillTxt, { color: on ? (th.accent === '#F9D800' ? '#000' : '#fff') : th.muted }]}>{tr(lang, c.label)}</Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                )}
-                <View style={styles.drawerCardGrid}>
-                  {main.items.filter((it) => cat === 'all' || it.cat === cat).map((it) => {
+              <View style={styles.drawerCardGrid}>
+                {main.items.filter((it) => cat === 'all' || it.cat === cat).map((it) => {
                     const tint = it.bg?.[0] ?? '#3B5BDB';
                     if (main.cardKind === 'show') {
                       return (
@@ -1464,8 +1489,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
                       </Pressable>
                     );
                   })}
-                </View>
-              </>
+              </View>
             )
           )}
 

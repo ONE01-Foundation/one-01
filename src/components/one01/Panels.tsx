@@ -1032,7 +1032,7 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, initia
             <LinearGradient colors={[`${cardMeta.accent}2E`, '#14151A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.balCard, { borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.1)' }]}>
               <View style={styles.balTop}>
                 <View style={styles.walletCardId}>
-                  <View style={[styles.walletCardMark, { backgroundColor: cardMeta.mark === 'one01' ? '#fff' : 'rgba(0,0,0,0.25)' }]}><Mark mark={cardMeta.mark} size={18} /></View>
+                  <View style={[styles.walletCardMark, { backgroundColor: cardMeta.mark === 'one01' ? '#fff' : 'rgba(0,0,0,0.25)' }]}>{cardMeta.mark === 'one01' ? <One01Mark size={18} color="#0A0A0A" /> : <Mark mark={cardMeta.mark} size={18} />}</View>
                   <Text style={[styles.balLbl, { color: '#E6E8EE', fontWeight: '700' }]}>{cardMeta.name}</Text>
                 </View>
                 <View style={styles.flex} />
