@@ -666,7 +666,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
 
       {/* a focused drawer: desktop = full page, mobile = bottom sheet */}
       {drawer && tab === 'home' && (
-        <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} lang={lang} />
+        <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} lang={lang} />
       )}
 
       {toast && (
@@ -1417,7 +1417,7 @@ function HomeDrawers({ th, extras, wide, onOpenDrawer, lang }: { th: ShellTheme;
 
 /* ─────────────────────────────── drawer detail (focused view) ─────────────────────────────── */
 
-function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBack, onScroll, lang }: { th: ShellTheme; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; wide?: boolean; topPad?: number; onBack: () => void; onScroll?: (e: import('react-native').NativeSyntheticEvent<import('react-native').NativeScrollEvent>) => void; lang: Lang }) {
+function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBack, onScroll, onSearch, lang }: { th: ShellTheme; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; wide?: boolean; topPad?: number; onBack: () => void; onScroll?: (e: import('react-native').NativeSyntheticEvent<import('react-native').NativeScrollEvent>) => void; onSearch?: () => void; lang: Lang }) {
   const insets = useSafeAreaInsets();
   const { width: winW } = useWindowDimensions();
   const bodyW = Math.min(winW - 88, 980);
@@ -1459,10 +1459,12 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
         </View>
       </View>
 
-      {/* pinned categories — stay under the title while the body scrolls (both layouts) */}
+      {/* pinned categories — stay under the title while the body scrolls (both layouts),
+          with a search icon leading the row (like the home) */}
       {kind === 'main' && main && cats.length > 1 && (
         <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: th.border, paddingVertical: 4 }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.drawerCatRow, wide && { alignSelf: 'center', minWidth: bodyW }]}>
+            {onSearch && <Pressable onPress={onSearch} style={[styles.catIcon, { backgroundColor: th.surface, borderColor: th.border, borderWidth: StyleSheet.hairlineWidth }]}><SearchIcon size={16} color={th.muted} /></Pressable>}
             {cats.map((c) => {
               const on = c.id === cat;
               return (
@@ -1476,7 +1478,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
         </View>
       )}
 
-      <ScrollView onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 10, paddingBottom: insets.bottom + 40, alignItems: wide ? 'center' : 'stretch' }}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 2, paddingBottom: insets.bottom + 40, alignItems: wide ? 'center' : 'stretch' }}>
         <View style={[styles.drawerBody, wide && { width: bodyW }]}>
           {kind === 'main' && main && (
             main.layout === 'rows' ? (
@@ -1620,7 +1622,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
   );
 }
 
-function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, lang }: { th: ShellTheme; wide: boolean; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; topInset: number; onBack: () => void; lang: Lang }) {
+function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearch, lang }: { th: ShellTheme; wide: boolean; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; topInset: number; onBack: () => void; onSearch?: () => void; lang: Lang }) {
   const { height: winH } = useWindowDimensions();
   const sheetTop = topInset; // open up to the clock bar, like profile/wallet
   const sheetH = winH - sheetTop;
@@ -1659,7 +1661,7 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, lang }:
   if (wide) {
     return (
       <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg, paddingTop: topInset }]}>
-        <DrawerContent th={th} wide kind={kind} extras={extras} main={main} topPad={56} onBack={onBack} lang={lang} />
+        <DrawerContent th={th} wide kind={kind} extras={extras} main={main} topPad={56} onBack={onBack} onSearch={onSearch} lang={lang} />
       </View>
     );
   }
@@ -1675,7 +1677,7 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, lang }:
       </Pressable>
       <Animated.View {...pan.panHandlers} style={[styles.detailSheet, { top: sheetTop, height: sheetH, backgroundColor: th.bg, transform: [{ translateY: ty }] }]}>
         <View style={styles.detailDrag}><View style={[styles.detailGrab, { backgroundColor: th.border }]} /></View>
-        <DrawerContent th={th} kind={kind} extras={extras} main={main} onBack={close} onScroll={onDrawerScroll} lang={lang} />
+        <DrawerContent th={th} kind={kind} extras={extras} main={main} onBack={close} onScroll={onDrawerScroll} onSearch={onSearch} lang={lang} />
       </Animated.View>
     </View>
   );

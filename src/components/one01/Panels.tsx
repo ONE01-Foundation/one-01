@@ -258,7 +258,9 @@ export function SheetWindow({ visible, wide, th, onClose, children, dock, tall, 
   // content is at the very top — so taps and upward scrolls still reach the content.
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_, g) => g.dy > 8 && g.dy > Math.abs(g.dx) * 2 && scrollY.current <= 1,
+      // a downward drag at the top closes the card as a unit — capture it (before the
+      // horizontal pager / content scroll) whenever it's more down than sideways
+      onMoveShouldSetPanResponderCapture: (_, g) => g.dy > 6 && g.dy > Math.abs(g.dx) * 1.2 && scrollY.current <= 2,
       onPanResponderMove: (_, g) => { if (g.dy > 0) ty.setValue(g.dy); },
       onPanResponderRelease: (_, g) => {
         if (g.dy > 90 || g.vy > 0.5) requestClose();
@@ -301,7 +303,7 @@ export function SheetWindow({ visible, wide, th, onClose, children, dock, tall, 
                   apps={pager.apps}
                   current={pager.current}
                   theme={pager.theme}
-                  onCommit={pager.onCommit}
+                  onCommit={(app) => { scrollY.current = 0; pager.onCommit(app); }}
                   width={winW}
                   height={sheetH}
                   onScroll={onScroll}
@@ -385,7 +387,7 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
   return (
     <View style={styles.flex}>
       <PanelHead th={th} title="" onClose={close} right={<Pressable onPress={onSettings} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}><Text style={{ color: th.muted, fontSize: 15 }}>⚙</Text></Pressable>} />
-      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" contentContainerStyle={{ paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
         {/* a taller, per-app cover (brand watermark + tag + role). The whole sheet is a
             pager — swipe anywhere to the next app's profile. Avatar overlaps it, near centre. */}
         <View>
@@ -621,7 +623,7 @@ export function RewardsPage({ th, close, onScroll, lang }: { th: ShellTheme; clo
   return (
     <View style={styles.flex}>
       <PanelHead th={th} title="" onClose={close} />
-      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
         <View style={styles.rwHeader}>
           <GiftIcon size={26} color={th.text} />
           <View style={styles.flex}>
@@ -713,7 +715,7 @@ export function NetworkPage({ th, close, onScroll, lang, initialTab = 'followers
           </Pressable>
         ))}
       </View>
-      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ padding: 18, paddingBottom: insets.bottom + 30, gap: 10 }} showsVerticalScrollIndicator={false}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" contentContainerStyle={{ padding: 18, paddingBottom: insets.bottom + 30, gap: 10 }} showsVerticalScrollIndicator={false}>
         {list.map((p) => {
           const followed = isFollowing(p);
           return (
@@ -781,7 +783,7 @@ export function SettingsPage({ th, close, onScroll, lang }: { th: ShellTheme; cl
   return (
     <View style={styles.flex}>
       <PanelHead th={th} title={t('Settings')} onClose={close} />
-      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
         <Text style={[styles.secTitle, { color: th.text }]}>{t('Appearance')}</Text>
         <View style={{ gap: 10 }}>
           <View style={[styles.setRow, { backgroundColor: th.surface, borderColor: th.border }]}>
@@ -1024,7 +1026,7 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, initia
   return (
     <View style={styles.flex}>
       <PanelHead th={th} title="" onClose={close} />
-      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
         {/* this app's wallet card (swipe the whole sheet to move between apps) */}
         {(() => {
           const cFg = cardMeta.accent === '#F9D800' ? '#0A0A0A' : '#fff';
