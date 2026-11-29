@@ -901,11 +901,12 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
   const insets = useSafeAreaInsets();
   const t = (en: string) => tr(lang, en);
   const balance = useOne01PlatformStore((s) => s.balance);
+  const appBalances = useOne01PlatformStore((s) => s.appBalances);
   const rewardsOn = useOne01PlatformStore(rewardsAvailable);
   const transactions = useOne01PlatformStore((s) => s.transactions);
   const positions = useOne01PlatformStore((s) => s.positions);
-  const credit = useOne01PlatformStore((s) => s.credit);
-  const debit = useOne01PlatformStore((s) => s.debit);
+  const depositApp = useOne01PlatformStore((s) => s.depositApp);
+  const withdrawApp = useOne01PlatformStore((s) => s.withdrawApp);
   const creations = useOne01PlatformStore((s) => s.creations);
   const follows = useOne01PlatformStore((s) => s.follows);
   const [section, setSection] = useState<'assets' | 'history'>('assets');
@@ -915,11 +916,13 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
   // switches the app behind the wallet, so the wallet is a 3rd way to switch apps
   const cardScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [cardW, setCardW] = useState(0);
+  // each card shows THAT app's own wallet balance — a deposit on the Winzi card lands
+  // in Winzi (appBalances), ONE01 is the main `balance`
   const walletCards: { id: string; mark: MarkId; name: string; accent: string; amount: number }[] = [
     { id: 'one01', mark: 'one01', name: 'ONE01', accent: '#10B981', amount: balance },
-    { id: 'one', mark: 'one', name: 'ONE', accent: '#2ED8A7', amount: 320 },
-    { id: 'winzi', mark: 'winzi', name: 'Winzi', accent: '#F9D800', amount: 1480 },
-    { id: 'mixstar', mark: 'mixstar', name: 'MixStar', accent: '#8B5CF6', amount: 560 },
+    { id: 'one', mark: 'one', name: 'ONE', accent: '#2ED8A7', amount: appBalances?.one ?? 320 },
+    { id: 'winzi', mark: 'winzi', name: 'Winzi', accent: '#F9D800', amount: appBalances?.winzi ?? 1480 },
+    { id: 'mixstar', mark: 'mixstar', name: 'MixStar', accent: '#8B5CF6', amount: appBalances?.mixstar ?? 560 },
   ];
   const appIndex = Math.max(0, walletCards.findIndex((c) => c.id === appId));
   const [activeCard, setActiveCard] = useState(appIndex);
@@ -945,10 +948,12 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
     const followed = (id: string, seed: boolean) => (follows[id] !== undefined ? follows[id] : seed);
     return [...NETWORK].sort((a, b) => Number(followed(b.id, b.followsBack)) - Number(followed(a.id, a.followsBack))).slice(0, 12);
   }, [follows]);
+  // the deposit/withdraw acts on the app whose card is currently in view
   const confirmPad = (amount: number, name: string, isPerson?: boolean) => {
-    if (pad === 'deposit') { credit(amount, `Deposit · ${name}`); haptic.success(); }
-    else if (isPerson) { if (debit(amount, `Sent · ${name}`)) haptic.success(); else haptic.warning(); }
-    else if (debit(amount, `Withdraw · ${name}`)) haptic.success();
+    const target = walletCards[activeCard]?.id ?? appId ?? 'one01';
+    if (pad === 'deposit') { depositApp(target, amount, `Deposit · ${name}`); haptic.success(); }
+    else if (isPerson) { if (withdrawApp(target, amount, `Sent · ${name}`)) haptic.success(); else haptic.warning(); }
+    else if (withdrawApp(target, amount, `Withdraw · ${name}`)) haptic.success();
     else haptic.warning();
     setPad(null);
   };
@@ -962,7 +967,11 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
       return { id, mark: meta.mark, name: meta.name, amt: Math.round(p.shares * price).toLocaleString(), sub: `${p.shares} ${p.shares === 1 ? 'share' : 'shares'} · ⟡${price}`, pl };
     }),
   ];
-  const liveTx = transactions.map((t) => ({ k: t.id, label: t.label, sub: ago(t.ts), amt: `${t.amount > 0 ? '+' : ''}${t.amount}`, up: t.amount > 0 }));
+  // history is per-app too: ONE01 keeps the untagged (main) ledger, each other app
+  // shows only its own transactions
+  const curApp = walletCards[activeCard]?.id ?? appId ?? 'one01';
+  const appTx = transactions.filter((t) => (curApp === 'one01' ? !t.app || t.app === 'one01' : t.app === curApp));
+  const liveTx = appTx.map((t) => ({ k: t.id, label: t.label, sub: ago(t.ts), amt: `${t.amount > 0 ? '+' : ''}${t.amount}`, up: t.amount > 0 }));
   const mockTx = [
     { k: 't1', label: 'Top up', sub: 'Today · fiat rails', amt: '+500', up: true },
     { k: 't2', label: 'Winzi — Tournament ticket', sub: 'Yesterday', amt: '-50', up: false },
@@ -1108,7 +1117,7 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
         </View>
         )}
       </ScrollView>
-      {pad && <AmountPad th={th} kind={pad} balance={balance} people={pad === 'withdraw' ? recipients : undefined} onClose={() => setPad(null)} onConfirm={confirmPad} />}
+      {pad && <AmountPad th={th} kind={pad} balance={walletCards[activeCard]?.amount ?? balance} people={pad === 'withdraw' ? recipients : undefined} onClose={() => setPad(null)} onConfirm={confirmPad} />}
     </View>
   );
 }

@@ -24,7 +24,12 @@ export interface PlatformTx {
   /** Positive = credit, negative = debit. */
   amount: number;
   ts: number;
+  /** Which app's wallet this belongs to (undefined = ONE01 / main). */
+  app?: string;
 }
+
+/** Seed balances for the per-app wallets (ONE01 uses the main `balance`). */
+export const APP_SEED_BALANCES: Record<string, number> = { one: 320, winzi: 1480, mixstar: 560 };
 
 /** A virtual "share" position in a project (its live price fluctuates). */
 export interface Position {
@@ -190,8 +195,10 @@ interface One01PlatformState {
   entered: boolean;
   /** Product ids whose onboarding was completed. */
   onboarded: string[];
-  /** Virtual credit balance (⟡). */
+  /** Virtual credit balance (⟡) — the ONE01 / main wallet. */
   balance: number;
+  /** Per-app wallet balances for the other shell apps (ONE01 uses `balance`). */
+  appBalances: Record<string, number>;
   transactions: PlatformTx[];
   /** Project id → share position. */
   positions: Record<string, Position>;
@@ -245,6 +252,12 @@ interface One01PlatformState {
   credit: (amount: number, label: string) => void;
   /** Spend credits; returns false (and does nothing) if the balance is too low. */
   debit: (amount: number, label: string) => boolean;
+  /** Deposit into a specific app's wallet (ONE01 → main balance). */
+  depositApp: (appId: string, amount: number, label: string) => void;
+  /** Withdraw/spend from a specific app's wallet; false if too low. */
+  withdrawApp: (appId: string, amount: number, label: string) => boolean;
+  /** Balance of a specific app's wallet (ONE01 → main balance). */
+  appBalance: (appId: string) => number;
   /** Buy `shares` of a project at `price` each; false if balance too low. */
   invest: (id: string, shares: number, price: number, label: string) => boolean;
   /** Sell `shares` of a project at `price` each; false if not enough held. */
@@ -332,6 +345,7 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
       entered: false,
       onboarded: [],
       balance: START_BALANCE,
+      appBalances: { ...APP_SEED_BALANCES },
       transactions: [],
       positions: {},
       creations: [],
@@ -403,6 +417,30 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
           balance: s.balance - amount,
           transactions: [{ id: rid(), label, amount: -amount, ts: Date.now() }, ...s.transactions].slice(0, 40),
         }));
+        return true;
+      },
+
+      appBalance: (appId) => (appId === 'one01' ? get().balance : (get().appBalances?.[appId] ?? APP_SEED_BALANCES[appId] ?? 0)),
+
+      depositApp: (appId, amount, label) =>
+        set((s) => {
+          const tx = { id: rid(), label, amount, ts: Date.now(), app: appId };
+          if (appId === 'one01') return { balance: s.balance + amount, transactions: [tx, ...s.transactions].slice(0, 40) };
+          const base = s.appBalances ?? { ...APP_SEED_BALANCES };
+          const cur = base[appId] ?? APP_SEED_BALANCES[appId] ?? 0;
+          return { appBalances: { ...base, [appId]: cur + amount }, transactions: [tx, ...s.transactions].slice(0, 40) };
+        }),
+
+      withdrawApp: (appId, amount, label) => {
+        const cur = appId === 'one01' ? get().balance : (get().appBalances?.[appId] ?? APP_SEED_BALANCES[appId] ?? 0);
+        if (cur < amount) return false;
+        set((s) => {
+          const tx = { id: rid(), label, amount: -amount, ts: Date.now(), app: appId };
+          if (appId === 'one01') return { balance: s.balance - amount, transactions: [tx, ...s.transactions].slice(0, 40) };
+          const base = s.appBalances ?? { ...APP_SEED_BALANCES };
+          const c = base[appId] ?? APP_SEED_BALANCES[appId] ?? 0;
+          return { appBalances: { ...base, [appId]: c - amount }, transactions: [tx, ...s.transactions].slice(0, 40) };
+        });
         return true;
       },
 
@@ -505,7 +543,7 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
           };
         }),
 
-      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
+      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, appBalances: { ...APP_SEED_BALANCES }, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
     }),
     { name: 'one01_platform_v1', version: 1, storage: createJSONStorage(() => platStorage) },
   ),
