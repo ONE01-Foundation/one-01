@@ -288,6 +288,31 @@ export function SheetWindow({ visible, wide, th, onClose, children, dock, tall, 
     touch.current.armed = false;
   };
 
+  // WEB: the sheet holds a horizontal paging ScrollView (switch app) AND vertical content.
+  // A down-drag to close would also let the browser pan the pager sideways → the sheet drifts
+  // diagonally and sometimes switches apps by accident. A non-passive touchmove listener
+  // cancels the browser's scroll ONLY for a clear downward drag that starts at the top — so a
+  // close is purely vertical, while horizontal swipes (switch) and content scrolls still work.
+  const modalElRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !visible) return;
+    const node = modalElRef.current;
+    if (!node || !node.addEventListener) return;
+    let sx = 0, sy = 0, decided = 0; // 0 undecided · 1 vertical-close (prevent) · 2 other
+    const onStart = (ev: Event) => { const t = (ev as TouchEvent).touches[0]; if (!t) return; sx = t.clientX; sy = t.clientY; decided = 0; };
+    const onMove = (ev: Event) => {
+      const e = ev as TouchEvent; const t = e.touches[0]; if (!t) return;
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (decided === 0 && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
+        decided = (dy > 0 && dy > Math.abs(dx) && scrollY.current <= 2) ? 1 : 2;
+      }
+      if (decided === 1 && e.cancelable) e.preventDefault(); // stop the browser paging sideways
+    };
+    node.addEventListener('touchstart', onStart, { passive: true });
+    node.addEventListener('touchmove', onMove, { passive: false });
+    return () => { node.removeEventListener('touchstart', onStart); node.removeEventListener('touchmove', onMove); };
+  }, [visible]);
+
   const scrimOpacity = prog.interpolate({ inputRange: [0, 1], outputRange: [0, dock ? 0.3 : 0.5] });
 
   return (
@@ -315,7 +340,7 @@ export function SheetWindow({ visible, wide, th, onClose, children, dock, tall, 
         ) : (
           <>
             <StatusBar barStyle="light-content" />
-            <Animated.View {...pan.panHandlers} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} style={[styles.sheet, { top: sheetTop, height: sheetH, backgroundColor: pager ? '#000' : th.bg, transform: [{ translateY: ty }] }]}>
+            <Animated.View ref={(r) => { modalElRef.current = (r as unknown as HTMLElement) ?? null; }} {...pan.panHandlers} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} style={[styles.sheet, { top: sheetTop, height: sheetH, backgroundColor: pager ? '#000' : th.bg, transform: [{ translateY: ty }] }]}>
               {pager ? (
                 <SheetPager
                   apps={pager.apps}

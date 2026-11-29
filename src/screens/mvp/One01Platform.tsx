@@ -343,16 +343,13 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     const timers = SWIPE_HOMES.map((id, i) => setTimeout(() => ensureMounted(id), 450 + i * 280));
     return () => timers.forEach(clearTimeout);
   }, [entered, wide, ensureMounted]);
-  // on entering Market/Creator: mount the CURRENT app's heavy view now, warm the others
-  // staggered (so a tab switch never mounts all 4 at once = the multi-second freeze). The
-  // sets only grow + stay mounted, so switching tabs back/forth is instant afterwards.
+  // on entering Market/Creator: mount ONLY the CURRENT app's heavy view. Warming every app's
+  // SurfaceView/CreatorChat was what froze the tab switch for seconds (mounting 4 heavy trees
+  // at once); other apps mount their heavy view on demand when you swipe to them (commitPage).
   useEffect(() => {
     if (wide || tab === 'home') return;
     const setMount = tab === 'market' ? setMarketMount : setCreateMount;
     setMount((m) => (m.includes(homeId) ? m : [...m, homeId]));
-    const others = SWIPE_HOMES.filter((id) => id !== homeId);
-    const timers = others.map((id, i) => setTimeout(() => setMount((m) => (m.includes(id) ? m : [...m, id])), 260 + i * 260));
-    return () => timers.forEach(clearTimeout);
   }, [tab, homeId, wide]);
   // the looped pager starts with a clone at page 0 — land on the current app's REAL page.
   // A layout effect (before paint) so there's no 1-frame flash of the clone, and NOT a
@@ -414,6 +411,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     // keep the current tab — swiping pages apps on home/market/create alike
     if (id !== homeId) {
       haptic.select(); setHomeId(id); ensureMounted(id);
+      // if we're on Market/Creator, mount THIS app's heavy view on demand (we no longer warm
+      // every app up front — that was the tab-switch freeze)
+      if (tab === 'market') setMarketMount((m) => (m.includes(id) ? m : [...m, id]));
+      else if (tab === 'create') setCreateMount((m) => (m.includes(id) ? m : [...m, id]));
       // open the new app's home at the same vertical spot (scroll all products together) —
       // scroll the VISIBLE page (keyed by page, since clone pages share an app id)
       requestAnimationFrame(() => paneScrolls.current[String(page)]?.scrollTo({ y: homeScrollY.current, animated: false }));
@@ -1198,21 +1199,33 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   const items = [...ventureItems, ...baseItems];
   const cardKind: DetailKind = th.homeId === 'winzi' ? 'game' : th.homeId === 'mixstar' ? 'show' : th.homeId === 'one' ? 'process' : 'project';
 
-  // auto-rotating featured banner
+  // auto-rotating featured banner. The page pitch MUST equal the scroll frame width — on
+  // web `pagingEnabled` snaps at the container width, so a +gap pitch left scrollTo between
+  // snap points and the card never moved (only the dots did). Gap lives INSIDE each slide.
   const bannerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const bannerIdx = useRef(0);
   const [bannerI, setBannerI] = useState(0);
-  const step = colW + 12;
+  const step = colW;
+  // slide the banner to an index — imperative scrollLeft on web (bulletproof past any
+  // scroll-snap re-adjust), scrollTo on native.
+  const slideBannerTo = useCallback((i: number) => {
+    if (Platform.OS === 'web') {
+      try {
+        const node = (bannerRef.current as unknown as { getScrollableNode?: () => { scrollTo?: (o: { left: number; behavior: string }) => void } } | null)?.getScrollableNode?.();
+        if (node?.scrollTo) { node.scrollTo({ left: i * step, behavior: 'smooth' }); return; }
+      } catch { /* fall through */ }
+    }
+    bannerRef.current?.scrollTo({ x: i * step, animated: true });
+  }, [step]);
   useEffect(() => {
     if (slides.length < 2) return;
     const t = setInterval(() => {
       bannerIdx.current = (bannerIdx.current + 1) % slides.length;
       setBannerI(bannerIdx.current);
-      bannerRef.current?.scrollTo({ x: bannerIdx.current * step, animated: true });
+      slideBannerTo(bannerIdx.current);
     }, 4500);
     return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slides.length, step]);
+  }, [slides.length, slideBannerTo]);
 
   return (
     <ScrollView ref={vScrollRef} onScroll={onVScroll ? (e) => onVScroll(e.nativeEvent.contentOffset.y) : undefined} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: topPad, paddingBottom: bottomPad, alignItems: 'center' }} showsVerticalScrollIndicator={false}>
@@ -1222,12 +1235,11 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
           ref={bannerRef}
           horizontal
           pagingEnabled
-          snapToInterval={step}
           decelerationRate="fast"
           showsHorizontalScrollIndicator={false}
           scrollEventThrottle={16}
           onMomentumScrollEnd={(e) => { const i = Math.round(e.nativeEvent.contentOffset.x / step); bannerIdx.current = i; setBannerI(i); }}
-          style={{ overflow: wide ? 'hidden' : 'visible', width: colW, borderRadius: 22 }}
+          style={{ width: colW, borderRadius: 22 }}
         >
           {slides.map((s, i) => {
             // a solid brand-tinted "news" card that eases off toward the art corner
@@ -1236,8 +1248,8 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
               ? [th.glow, `${th.glow}CC`, `${th.glow}3A`]
               : ['#DDE3EC', '#DDE3ECCC', '#DDE3EC4D'];
             return (
-              <Pressable key={i} onPress={() => onOpenBanner(s)}>
-                <LinearGradient colors={colors} locations={[0, 0.52, 1]} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={[styles.banner, { width: colW }]}>
+              <Pressable key={i} onPress={() => onOpenBanner(s)} style={{ width: colW, alignItems: 'center' }}>
+                <LinearGradient colors={colors} locations={[0, 0.52, 1]} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={[styles.banner, { width: colW - 12, marginRight: 0 }]}>
                   {s.art ? <Text style={styles.bannerArt} allowFontScaling={false}>{s.art}</Text> : null}
                   <View style={styles.bannerBadge}><Text style={styles.bannerBadgeTxt}>{s.badge}</Text></View>
                   <View style={styles.bannerFooter}>
@@ -1455,6 +1467,14 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
   const bodyW = Math.min(winW - 88, 980);
   const [cat, setCat] = useState('all');
   const cats = kind === 'main' ? (main?.categories ?? []) : [];
+  // keep the active pill in view — so switching to a far-right category (by tap or by the
+  // sideways cycle swipe) scrolls the pill row to reveal it instead of leaving it half-cut
+  const catScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const pillX = useRef<Record<string, number>>({});
+  useEffect(() => {
+    const x = pillX.current[cat];
+    if (x != null) catScrollRef.current?.scrollTo({ x: Math.max(0, x - 44), animated: true });
+  }, [cat]);
   // free sideways swipe on the drawer body cycles the (pinned) categories
   const cycleRef = useRef<(dir: 1 | -1) => void>(() => {});
   cycleRef.current = (dir) => {
@@ -1491,22 +1511,25 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
         </View>
       </View>
 
-      {/* pinned categories — stay under the title while the body scrolls (both layouts),
-          with a search icon leading the row (like the home) */}
+      {/* pinned categories — stay under the title while the body scrolls (both layouts).
+          The search icon is PINNED outside the scroller (doesn't slide with the pills) and
+          lines up under the title icon; a top gap keeps the pills off the header divider. */}
       {kind === 'main' && main && cats.length > 1 && (
-        <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: th.border, paddingVertical: 4 }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.drawerCatRow, wide && { alignSelf: 'center', minWidth: bodyW }]}>
-            {onSearch && <Pressable onPress={onSearch} style={[styles.catIcon, { backgroundColor: th.surface, borderColor: th.border, borderWidth: StyleSheet.hairlineWidth }]}><SearchIcon size={16} color={th.muted} /></Pressable>}
-            {cats.map((c) => {
-              const on = c.id === cat;
-              return (
-                <Pressable key={c.id} onPress={() => { haptic.select(); setCat(c.id); }} style={[styles.pill, { backgroundColor: on ? th.accent : 'transparent', borderColor: on ? 'transparent' : th.border }]}>
-                  {c.emoji ? <Text style={{ fontSize: 14 }}>{c.emoji}</Text> : null}
-                  <Text style={[styles.pillTxt, { color: on ? (th.accent === '#F9D800' ? '#000' : '#fff') : th.muted }]}>{tr(lang, c.label)}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+        <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: th.border, paddingTop: 12, paddingBottom: 6 }}>
+          <View style={[styles.drawerCatOuter, wide && { alignSelf: 'center', width: bodyW }]}>
+            {onSearch && <Pressable onPress={onSearch} style={[styles.catIcon, styles.drawerCatSearch, { backgroundColor: th.surface, borderColor: th.border, borderWidth: StyleSheet.hairlineWidth }]}><SearchIcon size={16} color={th.muted} /></Pressable>}
+            <ScrollView ref={catScrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.drawerCatScroll} style={styles.flex}>
+              {cats.map((c) => {
+                const on = c.id === cat;
+                return (
+                  <Pressable key={c.id} onLayout={(e) => { pillX.current[c.id] = e.nativeEvent.layout.x; }} onPress={() => { haptic.select(); setCat(c.id); }} style={[styles.pill, { backgroundColor: on ? th.accent : 'transparent', borderColor: on ? 'transparent' : th.border }]}>
+                    {c.emoji ? <Text style={{ fontSize: 14 }}>{c.emoji}</Text> : null}
+                    <Text style={[styles.pillTxt, { color: on ? (th.accent === '#F9D800' ? '#000' : '#fff') : th.muted }]}>{tr(lang, c.label)}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
         </View>
       )}
 
@@ -3006,6 +3029,9 @@ const styles = StyleSheet.create({
   drawerCardWrapWide: { width: '31.5%' },
   drawerArtCard: { width: '100%', height: 180, borderRadius: 18, padding: 14, justifyContent: 'space-between', overflow: 'hidden' },
   drawerCatRow: { gap: 8, paddingBottom: 14, paddingLeft: 18, paddingRight: 10 },
+  drawerCatOuter: { flexDirection: 'row', alignItems: 'center' },
+  drawerCatSearch: { marginLeft: 18, marginRight: 8 },
+  drawerCatScroll: { gap: 8, paddingRight: 14, alignItems: 'center' },
   drawerGameCard: { width: '100%', height: 180, borderRadius: 18, overflow: 'hidden', justifyContent: 'flex-end', padding: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.06)' },
   drawerGameArt: { position: 'absolute', top: 14, left: 0, right: 0, textAlign: 'center', fontSize: 76, transform: [{ rotate: '-10deg' }], textShadowColor: 'rgba(0,0,0,0.3)', textShadowOffset: { width: 0, height: 8 }, textShadowRadius: 15 },
   drawerShowCard: { width: '100%', height: 150, borderRadius: 18, overflow: 'hidden', justifyContent: 'flex-end', padding: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.06)' },
