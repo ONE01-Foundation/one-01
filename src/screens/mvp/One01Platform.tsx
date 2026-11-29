@@ -149,6 +149,13 @@ const APP_ACCENT: Record<MarkId, string> = {
 
 /** The apps you can swipe through on the home bar (the ones with a full shell). */
 const SWIPE_HOMES: HomeId[] = ['one01', 'one', 'winzi', 'mixstar'];
+// looped page list for the home pager: a clone of the LAST app before, and a clone of the
+// FIRST after, so a native paging ScrollView wraps BOTH ways — land on a clone, then jump
+// (invisibly) to its real twin. Pages 1..N are the real apps; 0 and N+1 are the clones.
+const LOOP: HomeId[] = [SWIPE_HOMES[SWIPE_HOMES.length - 1], ...SWIPE_HOMES, SWIPE_HOMES[0]];
+const REAL_FIRST = 1;
+const REAL_LAST = SWIPE_HOMES.length;
+const pageForApp = (id: HomeId) => SWIPE_HOMES.indexOf(id) + 1;
 
 function Mark({ mark, size, accent, eye }: { mark: MarkId; size: number; accent: string; eye?: string }) {
   switch (mark) {
@@ -182,7 +189,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // card switching — no JS commit, no delay). pagerIndexRef = the settled page so an
   // external app change (switcher / wallet) jumps the pager without fighting a scroll.
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const pagerIndexRef = useRef(0);
+  const pagerIndexRef = useRef(REAL_FIRST); // the PAGE index (1..N real; 0 / N+1 are clones)
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const didInitPager = useRef(false);
   // a shared vertical scroll position across the home panes — scroll down in one app,
   // swipe to another, and it opens at the same spot ("scrolls all products together")
   const homeScrollY = useRef(0);
@@ -330,6 +339,14 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     const timers = SWIPE_HOMES.map((id, i) => setTimeout(() => ensureMounted(id), 450 + i * 280));
     return () => timers.forEach(clearTimeout);
   }, [entered, wide, ensureMounted]);
+  // the looped pager starts with a clone at page 0 — land on the current app's REAL page
+  useEffect(() => {
+    if (!entered || wide || didInitPager.current || width <= 0) return;
+    didInitPager.current = true;
+    const p = pageForApp(homeId);
+    pagerIndexRef.current = p;
+    requestAnimationFrame(() => pagerRef.current?.scrollTo({ x: p * width, animated: false }));
+  }, [entered, wide, width]); // eslint-disable-line react-hooks/exhaustive-deps
   // lock the home pager's commits while any sheet is open (so the modal's scroll-reset
   // can't fire a false app-switch); when a sheet CLOSES, restore the pager to the current
   // app (= the app a profile/wallet pager ended on) and unlock once it has settled.
@@ -339,9 +356,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     prevSheet.current = sheet;
     if (sheet) { pagerLock.current = true; return; }
     if (!was) return; // homeId changed from a home swipe (no sheet) — don't fight it
-    const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
-    pagerIndexRef.current = i;
-    const place = () => pagerRef.current?.scrollTo({ x: i * width, animated: false });
+    const page = pageForApp(homeId);
+    pagerIndexRef.current = page;
+    const place = () => pagerRef.current?.scrollTo({ x: page * width, animated: false });
     place();
     const t1 = setTimeout(place, 120);
     const t2 = setTimeout(() => { place(); pagerLock.current = false; }, 340);
@@ -352,10 +369,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // handler already set pagerIndexRef to this index), so a user swipe is never fought.
   useEffect(() => {
     if (wide) return;
-    const idx = Math.max(0, SWIPE_HOMES.indexOf(homeId));
-    if (pagerIndexRef.current !== idx) {
-      pagerIndexRef.current = idx;
-      pagerRef.current?.scrollTo({ x: idx * width, animated: false });
+    const page = pageForApp(homeId);
+    if (LOOP[pagerIndexRef.current] !== homeId) {
+      pagerIndexRef.current = page;
+      pagerRef.current?.scrollTo({ x: page * width, animated: false });
     }
   }, [homeId, width, wide]);
 
@@ -372,25 +389,37 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // so the logo swaps while it's shrunk mid-transition, not after the slide finishes.
   const commitPage = (x: number) => {
     if (pagerLock.current) return; // a sheet is open → ignore the modal's spurious scrolls
-    const idx = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
-    pagerIndexRef.current = idx;
-    const id = SWIPE_HOMES[idx];
+    const page = Math.max(0, Math.min(LOOP.length - 1, Math.round(x / width)));
+    pagerIndexRef.current = page;
+    const id = LOOP[page];
     // keep the current tab — swiping pages apps on home/market/create alike
     if (id !== homeId) {
       haptic.select(); setHomeId(id); ensureMounted(id);
-      // open the new app's home at the same vertical spot (scroll all products together)
-      requestAnimationFrame(() => paneScrolls.current[id]?.scrollTo({ y: homeScrollY.current, animated: false }));
+      // open the new app's home at the same vertical spot (scroll all products together) —
+      // scroll the VISIBLE page (keyed by page, since clone pages share an app id)
+      requestAnimationFrame(() => paneScrolls.current[String(page)]?.scrollTo({ y: homeScrollY.current, animated: false }));
     }
+  };
+  // after the scroll settles on a CLONE page, jump (invisibly) to its real twin → the loop
+  const onSettled = (x: number) => {
+    const page = Math.round(x / width);
+    if (page <= 0) { pagerIndexRef.current = REAL_LAST; pagerRef.current?.scrollTo({ x: REAL_LAST * width, animated: false }); }
+    else if (page >= LOOP.length - 1) { pagerIndexRef.current = REAL_FIRST; pagerRef.current?.scrollTo({ x: REAL_FIRST * width, animated: false }); }
   };
   const onPagerScroll = (e: { nativeEvent: { contentOffset: { x: number } } }) => {
     const x = e.nativeEvent.contentOffset.x;
-    const near = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
-    ensureMounted(SWIPE_HOMES[near]);
+    const page = Math.max(0, Math.min(LOOP.length - 1, Math.round(x / width)));
+    ensureMounted(LOOP[page]);
     // crossed the midpoint toward another page → commit now (logo is at its smallest here)
-    if (near !== pagerIndexRef.current) commitPage(x);
+    if (page !== pagerIndexRef.current) commitPage(x);
+    // debounced settle → wrap-jump (fires from a real browser scroll where momentum doesn't)
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => onSettled(x), 140);
   };
   const onPagerSettle = (e: { nativeEvent: { contentOffset: { x: number } } }) => {
-    commitPage(e.nativeEvent.contentOffset.x);
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    const x = e.nativeEvent.contentOffset.x;
+    commitPage(x); onSettled(x);
   };
   // native-driven scroll → scrollX (powers the per-page scale). The JS listener (warm-mount
   // + settle + chrome) is called through a ref so the Animated.event stays stable forever
@@ -410,19 +439,17 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const logoScale = useMemo(() => {
     const inputRange: number[] = [];
     const outputRange: number[] = [];
-    for (let i = 0; i < SWIPE_HOMES.length; i++) {
+    for (let i = 0; i < LOOP.length; i++) {
       inputRange.push(i * width); outputRange.push(1);
-      if (i < SWIPE_HOMES.length - 1) { inputRange.push((i + 0.5) * width); outputRange.push(0.5); }
+      if (i < LOOP.length - 1) { inputRange.push((i + 0.5) * width); outputRange.push(0.5); }
     }
     return scrollX.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
   }, [scrollX, width]);
-  // a sideways flick on the floating logo pages to the adjacent app (same native glide
-  // as a screen swipe — scrollTo animates the pager, which drives scale + chrome + commit)
+  // a sideways flick on the floating logo pages to the adjacent page (a clone when at an
+  // edge → the settle handler then wraps), so the logo loops both ways like the swipe
   const flickApp = (dir: 1 | -1) => {
-    const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
-    const next = Math.max(0, Math.min(SWIPE_HOMES.length - 1, i + dir));
-    if (next === i) return;
-    ensureMounted(SWIPE_HOMES[next]);
+    const next = pagerIndexRef.current + dir;
+    ensureMounted(LOOP[Math.max(0, Math.min(LOOP.length - 1, next))]);
     pagerRef.current?.scrollTo({ x: next * width, animated: true });
   };
   // close a profile/wallet sheet and adopt the app its pager ended on (the layout effect
@@ -600,22 +627,23 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
             pagingEnabled
             showsHorizontalScrollIndicator={false}
             scrollEventThrottle={16}
+            contentOffset={{ x: pageForApp(homeId) * width, y: 0 }}
             onScroll={onPagerAnimatedScroll}
             onMomentumScrollEnd={onPagerSettle}
             onScrollEndDrag={onPagerSettle}
             style={styles.flex}
           >
-            {SWIPE_HOMES.map((hid, idx) => {
+            {LOOP.map((hid, page) => {
               const scale = scrollX.interpolate({
-                inputRange: [(idx - 1) * width, idx * width, (idx + 1) * width],
+                inputRange: [(page - 1) * width, page * width, (page + 1) * width],
                 outputRange: [0.9, 1, 0.9],
                 extrapolate: 'clamp',
               });
               return (
-                <Animated.View key={hid} style={{ width, height, transform: [{ scale }] }}>
+                <Animated.View key={page} style={{ width, height, transform: [{ scale }] }}>
                   <View style={{ flex: 1, backgroundColor: shellTheme(hid, appearance).bg, paddingTop: insets.top }}>
                     {mounted.includes(hid) ? (
-                      <HomePane hid={hid} tab={tab} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
+                      <HomePane hid={hid} paneKey={String(page)} tab={tab} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
                     ) : null}
                   </View>
                 </Animated.View>
@@ -892,8 +920,9 @@ type HomeHandlers = {
  *  bars). Lives as one page of the native app pager, kept mounted for the session. So a
  *  sideways swipe moves between apps ON WHATEVER TAB you're on. Memoized on its props
  *  (stable except hid/tab) → committing a new current app never re-renders the panes. */
-const HomePane = React.memo(function HomePane({ hid, tab, appearance, width, height, topInset, bottomInset, topPad, bottomPad, lang, setTab, h }: {
+const HomePane = React.memo(function HomePane({ hid, paneKey, tab, appearance, width, height, topInset, bottomInset, topPad, bottomPad, lang, setTab, h }: {
   hid: HomeId;
+  paneKey: string;
   tab: Tab;
   appearance: 'light' | 'dark';
   width: number;
@@ -911,7 +940,7 @@ const HomePane = React.memo(function HomePane({ hid, tab, appearance, width, hei
     <>
       <TopGlow th={t} w={width} h={Math.round(height * 0.62)} />
       <View style={styles.flex}>
-        {tab === 'home' && <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} vScrollRef={(r) => h.registerScroll(hid, r)} onVScroll={h.onVScroll} />}
+        {tab === 'home' && <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} vScrollRef={(r) => h.registerScroll(paneKey, r)} onVScroll={h.onVScroll} />}
         {tab === 'market' && <SurfaceView th={t} wide={false} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={h.onBuy} onOpenMarket={h.onOpenMarket} onBuild={h.onBuild} onToast={h.onToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={h.onOpenVenture} />}
         {tab === 'create' && <CreatorChat th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onToast={h.onToast} onOpenWallet={h.onWallet} onOpenVenture={h.onOpenVenture} lang={lang} />}
       </View>
