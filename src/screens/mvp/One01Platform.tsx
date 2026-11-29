@@ -183,6 +183,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // external app change (switcher / wallet) jumps the pager without fighting a scroll.
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const pagerIndexRef = useRef(0);
+  // a shared vertical scroll position across the home panes — scroll down in one app,
+  // swipe to another, and it opens at the same spot ("scrolls all products together")
+  const homeScrollY = useRef(0);
+  const paneScrolls = useRef<Record<string, React.ComponentRef<typeof ScrollView> | null>>({});
   // the app a profile/wallet sheet pager is currently on — committed to homeId only when
   // the sheet CLOSES (committing during the swipe races the home pager on modal unmount)
   const sheetAppRef = useRef<HomeId>('one01');
@@ -215,6 +219,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     onOpenMarket: (p) => handlersRef.current.onOpenMarket(p),
     onBuild: (p, surface) => handlersRef.current.onBuild(p, surface),
     onToast: (m) => handlersRef.current.onToast(m),
+    registerScroll: (hid, ref) => handlersRef.current.registerScroll(hid, ref),
+    onVScroll: (y) => handlersRef.current.onVScroll(y),
   }), []);
 
   // persisted platform state — onboard once, one live credit balance
@@ -370,7 +376,11 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     pagerIndexRef.current = idx;
     const id = SWIPE_HOMES[idx];
     // keep the current tab — swiping pages apps on home/market/create alike
-    if (id !== homeId) { haptic.select(); setHomeId(id); ensureMounted(id); }
+    if (id !== homeId) {
+      haptic.select(); setHomeId(id); ensureMounted(id);
+      // open the new app's home at the same vertical spot (scroll all products together)
+      requestAnimationFrame(() => paneScrolls.current[id]?.scrollTo({ y: homeScrollY.current, animated: false }));
+    }
   };
   const onPagerScroll = (e: { nativeEvent: { contentOffset: { x: number } } }) => {
     const x = e.nativeEvent.contentOffset.x;
@@ -553,6 +563,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     onOpenMarket: openMarketDetail,
     onBuild: buildPillar,
     onToast: showToast,
+    registerScroll: (hid, ref) => { paneScrolls.current[hid] = ref; },
+    onVScroll: (y) => { homeScrollY.current = y; },
   };
 
   // market / create for the CURRENT app — an overlay above the home pager
@@ -872,6 +884,8 @@ type HomeHandlers = {
   onOpenMarket: (p: SurfacePillar) => void;
   onBuild: (p: SurfacePillar, surface: string) => void;
   onToast: (msg: string) => void;
+  registerScroll: (hid: string, ref: React.ComponentRef<typeof ScrollView> | null) => void;
+  onVScroll: (y: number) => void;
 };
 
 /** One shell app's full phone screen for the CURRENT tab (glow + home/market/create +
@@ -897,7 +911,7 @@ const HomePane = React.memo(function HomePane({ hid, tab, appearance, width, hei
     <>
       <TopGlow th={t} w={width} h={Math.round(height * 0.62)} />
       <View style={styles.flex}>
-        {tab === 'home' && <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} />}
+        {tab === 'home' && <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} vScrollRef={(r) => h.registerScroll(hid, r)} onVScroll={h.onVScroll} />}
         {tab === 'market' && <SurfaceView th={t} wide={false} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={h.onBuy} onOpenMarket={h.onOpenMarket} onBuild={h.onBuild} onToast={h.onToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={h.onOpenVenture} />}
         {tab === 'create' && <CreatorChat th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onToast={h.onToast} onOpenWallet={h.onWallet} onOpenVenture={h.onOpenVenture} lang={lang} />}
       </View>
@@ -1099,7 +1113,7 @@ function Shelf({ th, gap = 12, children }: { th: ShellTheme; gap?: number; child
   );
 }
 
-function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpenBanner, onOpenSearch, onOpenVenture, lang }: { th: ShellTheme; wide: boolean; topPad: number; bottomPad: number; onOpen: (kind: DetailKind, item: HomeItem) => void; onOpenDrawer: (k: DrawerKind) => void; onOpenBanner: (s: ShellHero) => void; onOpenSearch: () => void; onOpenVenture?: (id: string) => void; lang: Lang }) {
+function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpenBanner, onOpenSearch, onOpenVenture, lang, vScrollRef, onVScroll }: { th: ShellTheme; wide: boolean; topPad: number; bottomPad: number; onOpen: (kind: DetailKind, item: HomeItem) => void; onOpenDrawer: (k: DrawerKind) => void; onOpenBanner: (s: ShellHero) => void; onOpenSearch: () => void; onOpenVenture?: (id: string) => void; lang: Lang; vScrollRef?: (r: React.ComponentRef<typeof ScrollView> | null) => void; onVScroll?: (y: number) => void }) {
   const home = HOME[th.homeId];
   const extras = HOME_EXTRAS[th.homeId];
   const slides = th.homeId === 'one01' ? FEATURED_SLIDES.one : FEATURED_SLIDES[th.homeId];
@@ -1137,7 +1151,7 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   }, [slides.length, step]);
 
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: topPad, paddingBottom: bottomPad, alignItems: 'center' }} showsVerticalScrollIndicator={false}>
+    <ScrollView ref={vScrollRef} onScroll={onVScroll ? (e) => onVScroll(e.nativeEvent.contentOffset.y) : undefined} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: topPad, paddingBottom: bottomPad, alignItems: 'center' }} showsVerticalScrollIndicator={false}>
       <View style={{ width: colW }}>
         {/* featured / news banner — tap to open, auto-rotates, clipped on desktop so the next slide can't peek */}
         <ScrollView
@@ -1385,10 +1399,13 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
     haptic.select();
     setCat(cats[(i + dir + cats.length) % cats.length].id);
   };
+  // CAPTURE a horizontal swipe anywhere on the drawer (even over empty space when a
+  // category has few results) → cycle categories; vertical scroll + taps pass through
   const catPan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 22 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-      onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 48 || Math.abs(g.vx) > 0.3) cycleRef.current(g.dx < 0 ? 1 : -1); },
+      onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.1,
+      onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 40 || Math.abs(g.vx) > 0.25) cycleRef.current(g.dx < 0 ? 1 : -1); },
+      onPanResponderTerminationRequest: () => false,
     }),
   ).current;
   const rawTitle = kind === 'main' ? (main?.label ?? '') : kind === 'people' ? extras.people.label : kind === 'events' ? extras.events.label : kind === 'stats' ? extras.stats.label : extras.feed.label;
@@ -1397,7 +1414,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
   const headIcon = kind === 'main' ? <MainSectionIcon homeId={main?.homeId ?? 'one01'} color={th.text} size={22} /> : drawerIcon(kind, th.text, 22);
 
   return (
-    <View style={styles.flex}>
+    <View style={styles.flex} {...(cats.length > 1 ? catPan.panHandlers : {})}>
       {/* pinned header — title stays while the body scrolls; ✕ on the right */}
       <View style={[styles.drawerHeader, { paddingTop: wide ? topPad + 44 : 8, borderBottomColor: th.border }]}>
         <View style={[styles.drawerHeaderRow, wide && { width: bodyW }]}>
@@ -1428,7 +1445,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
       )}
 
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 10, paddingBottom: insets.bottom + 40, alignItems: wide ? 'center' : 'stretch' }}>
-        <View {...catPan.panHandlers} style={[styles.drawerBody, wide && { width: bodyW }]}>
+        <View style={[styles.drawerBody, wide && { width: bodyW }]}>
           {kind === 'main' && main && (
             main.layout === 'rows' ? (
               <View style={styles.drawerList}>
