@@ -71,7 +71,7 @@ import { DetailPage, type DetailKind } from '../../components/one01/DetailPage';
 import { SheetWindow, ProfilePage, WalletPage, SettingsPage, NetworkPage, RewardsPage } from '../../components/one01/Panels';
 import { CommandOverlay, type Command } from '../../components/one01/CommandOverlay';
 import { MiniPlayer, type PlayKind } from '../../components/one01/MiniPlay';
-import { useOne01PlatformStore, pendingEarnings, buildNotifs, rewardsAvailable, VENTURE_LADDER, type UserCreation, type Venture, type NotifNav } from '../../stores/one01PlatformStore';
+import { useOne01PlatformStore, pendingEarnings, buildNotifs, rewardsAvailable, VENTURE_LADDER, APP_SEED_BALANCES, type UserCreation, type Venture, type NotifNav } from '../../stores/one01PlatformStore';
 import { onboardingFor } from '../../data/one01/onboarding';
 import { tr, type Lang } from '../../data/one01/i18n';
 import {
@@ -733,10 +733,13 @@ function TopGlow({ th, w, h }: { th: ShellTheme; w: number; h: number }) {
 
 function WalletChip({ th, onPress }: { th: ShellTheme; onPress: () => void }) {
   const balance = useOne01PlatformStore((s) => s.balance);
+  const appBalances = useOne01PlatformStore((s) => s.appBalances);
+  // show THIS product's wallet balance (ONE01 = the main balance, others = per-app)
+  const amount = th.homeId === 'one01' ? balance : (appBalances?.[th.homeId] ?? APP_SEED_BALANCES[th.homeId] ?? 0);
   return (
     <Pressable onPress={onPress} style={styles.walletBtn} hitSlop={8}>
       <WalletIcon size={24} color={th.text} />
-      <Text style={[styles.walletAmt, { color: th.text }]}>${balance.toLocaleString()}</Text>
+      <Text style={[styles.walletAmt, { color: th.text }]}>${amount.toLocaleString()}</Text>
     </Pressable>
   );
 }
@@ -991,15 +994,18 @@ function AppsDrop({ th, current, onPick }: { th: ShellTheme; current: HomeId; on
 function WalletDrop({ th, lang, onOpenFull }: { th: ShellTheme; lang: Lang; onOpenFull: () => void }) {
   const t = (en: string) => tr(lang, en);
   const balance = useOne01PlatformStore((s) => s.balance);
+  const appBalances = useOne01PlatformStore((s) => s.appBalances);
   const creations = useOne01PlatformStore((s) => s.creations);
   const credit = useOne01PlatformStore((s) => s.credit);
   const earned = creations.reduce((a, c) => a + c.collected, 0);
   const walletAccentFg = th.accent === '#F9D800' ? '#000' : '#fff';
+  // headline = this product's wallet (ONE01 = main balance, others = per-app)
+  const amount = th.homeId === 'one01' ? balance : (appBalances?.[th.homeId] ?? APP_SEED_BALANCES[th.homeId] ?? 0);
   return (
     <View style={[styles.navDrop, styles.navDropRight]}>
       <View style={[styles.menuPanel, { backgroundColor: th.surface, borderColor: th.border }]}>
         <View style={styles.appsHead}><Text style={[styles.menuSmall, { color: th.muted }]}>{t('Wallet')}</Text><View style={styles.flex} /><Pressable onPress={onOpenFull}><Text style={{ color: th.muted, fontSize: 15 }}>⚙</Text></Pressable></View>
-        <Text style={[styles.menuBal, { color: th.text }]}>${balance.toLocaleString()}</Text>
+        <Text style={[styles.menuBal, { color: th.text }]}>${amount.toLocaleString()}</Text>
         <Text style={[styles.menuSmall, { color: th.muted, marginTop: 2 }]}>USD</Text>
         <View style={{ gap: 12, marginTop: 14 }}>
           <View style={styles.menuHold}>
