@@ -123,12 +123,12 @@ function shellTheme(homeId: HomeId, appearance: 'light' | 'dark' = 'light'): She
   if (homeId === 'one01') {
     if (appearance === 'dark') {
       return {
-        homeId, mode: 'dark', mark: 'one01', name: 'ONE01', accent: '#2DD4A7', glow: '#1E9E8A',
+        homeId, mode: 'dark', mark: 'one01', name: 'ONE01', accent: '#6B7280', glow: '#3A3F4B',
         bg: '#0A0C12', surface: '#161A24', surface2: '#212736', text: '#EEF1F7', muted: '#8C93A6', border: '#2A3040',
       };
     }
     return {
-      homeId, mode: 'light', mark: 'one01', name: 'ONE01', accent: '#10B981', glow: GLOWS.one01,
+      homeId, mode: 'light', mark: 'one01', name: 'ONE01', accent: '#374151', glow: GLOWS.one01,
       bg: '#F6F7F9', surface: '#FFFFFF', surface2: '#EDEFF3', text: '#0E1116', muted: '#6B7280', border: '#E4E7EC',
     };
   }
@@ -143,7 +143,7 @@ function markAccent(mark: MarkId): string {
 
 /** Brand accent per app mark — the switcher's selection ring + tile tint. */
 const APP_ACCENT: Record<MarkId, string> = {
-  one01: '#10B981', one: '#2ED8A7', winzi: '#F9D800', mixstar: '#8B5CF6',
+  one01: '#374151', one: '#2ED8A7', winzi: '#F9D800', mixstar: '#8B5CF6',
   xit: '#48FC84', dargwin: '#F59E0B', sodex: '#C9CDD4',
 };
 
@@ -1178,7 +1178,7 @@ function Shelf({ th, gap = 12, children }: { th: ShellTheme; gap?: number; child
 function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpenBanner, onOpenSearch, onOpenVenture, lang, vScrollRef, onVScroll }: { th: ShellTheme; wide: boolean; topPad: number; bottomPad: number; onOpen: (kind: DetailKind, item: HomeItem) => void; onOpenDrawer: (k: DrawerKind) => void; onOpenBanner: (s: ShellHero) => void; onOpenSearch: () => void; onOpenVenture?: (id: string) => void; lang: Lang; vScrollRef?: (r: React.ComponentRef<typeof ScrollView> | null) => void; onVScroll?: (y: number) => void }) {
   const home = HOME[th.homeId];
   const extras = HOME_EXTRAS[th.homeId];
-  const slides = th.homeId === 'one01' ? FEATURED_SLIDES.one : FEATURED_SLIDES[th.homeId];
+  const slides = FEATURED_SLIDES[th.homeId] ?? FEATURED_SLIDES.one01;
   const { width } = useWindowDimensions();
   const colW = wide ? Math.min(width - 88, 980) : Math.min(width, 600) - 36;
   const [cat, setCat] = useState('all');
@@ -2964,7 +2964,7 @@ const styles = StyleSheet.create({
   drawerCardWrap: { width: '48%' },
   drawerCardWrapWide: { width: '31.5%' },
   drawerArtCard: { width: '100%', height: 180, borderRadius: 18, padding: 14, justifyContent: 'space-between', overflow: 'hidden' },
-  drawerCatRow: { gap: 8, paddingBottom: 14 },
+  drawerCatRow: { gap: 8, paddingBottom: 14, paddingLeft: 18, paddingRight: 10 },
   drawerGameCard: { width: '100%', height: 180, borderRadius: 18, overflow: 'hidden', justifyContent: 'flex-end', padding: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.06)' },
   drawerGameArt: { position: 'absolute', top: 14, left: 0, right: 0, textAlign: 'center', fontSize: 76, transform: [{ rotate: '-10deg' }], textShadowColor: 'rgba(0,0,0,0.3)', textShadowOffset: { width: 0, height: 8 }, textShadowRadius: 15 },
   drawerShowCard: { width: '100%', height: 150, borderRadius: 18, overflow: 'hidden', justifyContent: 'flex-end', padding: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.06)' },

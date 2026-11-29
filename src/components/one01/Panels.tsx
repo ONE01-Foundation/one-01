@@ -39,7 +39,7 @@ const PROJ_META: Record<string, { name: string; mark: MarkId }> = {
 // each app shows a different FACE of you — its own cover, bio, handle suffix and a
 // headline stat — a separate profile per product (you can set them the same later).
 const CARD_META: Record<string, { mark: MarkId; name: string; accent: string }> = {
-  one01: { mark: 'one01', name: 'ONE01', accent: '#10B981' },
+  one01: { mark: 'one01', name: 'ONE01', accent: '#374151' },
   one: { mark: 'one', name: 'ONE', accent: '#2ED8A7' },
   winzi: { mark: 'winzi', name: 'Winzi', accent: '#F9D800' },
   mixstar: { mark: 'mixstar', name: 'MixStar', accent: '#8B5CF6' },

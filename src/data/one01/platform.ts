@@ -144,11 +144,16 @@ export interface ShellHero {
   art?: string;
 }
 
-export const FEATURED_SLIDES: Record<ProductId, ShellHero[]> = {
-  one: [
+export const FEATURED_SLIDES: Record<string, ShellHero[]> = {
+  one01: [
     { badge: 'ONE01', title: 'Open digital square for makers & fans', subtitle: 'ONE01 is the shared layer: brands, landing pages, and live products meet in one automated marketplace — produce, list, and spend without splitting your stack.', ctaLabel: 'Explore Market', art: '🏛️' },
     { badge: 'News', title: 'Faster settlement on fiat rails', subtitle: 'Deposits and withdrawals clear with fewer steps. Wallet limits and corridors apply per product on the same ONE01 identity.', ctaLabel: 'Open wallet', art: '⚡' },
     { badge: 'Featured', title: 'Creator — publish in one flow', subtitle: 'Ship drops and workflows from ONE; reach audiences across apps born on ONE01. Early access for verified accounts.', ctaLabel: 'Try Creator', art: '🎨' },
+  ],
+  one: [
+    { badge: 'ONE', title: 'ONE — your representative', subtitle: 'ONE speaks for you and shares only what a process needs. Start a request and let it handle the back-and-forth with providers.', ctaLabel: 'Start a process', art: '◉' },
+    { badge: 'News', title: 'Selective disclosure, on by default', subtitle: 'Decide what each provider sees — open, ask, or private per field. ONE keeps the rest to itself.', ctaLabel: 'What ONE knows', art: '🔒' },
+    { badge: 'Featured', title: 'Share a process with a code', subtitle: 'Hand a provider a live case through ONE — they join with a code and see only your open facts.', ctaLabel: 'Open processes', art: '🤝' },
   ],
   winzi: [
     { badge: 'Live', title: 'Winzi — skill matches, real stakes', subtitle: 'Built on ONE01: queue into battles, climb ranks, and cash out to your product wallet with the same rails as the rest of the ecosystem.', ctaLabel: 'Browse battles', art: '🎮' },
