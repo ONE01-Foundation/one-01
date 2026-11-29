@@ -12,7 +12,7 @@
  * then a section (Projects for ONE01 · Games / Shows for products). Background
  * is the product's canvas with a per-product glow at the top.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -183,6 +183,14 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // external app change (switcher / wallet) jumps the pager without fighting a scroll.
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const pagerIndexRef = useRef(0);
+  // the app a profile/wallet sheet pager is currently on — committed to homeId only when
+  // the sheet CLOSES (committing during the swipe races the home pager on modal unmount)
+  const sheetAppRef = useRef<HomeId>('one01');
+  // a Modal (sheet) mount/unmount makes RNW reset the home ScrollView's scroll to 0 and
+  // fire a spurious scroll → a false app-commit. So while a sheet is open we LOCK commits,
+  // and on close we restore the home pager to the current app (see the layout effect below).
+  const pagerLock = useRef(false);
+  const prevSheet = useRef<string | null>(null);
   // scroll offset of the pager → each page scales as it leaves/enters centre (cards on
   // black = the "flow"), and the floating logo shrinks mid-transition then grows back as
   // the new app's mark — which hides the brief logo-swap delay
@@ -300,6 +308,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
 
   // a focused drawer view belongs to the current home/tab — drop it on any switch
   useEffect(() => { setDrawer(null); }, [tab, homeId]);
+  // when a profile/wallet sheet opens, seed its pager app to the app it opened from
+  useEffect(() => { if (sheet === 'profile' || sheet === 'wallet') sheetAppRef.current = homeId; }, [sheet]); // eslint-disable-line react-hooks/exhaustive-deps
   // any app change (swipe / switcher / wallet) keeps that app's pane mounted
   useEffect(() => { ensureMounted(homeId); }, [homeId, ensureMounted]);
   // warm the other shell apps shortly after load — staggered, off the critical path —
@@ -310,6 +320,23 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     const timers = SWIPE_HOMES.map((id, i) => setTimeout(() => ensureMounted(id), 450 + i * 280));
     return () => timers.forEach(clearTimeout);
   }, [entered, wide, ensureMounted]);
+  // lock the home pager's commits while any sheet is open (so the modal's scroll-reset
+  // can't fire a false app-switch); when a sheet CLOSES, restore the pager to the current
+  // app (= the app a profile/wallet pager ended on) and unlock once it has settled.
+  useLayoutEffect(() => {
+    if (wide) return;
+    const was = prevSheet.current;
+    prevSheet.current = sheet;
+    if (sheet) { pagerLock.current = true; return; }
+    if (!was) return; // homeId changed from a home swipe (no sheet) — don't fight it
+    const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
+    pagerIndexRef.current = i;
+    const place = () => pagerRef.current?.scrollTo({ x: i * width, animated: false });
+    place();
+    const t1 = setTimeout(place, 120);
+    const t2 = setTimeout(() => { place(); pagerLock.current = false; }, 340);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [sheet, homeId, width, wide]);
   // when the app changes from OUTSIDE the pager (switcher / wallet / notification), jump
   // the pager to that page. No-op when the change came from the pager itself (the settle
   // handler already set pagerIndexRef to this index), so a user swipe is never fought.
@@ -334,6 +361,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // via the theme-color effect). Committed at the HALFWAY crossing (from onPagerScroll),
   // so the logo swaps while it's shrunk mid-transition, not after the slide finishes.
   const commitPage = (x: number) => {
+    if (pagerLock.current) return; // a sheet is open → ignore the modal's spurious scrolls
     const idx = Math.max(0, Math.min(SWIPE_HOMES.length - 1, Math.round(x / width)));
     pagerIndexRef.current = idx;
     const id = SWIPE_HOMES[idx];
@@ -381,6 +409,13 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     if (next === i) return;
     ensureMounted(SWIPE_HOMES[next]);
     pagerRef.current?.scrollTo({ x: next * width, animated: true });
+  };
+  // close a profile/wallet sheet and adopt the app its pager ended on (the layout effect
+  // then restores the home pager to it) — so closing lands on the app you swiped to
+  const closeSheetAdopting = () => {
+    const app = sheetAppRef.current;
+    setSheet(null);
+    if (SWIPE_HOMES.includes(app)) { setHomeId(app); setTab('home'); ensureMounted(app); }
   };
   // the AI command bar's parsed action → performed INSIDE the product (demo intents)
   const runCommand = (c: Command) => {
@@ -598,10 +633,17 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         </View>
       )}
 
-      <SheetWindow visible={sheet === 'profile'} wide={wide} tall th={th} onClose={() => setSheet(null)}>
-        {(close, onScroll) => (
+      <SheetWindow
+        visible={sheet === 'profile'}
+        wide={wide}
+        tall
+        th={th}
+        onClose={closeSheetAdopting}
+        pager={{ apps: SWIPE_HOMES, current: homeId, theme: (app) => shellTheme(app as HomeId, appearance), onCommit: (app) => { sheetAppRef.current = app as HomeId; } }}
+      >
+        {(close, onScroll, pageTh) => (
           <ProfilePage
-            th={th}
+            th={pageTh ?? th}
             close={close}
             onScroll={onScroll}
             lang={lang}
@@ -611,18 +653,19 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
             onExit={onExit}
             onCreate={() => { setTab('create'); close(); }}
             onSettings={() => setSheet('settings')}
-            onOne01={th.homeId !== 'one01' ? () => { haptic.select(); setHomeId('one01'); setTab('home'); close(); } : undefined}
-            appId={homeId}
-            onSwipeApp={(dir) => {
-              const i = Math.max(0, SWIPE_HOMES.indexOf(homeId));
-              const n = Math.max(0, Math.min(SWIPE_HOMES.length - 1, i + dir));
-              if (n !== i) { haptic.select(); setHomeId(SWIPE_HOMES[n]); setTab('home'); }
-            }}
+            onOne01={(pageTh ?? th).homeId !== 'one01' ? () => { haptic.select(); setHomeId('one01'); setTab('home'); close(); } : undefined}
           />
         )}
       </SheetWindow>
-      <SheetWindow visible={sheet === 'wallet'} wide={wide} tall th={th} onClose={() => { setSheet(null); setDepositPreset(null); }}>
-        {(close, onScroll) => <WalletPage th={th} close={close} onScroll={onScroll} lang={lang} onRewards={() => setSheet('rewards')} appId={homeId} onSwitchApp={(id) => { if (SWIPE_HOMES.includes(id as HomeId)) { haptic.select(); setHomeId(id as HomeId); setTab('home'); } }} initialDeposit={depositPreset} onDepositConsumed={() => setDepositPreset(null)} />}
+      <SheetWindow
+        visible={sheet === 'wallet'}
+        wide={wide}
+        tall
+        th={th}
+        onClose={() => { setDepositPreset(null); closeSheetAdopting(); }}
+        pager={{ apps: SWIPE_HOMES, current: homeId, theme: (app) => shellTheme(app as HomeId, appearance), onCommit: (app) => { sheetAppRef.current = app as HomeId; } }}
+      >
+        {(close, onScroll, pageTh) => <WalletPage th={pageTh ?? th} close={close} onScroll={onScroll} lang={lang} onRewards={() => setSheet('rewards')} appId={(pageTh ?? th).homeId} initialDeposit={depositPreset} onDepositConsumed={() => setDepositPreset(null)} />}
       </SheetWindow>
       <SheetWindow visible={sheet === 'network'} wide={wide} th={th} onClose={() => setSheet(null)}>
         {(close, onScroll) => <NetworkPage th={th} close={close} onScroll={onScroll} lang={lang} />}

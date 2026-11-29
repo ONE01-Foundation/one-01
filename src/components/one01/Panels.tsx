@@ -24,7 +24,7 @@ import {
   DepositIcon, WithdrawIcon, GiftIcon,
 } from './brand';
 import { type ShellTheme, type MarkId, NETWORK, type Person, RARITY_COLOR, levelFor } from '../../data/one01/platform';
-import { useOne01PlatformStore, livePrice, buildNotifs, labelNav, QUESTS, dailyClaimable, nextDailyAmount, dailyRewardFor, nextStreak, rewardsAvailable, DAILY_MAX_DAY, type PlatformTx, type UserCreation, type NotifNav } from '../../stores/one01PlatformStore';
+import { useOne01PlatformStore, livePrice, buildNotifs, labelNav, QUESTS, dailyClaimable, nextDailyAmount, dailyRewardFor, nextStreak, rewardsAvailable, DAILY_MAX_DAY, APP_SEED_BALANCES, type PlatformTx, type UserCreation, type NotifNav } from '../../stores/one01PlatformStore';
 import { tr, type Lang } from '../../data/one01/i18n';
 import { supabaseService } from '../../services/supabaseService';
 
@@ -38,6 +38,13 @@ const PROJ_META: Record<string, { name: string; mark: MarkId }> = {
 
 // each app shows a different FACE of you — its own cover, bio, handle suffix and a
 // headline stat — a separate profile per product (you can set them the same later).
+const CARD_META: Record<string, { mark: MarkId; name: string; accent: string }> = {
+  one01: { mark: 'one01', name: 'ONE01', accent: '#10B981' },
+  one: { mark: 'one', name: 'ONE', accent: '#2ED8A7' },
+  winzi: { mark: 'winzi', name: 'Winzi', accent: '#F9D800' },
+  mixstar: { mark: 'mixstar', name: 'MixStar', accent: '#8B5CF6' },
+};
+
 const APP_PROFILE: Record<string, { tag: string; role: string; bio: string; stat: { v: string; l: string } }> = {
   one01: { tag: 'ONE01', role: 'Maker', bio: 'Building on the shared layer — ventures, makers & the open square.', stat: { v: '3', l: 'Ventures' } },
   one: { tag: 'ONE', role: 'Represented', bio: 'Represented by ONE — I share only what a process needs.', stat: { v: '9', l: 'Processes' } },
@@ -163,8 +170,53 @@ function Mark({ mark, size }: { mark: MarkId; size: number }) {
 
 /* ─────────────────────────────── SheetWindow ─────────────────────────────── */
 
-export function SheetWindow({ visible, wide, th, onClose, children, dock, tall }: { visible: boolean; wide: boolean; th: ShellTheme; onClose: () => void; children: (close: () => void, onScroll: ScrollHandler) => React.ReactNode; dock?: boolean; tall?: boolean }) {
-  const { height: winH } = useWindowDimensions();
+/** A horizontal native pager of per-app sheet pages — mirrors the home pager (card
+ *  scale, commit on settle) so a swipe ANYWHERE in the sheet moves between apps and
+ *  the host adopts the settled app (so closing keeps the app you swiped to). */
+function SheetPager({ apps, current, theme, onCommit, width, height, onScroll, render }: {
+  apps: string[]; current: string; theme: (app: string) => ShellTheme; onCommit: (app: string) => void;
+  width: number; height: number; onScroll: ScrollHandler; render: (app: string, th: ShellTheme) => React.ReactNode;
+}) {
+  const ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const idxRef = useRef(Math.max(0, apps.indexOf(current)));
+  const scrollX = useRef(new Animated.Value(0)).current;
+  const didInit = useRef(false);
+  useEffect(() => {
+    if (didInit.current || width <= 0) return;
+    didInit.current = true;
+    const i = Math.max(0, apps.indexOf(current));
+    idxRef.current = i;
+    if (i > 0) ref.current?.scrollTo({ x: i * width, animated: false });
+  }, [width, apps, current]);
+  const commit = (x: number) => {
+    const i = Math.max(0, Math.min(apps.length - 1, Math.round(x / width)));
+    if (i !== idxRef.current) { idxRef.current = i; haptic.select(); onCommit(apps[i]); }
+  };
+  const cbRef = useRef(commit); cbRef.current = commit;
+  const onScr = useMemo(
+    () => Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+      useNativeDriver: false,
+      listener: (e: unknown) => { const x = (e as { nativeEvent: { contentOffset: { x: number } } }).nativeEvent.contentOffset.x; cbRef.current(x); },
+    }),
+    [scrollX],
+  );
+  return (
+    <Animated.ScrollView ref={ref} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16} onScroll={onScr} onMomentumScrollEnd={(e) => commit(e.nativeEvent.contentOffset.x)} onScrollEndDrag={(e) => commit(e.nativeEvent.contentOffset.x)} style={styles.flex}>
+      {apps.map((app, i) => {
+        const scale = scrollX.interpolate({ inputRange: [(i - 1) * width, i * width, (i + 1) * width], outputRange: [0.93, 1, 0.93], extrapolate: 'clamp' });
+        const pth = theme(app);
+        return (
+          <Animated.View key={app} style={{ width, height, transform: [{ scale }] }}>
+            <View style={[styles.pagerPage, { backgroundColor: pth.bg }]}>{render(app, pth)}</View>
+          </Animated.View>
+        );
+      })}
+    </Animated.ScrollView>
+  );
+}
+
+export function SheetWindow({ visible, wide, th, onClose, children, dock, tall, pager }: { visible: boolean; wide: boolean; th: ShellTheme; onClose: () => void; children: (close: () => void, onScroll: ScrollHandler, pageTh?: ShellTheme) => React.ReactNode; dock?: boolean; tall?: boolean; pager?: { apps: string[]; current: string; theme: (app: string) => ShellTheme; onCommit: (app: string) => void } }) {
+  const { height: winH, width: winW } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const prog = useRef(new Animated.Value(0)).current;
   const scrollY = useRef(0);
@@ -243,9 +295,29 @@ export function SheetWindow({ visible, wide, th, onClose, children, dock, tall }
         ) : (
           <>
             <StatusBar barStyle="light-content" />
-            <Animated.View {...pan.panHandlers} style={[styles.sheet, { top: sheetTop, height: sheetH, backgroundColor: th.bg, transform: [{ translateY: ty }] }]}>
-              <View style={styles.drag}><View style={[styles.grab, { backgroundColor: th.border }]} /></View>
-              {children(requestClose, onScroll)}
+            <Animated.View {...pan.panHandlers} style={[styles.sheet, { top: sheetTop, height: sheetH, backgroundColor: pager ? '#000' : th.bg, transform: [{ translateY: ty }] }]}>
+              {pager ? (
+                <SheetPager
+                  apps={pager.apps}
+                  current={pager.current}
+                  theme={pager.theme}
+                  onCommit={pager.onCommit}
+                  width={winW}
+                  height={sheetH}
+                  onScroll={onScroll}
+                  render={(app, pth) => (
+                    <>
+                      <View style={styles.drag}><View style={[styles.grab, { backgroundColor: pth.border }]} /></View>
+                      {children(requestClose, onScroll, pth)}
+                    </>
+                  )}
+                />
+              ) : (
+                <>
+                  <View style={styles.drag}><View style={[styles.grab, { backgroundColor: th.border }]} /></View>
+                  {children(requestClose, onScroll)}
+                </>
+              )}
             </Animated.View>
           </>
         )}
@@ -269,7 +341,7 @@ function PanelHead({ th, title, onClose, right, back }: { th: ShellTheme; title:
 
 /* ─────────────────────────────── ProfilePage ─────────────────────────────── */
 
-export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, onScroll, lang, initialTab = 'posts', onNavigate, onOpenNetwork, onSwipeApp }: { th: ShellTheme; close: () => void; onExit: () => void; onCreate: () => void; onOne01?: () => void; onSettings: () => void; onScroll?: ScrollHandler; lang: Lang; initialTab?: 'posts' | 'notifs' | 'about'; onNavigate?: (nav: NotifNav) => void; onOpenNetwork?: () => void; appId?: string; onSwipeApp?: (dir: 1 | -1) => void }) {
+export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, onScroll, lang, initialTab = 'posts', onNavigate, onOpenNetwork }: { th: ShellTheme; close: () => void; onExit: () => void; onCreate: () => void; onOne01?: () => void; onSettings: () => void; onScroll?: ScrollHandler; lang: Lang; initialTab?: 'posts' | 'notifs' | 'about'; onNavigate?: (nav: NotifNav) => void; onOpenNetwork?: () => void }) {
   const insets = useSafeAreaInsets();
   const t = (en: string) => tr(lang, en);
   const [tab, setTab] = useState<'posts' | 'notifs' | 'about'>(initialTab);
@@ -284,14 +356,6 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
   // this app's facet of you — its own tag / role / bio / headline stat
   const prof = APP_PROFILE[th.homeId] ?? APP_PROFILE.one01;
   const handleLabel = handle?.trim() ? `@${handle.trim()} · on ${prof.tag}` : `@nobody · on ${prof.tag}`;
-  // swipe the cover/identity sideways → the next app's profile (same you, another facet)
-  const swipeRef = useRef(onSwipeApp); swipeRef.current = onSwipeApp;
-  const appPan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
-      onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 46 || Math.abs(g.vx) > 0.3) swipeRef.current?.(g.dx < 0 ? 1 : -1); },
-    }),
-  ).current;
   const { level, progress } = levelFor(transactions.length);
   const activity = useMemo(() => buildPosts(transactions, creations, th.accent), [transactions, creations, th.accent]);
   const notifs = useMemo(() => buildNotifs(transactions), [transactions]);
@@ -322,9 +386,9 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
     <View style={styles.flex}>
       <PanelHead th={th} title="" onClose={close} right={<Pressable onPress={onSettings} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}><Text style={{ color: th.muted, fontSize: 15 }}>⚙</Text></Pressable>} />
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
-        {/* a taller, per-app cover (brand watermark + tag + role) — swipe it sideways to
-            move to the next app's profile. The avatar overlaps it, pulled up near centre. */}
-        <View {...(onSwipeApp ? appPan.panHandlers : {})}>
+        {/* a taller, per-app cover (brand watermark + tag + role). The whole sheet is a
+            pager — swipe anywhere to the next app's profile. Avatar overlaps it, near centre. */}
+        <View>
           <View style={styles.cover}>
             <LinearGradient colors={[`${th.glow}F2`, `${th.glow}55`, th.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1.1 }} style={StyleSheet.absoluteFill} />
             <View style={styles.coverMark} pointerEvents="none"><Mark mark={th.mark} size={168} /></View>
@@ -332,7 +396,7 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
               <View style={[styles.coverTag, { backgroundColor: 'rgba(0,0,0,0.3)' }]}><Text style={[styles.coverTagTxt, { color: '#fff' }]}>{prof.tag}</Text></View>
               <View style={[styles.coverTag, { backgroundColor: `${th.accent}E6` }]}><Text style={[styles.coverTagTxt, { color: th.accent === '#F9D800' ? '#000' : '#fff' }]}>{prof.role}</Text></View>
             </View>
-            {onSwipeApp && <Text style={styles.coverHint}>‹ {t('swipe between your profiles')} ›</Text>}
+            <Text style={styles.coverHint}>‹ {t('swipe between your profiles')} ›</Text>
           </View>
           {/* centred identity: avatar, name, handle, bio, edit */}
           <View style={styles.profileHead}>
@@ -897,7 +961,7 @@ function AmountPad({ th, kind, balance, initial, people = [], onClose, onConfirm
   );
 }
 
-export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwitchApp, initialDeposit, onDepositConsumed }: { th: ShellTheme; close: () => void; onScroll?: ScrollHandler; lang: Lang; onRewards?: () => void; appId?: string; onSwitchApp?: (id: string) => void; initialDeposit?: number | null; onDepositConsumed?: () => void }) {
+export function WalletPage({ th, close, onScroll, lang, onRewards, appId, initialDeposit, onDepositConsumed }: { th: ShellTheme; close: () => void; onScroll?: ScrollHandler; lang: Lang; onRewards?: () => void; appId?: string; initialDeposit?: number | null; onDepositConsumed?: () => void }) {
   const insets = useSafeAreaInsets();
   const t = (en: string) => tr(lang, en);
   const balance = useOne01PlatformStore((s) => s.balance);
@@ -917,45 +981,19 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
     if (initialDeposit != null) { setPadInitial(initialDeposit || undefined); setPad('deposit'); onDepositConsumed?.(); }
   }, [initialDeposit]); // eslint-disable-line react-hooks/exhaustive-deps
   const accentFg = th.accent === '#F9D800' ? '#000' : '#fff';
-  // per-app wallet cards you can flip through (Apple-Wallet style) — flipping also
-  // switches the app behind the wallet, so the wallet is a 3rd way to switch apps
-  const cardScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const [cardW, setCardW] = useState(0);
-  // each card shows THAT app's own wallet balance — a deposit on the Winzi card lands
-  // in Winzi (appBalances), ONE01 is the main `balance`
-  const walletCards: { id: string; mark: MarkId; name: string; accent: string; amount: number }[] = [
-    { id: 'one01', mark: 'one01', name: 'ONE01', accent: '#10B981', amount: balance },
-    { id: 'one', mark: 'one', name: 'ONE', accent: '#2ED8A7', amount: appBalances?.one ?? 320 },
-    { id: 'winzi', mark: 'winzi', name: 'Winzi', accent: '#F9D800', amount: appBalances?.winzi ?? 1480 },
-    { id: 'mixstar', mark: 'mixstar', name: 'MixStar', accent: '#8B5CF6', amount: appBalances?.mixstar ?? 560 },
-  ];
-  const appIndex = Math.max(0, walletCards.findIndex((c) => c.id === appId));
-  const [activeCard, setActiveCard] = useState(appIndex);
-  // open on the card for the app the wallet was opened from (once width is known)
-  const didInitCard = useRef(false);
-  useEffect(() => {
-    if (cardW > 0 && !didInitCard.current) {
-      didInitCard.current = true;
-      if (appIndex > 0) { setActiveCard(appIndex); cardScrollRef.current?.scrollTo({ x: appIndex * cardW, animated: false }); }
-    }
-  }, [cardW, appIndex]);
-  // when a card settles on a DIFFERENT app, switch the app behind the wallet (the
-  // wallet stays open) — a 3rd way to move between apps. Debounced so a fling past
-  // several cards only commits the one it lands on.
-  useEffect(() => {
-    const c = walletCards[activeCard];
-    if (!didInitCard.current || !c || c.id === appId) return;
-    const t = setTimeout(() => onSwitchApp?.(c.id), 260);
-    return () => clearTimeout(t);
-  }, [activeCard]); // eslint-disable-line react-hooks/exhaustive-deps
+  // this page is ONE app's wallet — the sheet itself is a pager, so swipe anywhere to
+  // move between apps (like home). One card, this app's own balance + ledger.
+  const curApp = appId ?? 'one01';
+  const cardMeta = CARD_META[curApp] ?? CARD_META.one01;
+  const cardAmount = curApp === 'one01' ? balance : (appBalances?.[curApp] ?? APP_SEED_BALANCES[curApp] ?? 0);
   // recipients for a send (inside Withdraw): people you follow first, then the rest
   const recipients = useMemo(() => {
     const followed = (id: string, seed: boolean) => (follows[id] !== undefined ? follows[id] : seed);
     return [...NETWORK].sort((a, b) => Number(followed(b.id, b.followsBack)) - Number(followed(a.id, a.followsBack))).slice(0, 12);
   }, [follows]);
-  // the deposit/withdraw acts on the app whose card is currently in view
+  // the deposit/withdraw acts on this page's app
   const confirmPad = (amount: number, name: string, isPerson?: boolean) => {
-    const target = walletCards[activeCard]?.id ?? appId ?? 'one01';
+    const target = curApp;
     if (pad === 'deposit') { depositApp(target, amount, `Deposit · ${name}`); haptic.success(); }
     else if (isPerson) { if (withdrawApp(target, amount, `Sent · ${name}`)) haptic.success(); else haptic.warning(); }
     else if (withdrawApp(target, amount, `Withdraw · ${name}`)) haptic.success();
@@ -974,7 +1012,6 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
   ];
   // history is per-app too: ONE01 keeps the untagged (main) ledger, each other app
   // shows only its own transactions
-  const curApp = walletCards[activeCard]?.id ?? appId ?? 'one01';
   const appTx = transactions.filter((t) => (curApp === 'one01' ? !t.app || t.app === 'one01' : t.app === curApp));
   const liveTx = appTx.map((t) => ({ k: t.id, label: t.label, sub: ago(t.ts), amt: `${t.amount > 0 ? '+' : ''}${t.amount}`, up: t.amount > 0 }));
   const mockTx = [
@@ -988,43 +1025,25 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
     <View style={styles.flex}>
       <PanelHead th={th} title="" onClose={close} />
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
-        {/* wallet cards — one per app, flip through them (Apple-Wallet style) */}
-        <View onLayout={(e) => setCardW(e.nativeEvent.layout.width)}>
-          {cardW > 0 && (
-            <ScrollView
-              ref={cardScrollRef}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              onScroll={(e) => { const i = Math.round(e.nativeEvent.contentOffset.x / cardW); if (i !== activeCard) setActiveCard(i); }}
-              scrollEventThrottle={16}
-            >
-              {walletCards.map((c) => {
-                const cFg = c.accent === '#F9D800' ? '#0A0A0A' : '#fff';
-                return (
-                  <View key={c.id} style={{ width: cardW }}>
-                    <LinearGradient colors={[`${c.accent}2E`, '#14151A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.balCard, { borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.1)' }]}>
-                      <View style={styles.balTop}>
-                        <View style={styles.walletCardId}>
-                          <View style={[styles.walletCardMark, { backgroundColor: c.mark === 'one01' ? '#fff' : 'rgba(0,0,0,0.25)' }]}><Mark mark={c.mark} size={18} /></View>
-                          <Text style={[styles.balLbl, { color: '#E6E8EE', fontWeight: '700' }]}>{c.name}</Text>
-                        </View>
-                        <View style={styles.flex} />
-                        <View style={[styles.walletCardChip, { backgroundColor: `${c.accent}33` }]}><Text style={[styles.walletCardChipTxt, { color: cFg }]}>{c.id === 'one01' ? t('Main') : 'App'}</Text></View>
-                      </View>
-                      <Text style={[styles.balAmt, { marginTop: 10 }]}><Text style={{ color: c.accent }}>$</Text><Text style={{ color: '#fff' }}>{c.amount.toLocaleString()}</Text></Text>
-                      <View style={{ marginTop: 6 }}><Sparkline color={`${c.accent}AA`} /></View>
-                      <Text style={[styles.balLbl, { color: '#9A9FAC', marginTop: 4 }]}>{c.name} {t('wallet')} · {t('virtual · 30d')}</Text>
-                    </LinearGradient>
-                  </View>
-                );
-              })}
-            </ScrollView>
-          )}
-          <View style={styles.walletDots}>
-            {walletCards.map((_, i) => <View key={i} style={[styles.walletDot, { backgroundColor: i === activeCard ? th.text : th.border, width: i === activeCard ? 16 : 6 }]} />)}
-          </View>
-        </View>
+        {/* this app's wallet card (swipe the whole sheet to move between apps) */}
+        {(() => {
+          const cFg = cardMeta.accent === '#F9D800' ? '#0A0A0A' : '#fff';
+          return (
+            <LinearGradient colors={[`${cardMeta.accent}2E`, '#14151A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.balCard, { borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.1)' }]}>
+              <View style={styles.balTop}>
+                <View style={styles.walletCardId}>
+                  <View style={[styles.walletCardMark, { backgroundColor: cardMeta.mark === 'one01' ? '#fff' : 'rgba(0,0,0,0.25)' }]}><Mark mark={cardMeta.mark} size={18} /></View>
+                  <Text style={[styles.balLbl, { color: '#E6E8EE', fontWeight: '700' }]}>{cardMeta.name}</Text>
+                </View>
+                <View style={styles.flex} />
+                <View style={[styles.walletCardChip, { backgroundColor: `${cardMeta.accent}33` }]}><Text style={[styles.walletCardChipTxt, { color: cFg }]}>{curApp === 'one01' ? t('Main') : 'App'}</Text></View>
+              </View>
+              <Text style={[styles.balAmt, { marginTop: 10 }]}><Text style={{ color: cardMeta.accent }}>$</Text><Text style={{ color: '#fff' }}>{cardAmount.toLocaleString()}</Text></Text>
+              <View style={{ marginTop: 6 }}><Sparkline color={`${cardMeta.accent}AA`} /></View>
+              <Text style={[styles.balLbl, { color: '#9A9FAC', marginTop: 4 }]}>{cardMeta.name} {t('wallet')} · {t('virtual · 30d')}</Text>
+            </LinearGradient>
+          );
+        })()}
 
         {/* two primary actions: deposit + withdraw */}
         <View style={styles.wBtnRow}>
@@ -1122,7 +1141,7 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, onSwit
         </View>
         )}
       </ScrollView>
-      {pad && <AmountPad th={th} kind={pad} balance={walletCards[activeCard]?.amount ?? balance} initial={padInitial} people={pad === 'withdraw' ? recipients : undefined} onClose={() => { setPad(null); setPadInitial(undefined); }} onConfirm={confirmPad} />}
+      {pad && <AmountPad th={th} kind={pad} balance={cardAmount} initial={padInitial} people={pad === 'withdraw' ? recipients : undefined} onClose={() => { setPad(null); setPadInitial(undefined); }} onConfirm={confirmPad} />}
     </View>
   );
 }
@@ -1133,6 +1152,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
 
   sheet: { position: 'absolute', left: 0, right: 0, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', userSelect: 'none' },
+  pagerPage: { flex: 1, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
   drag: { paddingTop: 10, paddingBottom: 4, alignItems: 'center' },
   grab: { width: 44, height: 5, borderRadius: 3 },
   winCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
