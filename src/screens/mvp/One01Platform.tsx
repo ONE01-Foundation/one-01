@@ -947,6 +947,10 @@ type HomeHandlers = {
 const HomeContentMemo = React.memo(HomeContent);
 const SurfaceViewMemo = React.memo(SurfaceView);
 const CreatorChatMemo = React.memo(CreatorChat);
+// the glow (an SVG radial gradient) and the top bar don't depend on `tab`; memoise them so a
+// tab change doesn't redraw them on every pane (their props are stable now that `t` is memoised).
+const TopGlowMemo = React.memo(TopGlow);
+const MobileTopBarMemo = React.memo(MobileTopBar);
 
 /** One shell app's full phone screen for the CURRENT tab (glow + home/market/create +
  *  bars). Lives as one page of the native app pager, kept mounted for the session. So a
@@ -977,7 +981,7 @@ const HomePane = React.memo(function HomePane({ hid, paneKey, tab, marketOn, cre
   const goCreate = useCallback(() => setTab('create'), [setTab]);
   return (
     <>
-      <TopGlow th={t} w={width} h={Math.round(height * 0.62)} />
+      <TopGlowMemo th={t} w={width} h={Math.round(height * 0.62)} />
       <View style={styles.flex}>
         <View style={[StyleSheet.absoluteFill, tab !== 'home' && styles.hiddenPane]}>
           <HomeContentMemo th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} vScrollRef={registerScroll} onVScroll={h.onVScroll} />
@@ -994,7 +998,7 @@ const HomePane = React.memo(function HomePane({ hid, paneKey, tab, marketOn, cre
         )}
       </View>
       <MobileBottomBar th={t} tab={tab} setTab={setTab} bottomInset={bottomInset} />
-      <MobileTopBar th={t} onWallet={h.onWallet} onProfile={h.onProfile} onRewards={h.onRewards} topInset={topInset} />
+      <MobileTopBarMemo th={t} onWallet={h.onWallet} onProfile={h.onProfile} onRewards={h.onRewards} topInset={topInset} />
     </>
   );
 });
@@ -1219,13 +1223,19 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   const bannerIdx = useRef(0);
   const [bannerI, setBannerI] = useState(0);
   const step = colW;
-  // slide the banner to an index — imperative scrollLeft on web (bulletproof past any
-  // scroll-snap re-adjust), scrollTo on native.
+  // slide the banner to an index. On web, assign scrollLeft directly to the snap-point offset
+  // (the one method verified to actually move the card under `pagingEnabled`'s mandatory
+  // scroll-snap — scrollTo() could land between snap points and snap back); `scroll-behavior:
+  // smooth` on the node animates that assignment. scrollTo on native.
   const slideBannerTo = useCallback((i: number) => {
     if (Platform.OS === 'web') {
       try {
-        const node = (bannerRef.current as unknown as { getScrollableNode?: () => { scrollTo?: (o: { left: number; behavior: string }) => void } } | null)?.getScrollableNode?.();
-        if (node?.scrollTo) { node.scrollTo({ left: i * step, behavior: 'smooth' }); return; }
+        const node = (bannerRef.current as unknown as { getScrollableNode?: () => (HTMLElement | null) } | null)?.getScrollableNode?.();
+        if (node) {
+          (node.style as { scrollBehavior?: string }).scrollBehavior = 'smooth';
+          node.scrollLeft = i * step;
+          return;
+        }
       } catch { /* fall through */ }
     }
     bannerRef.current?.scrollTo({ x: i * step, animated: true });
