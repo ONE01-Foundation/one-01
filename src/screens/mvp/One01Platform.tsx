@@ -212,6 +212,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // just a slide of a pre-rendered pane — no re-render, no multi-second freeze.
   const [mounted, setMounted] = useState<HomeId[]>(['one01']);
   const ensureMounted = useCallback((id: HomeId) => setMounted((m) => (m.includes(id) ? m : [...m, id])), []);
+  // which apps have their Market / Creator mounted — kept small so a tab switch mounts only
+  // the current app's heavy view (then warms the rest staggered), not all 4 at once (freeze)
+  const [marketMount, setMarketMount] = useState<HomeId[]>([]);
+  const [createMount, setCreateMount] = useState<HomeId[]>([]);
   // a stable handler bag (identity never changes) so React.memo on HomePane holds
   // across swipes; the ref carries the live closures, re-pointed each render below.
   const handlersRef = useRef<HomeHandlers>(null as unknown as HomeHandlers);
@@ -339,6 +343,17 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     const timers = SWIPE_HOMES.map((id, i) => setTimeout(() => ensureMounted(id), 450 + i * 280));
     return () => timers.forEach(clearTimeout);
   }, [entered, wide, ensureMounted]);
+  // on entering Market/Creator: mount the CURRENT app's heavy view now, warm the others
+  // staggered (so a tab switch never mounts all 4 at once = the multi-second freeze). The
+  // sets only grow + stay mounted, so switching tabs back/forth is instant afterwards.
+  useEffect(() => {
+    if (wide || tab === 'home') return;
+    const setMount = tab === 'market' ? setMarketMount : setCreateMount;
+    setMount((m) => (m.includes(homeId) ? m : [...m, homeId]));
+    const others = SWIPE_HOMES.filter((id) => id !== homeId);
+    const timers = others.map((id, i) => setTimeout(() => setMount((m) => (m.includes(id) ? m : [...m, id])), 260 + i * 260));
+    return () => timers.forEach(clearTimeout);
+  }, [tab, homeId, wide]);
   // the looped pager starts with a clone at page 0 — land on the current app's REAL page.
   // A layout effect (before paint) so there's no 1-frame flash of the clone, and NOT a
   // per-render contentOffset prop (RNW re-applies that on every render → mid-swipe jumps).
@@ -646,7 +661,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
                 <Animated.View key={page} style={{ width, height, transform: [{ scale }] }}>
                   <View style={{ flex: 1, backgroundColor: shellTheme(hid, appearance).bg, paddingTop: insets.top }}>
                     {mounted.includes(hid) ? (
-                      <HomePane hid={hid} paneKey={String(page)} tab={tab} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
+                      <HomePane hid={hid} paneKey={String(page)} tab={tab} marketOn={marketMount.includes(hid)} createOn={createMount.includes(hid)} appearance={appearance} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} topPad={topPad} bottomPad={bottomPad} lang={lang} setTab={setTab} h={homeHandlers} />
                     ) : null}
                   </View>
                 </Animated.View>
@@ -923,10 +938,12 @@ type HomeHandlers = {
  *  bars). Lives as one page of the native app pager, kept mounted for the session. So a
  *  sideways swipe moves between apps ON WHATEVER TAB you're on. Memoized on its props
  *  (stable except hid/tab) → committing a new current app never re-renders the panes. */
-const HomePane = React.memo(function HomePane({ hid, paneKey, tab, appearance, width, height, topInset, bottomInset, topPad, bottomPad, lang, setTab, h }: {
+const HomePane = React.memo(function HomePane({ hid, paneKey, tab, marketOn, createOn, appearance, width, height, topInset, bottomInset, topPad, bottomPad, lang, setTab, h }: {
   hid: HomeId;
   paneKey: string;
   tab: Tab;
+  marketOn: boolean;
+  createOn: boolean;
   appearance: 'light' | 'dark';
   width: number;
   height: number;
@@ -939,13 +956,26 @@ const HomePane = React.memo(function HomePane({ hid, paneKey, tab, appearance, w
   h: HomeHandlers;
 }) {
   const t = shellTheme(hid, appearance);
+  // home stays mounted (keep-alive); market/create mount lazily (staggered by the host)
+  // and stay mounted, each shown/hidden by `display` so switching tabs never re-mounts the
+  // heavy views (that all-at-once mount was the multi-second freeze).
   return (
     <>
       <TopGlow th={t} w={width} h={Math.round(height * 0.62)} />
       <View style={styles.flex}>
-        {tab === 'home' && <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} vScrollRef={(r) => h.registerScroll(paneKey, r)} onVScroll={h.onVScroll} />}
-        {tab === 'market' && <SurfaceView th={t} wide={false} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={h.onBuy} onOpenMarket={h.onOpenMarket} onBuild={h.onBuild} onToast={h.onToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={h.onOpenVenture} />}
-        {tab === 'create' && <CreatorChat th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onToast={h.onToast} onOpenWallet={h.onWallet} onOpenVenture={h.onOpenVenture} lang={lang} />}
+        <View style={[StyleSheet.absoluteFill, tab !== 'home' && styles.hiddenPane]}>
+          <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} vScrollRef={(r) => h.registerScroll(paneKey, r)} onVScroll={h.onVScroll} />
+        </View>
+        {marketOn && (
+          <View style={[StyleSheet.absoluteFill, tab !== 'market' && styles.hiddenPane]}>
+            <SurfaceView th={t} wide={false} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={h.onBuy} onOpenMarket={h.onOpenMarket} onBuild={h.onBuild} onToast={h.onToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={h.onOpenVenture} />
+          </View>
+        )}
+        {createOn && (
+          <View style={[StyleSheet.absoluteFill, tab !== 'create' && styles.hiddenPane]}>
+            <CreatorChat th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onToast={h.onToast} onOpenWallet={h.onWallet} onOpenVenture={h.onOpenVenture} lang={lang} />
+          </View>
+        )}
       </View>
       <MobileBottomBar th={t} tab={tab} setTab={setTab} bottomInset={bottomInset} />
       <MobileTopBar th={t} onWallet={h.onWallet} onProfile={h.onProfile} onRewards={h.onRewards} topInset={topInset} />
@@ -2750,6 +2780,7 @@ const styles = StyleSheet.create({
   navSpacer: { width: 60 },
   navCenter: { alignItems: 'center', justifyContent: 'center', marginTop: -20 },
   swipePane: { position: 'absolute', top: 0, left: 0, overflow: 'hidden' },
+  hiddenPane: { display: 'none' },
 
   /* desktop nav */
   desktopNav: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 24 },
