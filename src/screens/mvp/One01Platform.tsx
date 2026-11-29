@@ -339,13 +339,17 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     const timers = SWIPE_HOMES.map((id, i) => setTimeout(() => ensureMounted(id), 450 + i * 280));
     return () => timers.forEach(clearTimeout);
   }, [entered, wide, ensureMounted]);
-  // the looped pager starts with a clone at page 0 — land on the current app's REAL page
-  useEffect(() => {
+  // the looped pager starts with a clone at page 0 — land on the current app's REAL page.
+  // A layout effect (before paint) so there's no 1-frame flash of the clone, and NOT a
+  // per-render contentOffset prop (RNW re-applies that on every render → mid-swipe jumps).
+  useLayoutEffect(() => {
     if (!entered || wide || didInitPager.current || width <= 0) return;
     didInitPager.current = true;
     const p = pageForApp(homeId);
     pagerIndexRef.current = p;
-    requestAnimationFrame(() => pagerRef.current?.scrollTo({ x: p * width, animated: false }));
+    const place = () => pagerRef.current?.scrollTo({ x: p * width, animated: false });
+    place();
+    requestAnimationFrame(place);
   }, [entered, wide, width]); // eslint-disable-line react-hooks/exhaustive-deps
   // lock the home pager's commits while any sheet is open (so the modal's scroll-reset
   // can't fire a false app-switch); when a sheet CLOSES, restore the pager to the current
@@ -627,7 +631,6 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
             pagingEnabled
             showsHorizontalScrollIndicator={false}
             scrollEventThrottle={16}
-            contentOffset={{ x: pageForApp(homeId) * width, y: 0 }}
             onScroll={onPagerAnimatedScroll}
             onMomentumScrollEnd={onPagerSettle}
             onScrollEndDrag={onPagerSettle}
