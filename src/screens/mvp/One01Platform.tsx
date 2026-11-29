@@ -583,7 +583,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     layout: homeCfg.layout,
     categories: homeCfg.categories,
     cardKind: mainCardKind,
-    onOpenItem: (item) => { setDrawer(null); openDetail(homeCfg.layout === 'rows' ? 'project' : mainCardKind, item); },
+    // open the item's card ON TOP of the drawer (keep the drawer mounted underneath) so
+    // closing the card returns to where you were in the drawer, not all the way home
+    onOpenItem: (item) => { openDetail(homeCfg.layout === 'rows' ? 'project' : mainCardKind, item); },
   };
 
   if (play) {
@@ -675,14 +677,16 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         </>
       )}
 
-      {/* detail opens as a card sheet (mobile) / centered card (desktop) */}
-      {detail && (
-        <DetailOverlay th={th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onToast={showToast} />
-      )}
-
-      {/* a focused drawer: desktop = full page, mobile = bottom sheet */}
+      {/* a focused drawer: desktop = full page, mobile = bottom sheet. Rendered BEFORE the
+          detail so a card opened from a drawer item stacks ON TOP (and closing it returns
+          to the drawer, not home). */}
       {drawer && tab === 'home' && (
         <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} lang={lang} />
+      )}
+
+      {/* detail opens as a card sheet (mobile) / centered card (desktop), above the drawer */}
+      {detail && (
+        <DetailOverlay th={th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onToast={showToast} />
       )}
 
       {toast && (
@@ -937,6 +941,13 @@ type HomeHandlers = {
   onVScroll: (y: number) => void;
 };
 
+// memoised shells: a TAB change re-renders HomePane but these heavy trees get identical
+// props (memoised theme + stable callbacks) → React skips reconciling them. This is what
+// makes Shop/Creator→Home instant on native (web was already cheap via the `display` toggle).
+const HomeContentMemo = React.memo(HomeContent);
+const SurfaceViewMemo = React.memo(SurfaceView);
+const CreatorChatMemo = React.memo(CreatorChat);
+
 /** One shell app's full phone screen for the CURRENT tab (glow + home/market/create +
  *  bars). Lives as one page of the native app pager, kept mounted for the session. So a
  *  sideways swipe moves between apps ON WHATEVER TAB you're on. Memoized on its props
@@ -958,25 +969,27 @@ const HomePane = React.memo(function HomePane({ hid, paneKey, tab, marketOn, cre
   setTab: (t: Tab) => void;
   h: HomeHandlers;
 }) {
-  const t = shellTheme(hid, appearance);
-  // home stays mounted (keep-alive); market/create mount lazily (staggered by the host)
-  // and stay mounted, each shown/hidden by `display` so switching tabs never re-mounts the
-  // heavy views (that all-at-once mount was the multi-second freeze).
+  // memoise the theme + the inline callbacks so a TAB change (which re-renders this pane)
+  // hands the heavy home/market/create views the SAME props → they skip re-render and only
+  // the display toggle + bars run. On native that reconcile was the slow Shop/Creator→Home.
+  const t = useMemo(() => shellTheme(hid, appearance), [hid, appearance]);
+  const registerScroll = useCallback((r: React.ComponentRef<typeof ScrollView> | null) => h.registerScroll(paneKey, r), [h, paneKey]);
+  const goCreate = useCallback(() => setTab('create'), [setTab]);
   return (
     <>
       <TopGlow th={t} w={width} h={Math.round(height * 0.62)} />
       <View style={styles.flex}>
         <View style={[StyleSheet.absoluteFill, tab !== 'home' && styles.hiddenPane]}>
-          <HomeContent th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} vScrollRef={(r) => h.registerScroll(paneKey, r)} onVScroll={h.onVScroll} />
+          <HomeContentMemo th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} vScrollRef={registerScroll} onVScroll={h.onVScroll} />
         </View>
         {marketOn && (
           <View style={[StyleSheet.absoluteFill, tab !== 'market' && styles.hiddenPane]}>
-            <SurfaceView th={t} wide={false} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={h.onBuy} onOpenMarket={h.onOpenMarket} onBuild={h.onBuild} onToast={h.onToast} lang={lang} onGoCreate={() => setTab('create')} onOpenVenture={h.onOpenVenture} />
+            <SurfaceViewMemo th={t} wide={false} kind="market" topPad={topPad} bottomPad={bottomPad} onBuy={h.onBuy} onOpenMarket={h.onOpenMarket} onBuild={h.onBuild} onToast={h.onToast} lang={lang} onGoCreate={goCreate} onOpenVenture={h.onOpenVenture} />
           </View>
         )}
         {createOn && (
           <View style={[StyleSheet.absoluteFill, tab !== 'create' && styles.hiddenPane]}>
-            <CreatorChat th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onToast={h.onToast} onOpenWallet={h.onWallet} onOpenVenture={h.onOpenVenture} lang={lang} />
+            <CreatorChatMemo th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onToast={h.onToast} onOpenWallet={h.onWallet} onOpenVenture={h.onOpenVenture} lang={lang} />
           </View>
         )}
       </View>
