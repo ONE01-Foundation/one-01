@@ -57,6 +57,8 @@ import {
   DepositIcon,
   WithdrawIcon,
   GiftIcon,
+  ExitIcon,
+  SettingsIcon,
   BoltIcon,
   ProjectsIcon,
   GamesIcon,
@@ -1076,7 +1078,7 @@ function AppsDrop({ th, current, onPick }: { th: ShellTheme; current: HomeId; on
   return (
     <View style={[styles.navDrop, styles.navDropLeft]}>
       <View style={[styles.appsDropdown, { backgroundColor: th.surface, borderColor: th.border }]}>
-        <View style={styles.appsHead}><Text style={[styles.menuSmall, { color: th.muted }]}>APPS</Text><View style={styles.flex} /><Text style={{ color: th.muted, fontSize: 15 }}>⚙</Text></View>
+        <View style={styles.appsHead}><Text style={[styles.menuSmall, { color: th.muted }]}>APPS</Text><View style={styles.flex} /><SettingsIcon size={15} color={th.muted} /></View>
         {APP_ROWS.map((a) => (
           <Pressable key={a.id} onPress={() => onPick(a.id)} style={styles.appsRow}>
             <View style={[styles.appsTile, { backgroundColor: a.mark === 'one01' ? (th.mode === 'dark' ? '#fff' : DARK_TILE) : DARK_TILE }]}>
@@ -1107,7 +1109,7 @@ function WalletDrop({ th, lang, onOpenFull }: { th: ShellTheme; lang: Lang; onOp
   return (
     <View style={[styles.navDrop, styles.navDropRight]}>
       <View style={[styles.menuPanel, { backgroundColor: th.surface, borderColor: th.border }]}>
-        <View style={styles.appsHead}><Text style={[styles.menuSmall, { color: th.muted }]}>{t('Wallet')}</Text><View style={styles.flex} /><Pressable onPress={onOpenFull}><Text style={{ color: th.muted, fontSize: 15 }}>⚙</Text></Pressable></View>
+        <View style={styles.appsHead}><Text style={[styles.menuSmall, { color: th.muted }]}>{t('Wallet')}</Text><View style={styles.flex} /><Pressable onPress={onOpenFull}><SettingsIcon size={15} color={th.muted} /></Pressable></View>
         <Text style={[styles.menuBal, { color: th.text }]}>${amount.toLocaleString()}</Text>
         <Text style={[styles.menuSmall, { color: th.muted, marginTop: 2 }]}>USD</Text>
         <View style={{ gap: 12, marginTop: 14 }}>
@@ -1139,7 +1141,7 @@ function ProfileDrop({ th, lang, onSettings, onExit, onOpenFull }: { th: ShellTh
   return (
     <View style={[styles.navDrop, styles.navDropRight]}>
       <View style={[styles.menuPanel, { backgroundColor: th.surface, borderColor: th.border }]}>
-        <View style={styles.appsHead}><Text style={[styles.menuSmall, { color: th.muted }]}>{t('Account')}</Text><View style={styles.flex} /><Pressable onPress={onSettings}><Text style={{ color: th.muted, fontSize: 15 }}>⚙</Text></Pressable></View>
+        <View style={styles.appsHead}><Text style={[styles.menuSmall, { color: th.muted }]}>{t('Account')}</Text><View style={styles.flex} /><Pressable onPress={onSettings}><SettingsIcon size={15} color={th.muted} /></Pressable></View>
         <Pressable onPress={onOpenFull} style={styles.menuAcct}>
           <View style={[styles.avatarSm, { backgroundColor: th.surface2, borderColor: th.accent, overflow: 'hidden' }]}>
             {avatarUri ? <Image source={{ uri: avatarUri }} style={{ width: 28, height: 28, borderRadius: 14 }} /> : <UserIcon size={16} color={th.muted} />}
@@ -1153,7 +1155,7 @@ function ProfileDrop({ th, lang, onSettings, onExit, onOpenFull }: { th: ShellTh
         </View>
         <View style={[styles.menuDivider, { backgroundColor: th.border }]} />
         <Pressable onPress={onOpenFull} style={styles.menuRow}><Text style={[styles.menuRowTxt, { color: th.muted }]}>＋  {t('Create Organization')}</Text></Pressable>
-        <Pressable onPress={onSettings} style={styles.menuRow}><Text style={[styles.menuRowTxt, { color: th.text }]}>⚙  {t('Settings')}</Text></Pressable>
+        <Pressable onPress={onSettings} style={styles.menuRow}><SettingsIcon size={16} color={th.text} /><Text style={[styles.menuRowTxt, { color: th.text }]}>{t('Settings')}</Text></Pressable>
         <Pressable onPress={onOpenFull} style={styles.menuRow}><Text style={[styles.menuRowTxt, { color: th.text }]}>⚖  {t('Legal')}</Text></Pressable>
         <Pressable onPress={onOpenFull} style={styles.menuRow}><Text style={[styles.menuRowTxt, { color: th.text }]}>?  {t('Support')}</Text></Pressable>
         <Pressable onPress={onExit} style={styles.menuRow}><Text style={[styles.menuRowTxt, { color: th.muted }]}>⤷  {t('Log out')}</Text></Pressable>
@@ -1297,7 +1299,7 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
 
         {/* categories */}
         <View style={styles.catRow}>
-          <Pressable onPress={onOpenSearch} style={[styles.catIcon, { backgroundColor: th.surface, borderColor: th.border, borderWidth: StyleSheet.hairlineWidth }]}><SearchIcon size={16} color={th.muted} /></Pressable>
+          <Pressable onPress={onOpenSearch} style={[styles.catIcon, { backgroundColor: th.surface }]}><SearchIcon size={16} color={th.muted} /></Pressable>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={styles.flex}>
             {home.categories.map((c) => {
               const on = c.id === cat;
@@ -1528,8 +1530,8 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
           <View style={styles.drawerHeadIcon}>{headIcon}</View>
           <Text style={[styles.drawerBigTitle, { color: th.text }]} numberOfLines={1}>{title}</Text>
           <View style={styles.flex} />
-          <Pressable onPress={onBack} hitSlop={10} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}>
-            <Text style={[styles.xmark, { color: th.text }]}>✕</Text>
+          <Pressable onPress={onBack} hitSlop={10} style={[styles.round, { backgroundColor: th.surface }]}>
+            <ExitIcon size={13} color={th.text} />
           </Pressable>
         </View>
       </View>
@@ -1540,7 +1542,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
       {kind === 'main' && main && cats.length > 1 && (
         <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: th.border, paddingTop: 12, paddingBottom: 6 }}>
           <View style={[styles.drawerCatOuter, wide && { alignSelf: 'center', width: bodyW }]}>
-            {onSearch && <Pressable onPress={onSearch} style={[styles.catIcon, styles.drawerCatSearch, { backgroundColor: th.surface, borderColor: th.border, borderWidth: StyleSheet.hairlineWidth }]}><SearchIcon size={16} color={th.muted} /></Pressable>}
+            {onSearch && <Pressable onPress={onSearch} style={[styles.catIcon, styles.drawerCatSearch, { backgroundColor: th.surface }]}><SearchIcon size={16} color={th.muted} /></Pressable>}
             <ScrollView ref={catScrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.drawerCatScroll} style={styles.flex}>
               {cats.map((c) => {
                 const on = c.id === cat;
@@ -2110,7 +2112,7 @@ function CreateFlowSheet({ th, pid, surface, initial, seed, onToast, onOpenWalle
       <View style={styles.ccTopRow}>
         <Text style={[styles.ccTopTitle, { color: th.text }]}>✦ {sel ? sel.title : tr(lang, 'Create')}{rarity ? ` · ${rarity.label}` : ''}</Text>
         <View style={styles.flex} />
-        <Pressable onPress={close} hitSlop={10} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}><Text style={[styles.xmark, { color: th.text }]}>✕</Text></Pressable>
+        <Pressable onPress={close} hitSlop={10} style={[styles.round, { backgroundColor: th.surface }]}><ExitIcon size={13} color={th.text} /></Pressable>
       </View>
 
       <ScrollView ref={scRef} onScroll={onScroll} scrollEventThrottle={16} style={styles.flex} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 18, gap: 10 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -2340,7 +2342,7 @@ function VentureSheet({ ventureId, th, lang, close, onScroll, onToast, onOpenMar
       <View style={styles.ccTopRow}>
         <Text style={[styles.ccTopTitle, { color: th.text }]}>✦ {kindCap}</Text>
         <View style={styles.flex} />
-        <Pressable onPress={close} hitSlop={10} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}><Text style={[styles.xmark, { color: th.text }]}>✕</Text></Pressable>
+        <Pressable onPress={close} hitSlop={10} style={[styles.round, { backgroundColor: th.surface }]}><ExitIcon size={13} color={th.text} /></Pressable>
       </View>
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
         <View style={{ alignItems: 'center', gap: 12, marginTop: 6 }}>
@@ -2569,7 +2571,7 @@ function AppSwitcher({ visible, wide, th, current, onClose, onPick }: { visible:
             <View style={styles.appsHead}>
               <Text style={[styles.menuSmall, { color: th.muted }]}>APPS</Text>
               <View style={styles.flex} />
-              <Text style={{ color: th.muted, fontSize: 15 }}>⚙</Text>
+              <SettingsIcon size={15} color={th.muted} />
             </View>
             {rows.map((a) => (
               <Pressable key={a.id} onPress={() => onPick(a.id)} style={styles.appsRow}>
@@ -2617,7 +2619,7 @@ function AppSwitcher({ visible, wide, th, current, onClose, onPick }: { visible:
               <View style={styles.switchGrab} />
               <View style={styles.switchHead}>
                 <Text style={styles.switchTitle}>Switch app</Text>
-                <Pressable onPress={() => requestClose(onClose)} hitSlop={10} style={styles.switchX}><Text style={styles.switchCloseTxt}>✕</Text></Pressable>
+                <Pressable onPress={() => requestClose(onClose)} hitSlop={10} style={styles.switchX}><ExitIcon size={15} color="rgba(255,255,255,0.6)" /></Pressable>
               </View>
               <View style={styles.switchHero}>{tile('one01', 'One01', 'one01', true)}</View>
               <Text style={styles.switchSection}>YOUR APPS</Text>
@@ -2739,8 +2741,8 @@ function BannerPage({ th, slide, close, onScroll, onCta }: { th: ShellTheme; sli
     <View style={styles.flex}>
       <View style={[styles.header, { paddingTop: 12 }]}>
         <View style={styles.flex} />
-        <Pressable onPress={close} hitSlop={10} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}>
-          <Text style={[styles.xmark, { color: th.text }]}>✕</Text>
+        <Pressable onPress={close} hitSlop={10} style={[styles.round, { backgroundColor: th.surface }]}>
+          <ExitIcon size={13} color={th.text} />
         </Pressable>
       </View>
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }}>
@@ -2784,7 +2786,7 @@ function SearchSheet({ th, homeId, lang, close, onResult }: { th: ShellTheme; ho
         <View style={[styles.searchBox, { backgroundColor: th.surface2, borderColor: th.border }]}>
           <SearchIcon size={17} color={th.muted} />
           <TextInput value={q} onChangeText={setQ} placeholder={`${tr(lang, 'Search')}…`} placeholderTextColor={th.muted} style={[styles.searchInput, { color: th.text }]} autoFocus returnKeyType="search" />
-          {q ? <Pressable onPress={() => setQ('')} hitSlop={8}><Text style={{ color: th.muted, fontSize: 15 }}>✕</Text></Pressable> : null}
+          {q ? <Pressable onPress={() => setQ('')} hitSlop={8}><ExitIcon size={12} color={th.muted} /></Pressable> : null}
         </View>
         <Pressable onPress={close} hitSlop={10}><Text style={[styles.searchCancel, { color: th.accent }]}>{tr(lang, 'Cancel')}</Text></Pressable>
       </View>
@@ -3036,7 +3038,7 @@ const styles = StyleSheet.create({
   corner: { position: 'absolute', zIndex: 5, width: 42, height: 42, borderRadius: 21, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   chev: { fontSize: 28, fontWeight: '400', lineHeight: 30 },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingTop: 10, paddingBottom: 6 },
-  round: { width: 38, height: 38, borderRadius: 19, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  round: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   xmark: { fontSize: 17, fontWeight: '600' },
   drawerHeader: { paddingHorizontal: 18, paddingBottom: 14, alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
   drawerHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 10, width: '100%' },

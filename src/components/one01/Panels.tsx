@@ -21,7 +21,7 @@ import Svg, { Path } from 'react-native-svg';
 import { haptic } from '../../utils/haptics';
 import {
   One01Mark, OneMark, WinziMark, MixStarMark, XitMark, SodexMark, UserIcon, CreateIcon,
-  DepositIcon, WithdrawIcon, GiftIcon,
+  DepositIcon, WithdrawIcon, GiftIcon, ExitIcon, SettingsIcon,
 } from './brand';
 import { type ShellTheme, type MarkId, NETWORK, type Person, RARITY_COLOR, levelFor } from '../../data/one01/platform';
 import { useOne01PlatformStore, livePrice, buildNotifs, labelNav, QUESTS, dailyClaimable, nextDailyAmount, dailyRewardFor, nextStreak, rewardsAvailable, DAILY_MAX_DAY, APP_SEED_BALANCES, type PlatformTx, type UserCreation, type NotifNav } from '../../stores/one01PlatformStore';
@@ -374,8 +374,8 @@ export function SheetWindow({ visible, wide, th, onClose, children, dock, tall, 
 function PanelHead({ th, title, onClose, right, back }: { th: ShellTheme; title: string; onClose: () => void; right?: React.ReactNode; back?: () => void }) {
   return (
     <View style={styles.head}>
-      <Pressable onPress={back ?? onClose} hitSlop={10} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}>
-        <Text style={[styles.x, { color: th.text, fontSize: back ? 22 : 17 }]}>{back ? '‹' : '✕'}</Text>
+      <Pressable onPress={back ?? onClose} hitSlop={10} style={[styles.round, { backgroundColor: th.surface }]}>
+        {back ? <Text style={[styles.x, { color: th.text, fontSize: 22 }]}>‹</Text> : <ExitIcon size={13} color={th.text} />}
       </Pressable>
       <Text style={[styles.headTitle, { color: th.text }]}>{title}</Text>
       <View style={styles.flex} />
@@ -429,7 +429,7 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
 
   return (
     <View style={styles.flex}>
-      <PanelHead th={th} title="" onClose={close} right={<Pressable onPress={onSettings} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}><Text style={{ color: th.muted, fontSize: 15 }}>⚙</Text></Pressable>} />
+      <PanelHead th={th} title="" onClose={close} right={<Pressable onPress={onSettings} style={[styles.round, { backgroundColor: th.surface }]}><SettingsIcon size={17} color={th.muted} /></Pressable>} />
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" contentContainerStyle={{ paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
         {/* a taller, per-app cover (brand watermark + tag + role). The whole sheet is a
             pager — swipe anywhere to the next app's profile. Avatar overlaps it, near centre. */}
@@ -935,8 +935,8 @@ function AmountPad({ th, kind, balance, initial, people = [], onClose, onConfirm
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg }]}>
       <View style={styles.head}>
-        <Pressable onPress={onClose} hitSlop={10} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}>
-          <Text style={[styles.x, { color: th.text }]}>✕</Text>
+        <Pressable onPress={onClose} hitSlop={10} style={[styles.round, { backgroundColor: th.surface }]}>
+          <ExitIcon size={13} color={th.text} />
         </Pressable>
         <Text style={[styles.headTitle, { color: th.text }]}>{kind === 'deposit' ? 'Deposit' : 'Withdraw'}</Text>
         <View style={styles.flex} />
@@ -1221,7 +1221,7 @@ const styles = StyleSheet.create({
   winDock: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '100%', maxWidth: 452, borderLeftWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
 
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 10 },
-  round: { width: 38, height: 38, borderRadius: 19, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  round: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   x: { fontSize: 17, fontWeight: '600' },
   headTitle: { fontSize: 18, fontWeight: '800' },
 

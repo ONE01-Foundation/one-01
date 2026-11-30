@@ -16,6 +16,7 @@ import { haptic } from '../../utils/haptics';
 import { type ShellTheme, type HomeItem } from '../../data/one01/platform';
 import { useOne01PlatformStore } from '../../stores/one01PlatformStore';
 import { PongGame } from './PongGame';
+import { ExitIcon } from './brand';
 
 export type PlayKind = 'game' | 'show';
 
@@ -28,7 +29,7 @@ export function MiniPlayer({ kind, th, item, onClose }: { kind: PlayKind; th: Sh
 function CloseBtn({ onClose }: { onClose: () => void }) {
   return (
     <Pressable onPress={onClose} hitSlop={12} style={styles.close}>
-      <Text style={styles.closeTxt}>✕</Text>
+      <ExitIcon size={14} color="#fff" />
     </Pressable>
   );
 }

@@ -11,6 +11,7 @@ import { View, Text, StyleSheet, Pressable, TextInput, Platform, Animated, Easin
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { haptic } from '../../utils/haptics';
+import { ExitIcon } from './brand';
 import type { ShellTheme } from '../../data/one01/platform';
 
 export type Command =
@@ -130,7 +131,7 @@ export function CommandOverlay({ th, mode, onClose, onRun }: { th: ShellTheme; m
       <BlurView intensity={38} tint="dark" style={StyleSheet.absoluteFill} />
       <Pressable style={[StyleSheet.absoluteFill, styles.scrim]} onPress={close} />
       <View style={[styles.sheet, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 18 }]} pointerEvents="box-none">
-        <Pressable onPress={close} style={styles.close} hitSlop={12}><Text style={styles.closeTxt}>✕</Text></Pressable>
+        <Pressable onPress={close} style={styles.close} hitSlop={12}><ExitIcon size={14} color="#fff" /></Pressable>
 
         {/* what you said / are asking, written large on screen */}
         <View style={styles.transcriptWrap} pointerEvents="none">

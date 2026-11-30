@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import {
-  One01Mark, OneMark, WinziMark, MixStarMark, XitMark, SodexMark, DargWinMark,
+  One01Mark, OneMark, WinziMark, MixStarMark, XitMark, SodexMark, DargWinMark, ExitIcon,
 } from './brand';
 import { PRODUCTS, type ShellTheme, type MarkId, type HomeItem } from '../../data/one01/platform';
 import { useOne01PlatformStore, livePrice, priceSeries, dayChangePct } from '../../stores/one01PlatformStore';
@@ -269,11 +269,11 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, wide = false, to
         </>
       ) : (
         <View style={[styles.header, { paddingTop: topPad + 10 }]}>
-          <Pressable onPress={onBack} hitSlop={10} style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}>
-            <Text style={[styles.xmark, { color: th.text }]}>✕</Text>
+          <Pressable onPress={onBack} hitSlop={10} style={[styles.round, { backgroundColor: th.surface }]}>
+            <ExitIcon size={13} color={th.text} />
           </Pressable>
           <View style={styles.flex} />
-          <Pressable style={[styles.round, { backgroundColor: th.surface, borderColor: th.border }]}>
+          <Pressable style={[styles.round, { backgroundColor: th.surface }]}>
             <Text style={[styles.share, { color: th.muted }]}>↗</Text>
           </Pressable>
         </View>
@@ -290,7 +290,7 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, wide = false, to
               <LinearGradient colors={['transparent', 'rgba(0,0,0,0.0)', `${grad[1]}CC`]} locations={[0, 0.6, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
               {item.live ? <View style={styles.heroLive}><View style={styles.heroLiveDot} /><Text style={styles.heroLiveTxt}>LIVE · {item.metric}</Text></View> : null}
               <Pressable onPress={onBack} hitSlop={10} style={[styles.heroCtl, { top: topPad + 10, left: 16 }]}>
-                <Text style={styles.heroCtlTxt}>✕</Text>
+                <ExitIcon size={14} color="#fff" />
               </Pressable>
               <Pressable hitSlop={10} style={[styles.heroCtl, { top: topPad + 10, right: 16 }]}>
                 <Text style={styles.heroCtlTxt}>↗</Text>
@@ -430,8 +430,8 @@ const styles = StyleSheet.create({
   colWide: { width: 700, maxWidth: '100%' },
   flex: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingTop: 10, paddingBottom: 6 },
-  round: { width: 38, height: 38, borderRadius: 19, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
-  corner: { position: 'absolute', zIndex: 5, width: 42, height: 42, borderRadius: 21, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  round: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  corner: { position: 'absolute', zIndex: 5, width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   chev: { fontSize: 28, fontWeight: '400', lineHeight: 30 },
   xmark: { fontSize: 17, fontWeight: '600' },
   share: { fontSize: 18, fontWeight: '700' },

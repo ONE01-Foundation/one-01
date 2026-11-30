@@ -18,6 +18,7 @@ import { haptic } from '../../utils/haptics';
 import { type ShellTheme, type HomeItem } from '../../data/one01/platform';
 import { useOne01PlatformStore } from '../../stores/one01PlatformStore';
 import { hostRoom, guestJoin, quickMatch, makeCode, type PongRoom, type Role, type NetState } from '../../services/pongNet';
+import { ExitIcon } from './brand';
 
 /** Invitable players (reused from the Winzi "Top players" board). */
 const FRIENDS: { id: string; name: string; emoji: string }[] = [
@@ -478,7 +479,7 @@ export function PongGame({ th, item, onClose }: { th: ShellTheme; item: HomeItem
 
       {/* top bar (on top of the table) */}
       <View style={[styles.bar, { paddingTop: insets.top + 8 }]}>
-        <Pressable onPress={exit} hitSlop={12} style={styles.close}><Text style={styles.closeTxt}>✕</Text></Pressable>
+        <Pressable onPress={exit} hitSlop={12} style={styles.close}><ExitIcon size={14} color="#fff" /></Pressable>
         <View style={styles.flex} />
         {showField && (
           <View style={styles.scoreWrap}>
