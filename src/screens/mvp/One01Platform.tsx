@@ -74,6 +74,7 @@ import { supabaseService, type AuthedUser } from '../../services/supabaseService
 import { DetailPage, type DetailKind } from '../../components/one01/DetailPage';
 import { LivingOrb } from '../../components/one01/LivingOrb';
 import { OneChat } from '../../components/one01/OneChat';
+import { ProductWebsite } from '../../components/one01/ProductWebsite';
 import { ManageSheet } from '../../components/one01/ManageSheet';
 import { SheetWindow, ProfilePage, WalletPage, SettingsPage, NetworkPage, RewardsPage } from '../../components/one01/Panels';
 import { CommandOverlay, type Command } from '../../components/one01/CommandOverlay';
@@ -276,6 +277,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const [externalApp, setExternalApp] = useState<EcosystemApp | null>(null);
   const [detail, setDetail] = useState<{ kind: DetailKind; item: HomeItem; themeId?: HomeId } | null>(null);
   const [oneChatOpen, setOneChatOpen] = useState(false);
+  const [siteId, setSiteId] = useState<ProductId | null>(null);
   const [play, setPlay] = useState<{ kind: PlayKind; item: HomeItem } | null>(null);
   const [drawer, setDrawer] = useState<{ kind: DrawerKind } | null>(null);
   const [ventureId, setVentureId] = useState<string | null>(null);
@@ -783,7 +785,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         {(close, onScroll) => <VentureSheet ventureId={ventureId} th={th} lang={lang} close={close} onScroll={onScroll} onToast={showToast} onOpenMarket={() => { close(); setTab('market'); }} />}
       </SheetWindow>
       <SheetWindow visible={!!manageId} wide={wide} tall th={th} onClose={() => setManageId(null)}>
-        {(close, onScroll) => (manageId ? <ManageSheet productId={manageId} th={th} lang={lang} close={close} onScroll={onScroll} onToast={showToast} /> : null)}
+        {(close, onScroll) => (manageId ? <ManageSheet productId={manageId} th={th} lang={lang} close={close} onScroll={onScroll} onToast={showToast} onOpenSite={(pid) => { setManageId(null); setSiteId(pid); }} /> : null)}
       </SheetWindow>
       <SheetWindow visible={!!person} wide={wide} th={th} onClose={() => setPerson(null)}>
         {(close, onScroll) => (person ? <PersonSheet chip={person.chip} role={person.role} homeId={homeId} th={th} lang={lang} close={close} onScroll={onScroll} onToast={showToast} /> : null)}
@@ -791,6 +793,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       <AppSwitcher visible={sheet === 'switch'} wide={wide} th={th} current={homeId} onClose={() => setSheet(null)} onPick={pickApp} />
       <ExternalModal app={externalApp} onClose={() => setExternalApp(null)} />
       {cmdMode && <CommandOverlay th={th} mode={cmdMode} onClose={() => setCmdMode(null)} onRun={runCommand} />}
+
+      {/* the product's "Website" add-on — a full landing page preview, above everything */}
+      {siteId && <ProductWebsite productId={siteId} onClose={() => setSiteId(null)} />}
     </View>
   );
 }

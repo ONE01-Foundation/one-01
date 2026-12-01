@@ -30,6 +30,7 @@ function Mark({ mark, size }: { mark: MarkId; size: number }) {
 /** The add-on catalog. Only `live` ones do something today; the rest read as "Soon". */
 const ADDONS: { id: string; emoji: string; title: string; desc: string; live: boolean }[] = [
   { id: 'news-banner', emoji: '📰', title: 'News Banner', desc: 'Edit the slides on your home', live: true },
+  { id: 'website', emoji: '🌐', title: 'Website', desc: 'A landing page for your product', live: true },
   { id: 'marketplace', emoji: '🏪', title: 'Marketplace', desc: 'List templates & items', live: false },
   { id: 'pitch-deck', emoji: '📑', title: 'Pitch deck', desc: 'Investor deck to share', live: false },
   { id: 'branding', emoji: '🎨', title: 'Branding kit', desc: 'Logo, colors & assets', live: false },
@@ -37,13 +38,14 @@ const ADDONS: { id: string; emoji: string; title: string; desc: string; live: bo
 
 const blankSlide = (): ShellHero => ({ badge: 'News', title: '', subtitle: '', ctaLabel: 'Open', art: '✨' });
 
-export function ManageSheet({ productId, th, lang, close, onScroll, onToast }: {
+export function ManageSheet({ productId, th, lang, close, onScroll, onToast, onOpenSite }: {
   productId: ProductId;
   th: ShellTheme;
   lang: Lang;
   close: () => void;
   onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onToast: (m: string) => void;
+  onOpenSite?: (productId: ProductId) => void;
 }) {
   const insets = useSafeAreaInsets();
   const product = PRODUCTS[productId];
@@ -66,8 +68,8 @@ export function ManageSheet({ productId, th, lang, close, onScroll, onToast }: {
       {!a.live ? (
         <View style={[styles.pill, { backgroundColor: th.surface2, borderColor: th.border }]}><Text style={[styles.pillTxt, { color: th.muted }]}>{tr(lang, 'Soon')}</Text></View>
       ) : isOn ? (
-        <Pressable onPress={() => { haptic.tap(); setView('news'); }} style={({ pressed }) => [styles.pill, { backgroundColor: th.accent, borderColor: th.accent }, pressed && { opacity: 0.85 }]}>
-          <Text style={[styles.pillTxt, { color: accentFg }]}>{tr(lang, 'Edit')}</Text>
+        <Pressable onPress={() => { haptic.tap(); if (a.id === 'website') onOpenSite?.(productId); else setView('news'); }} style={({ pressed }) => [styles.pill, { backgroundColor: th.accent, borderColor: th.accent }, pressed && { opacity: 0.85 }]}>
+          <Text style={[styles.pillTxt, { color: accentFg }]}>{tr(lang, a.id === 'website' ? 'Open' : 'Edit')}</Text>
         </Pressable>
       ) : (
         <Pressable onPress={() => { haptic.success(); install(productId, a.id); onToast(`${tr(lang, a.title)} ✓`); }} style={({ pressed }) => [styles.pill, { backgroundColor: th.text, borderColor: th.text }, pressed && { opacity: 0.85 }]}>
