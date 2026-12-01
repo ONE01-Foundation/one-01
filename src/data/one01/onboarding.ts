@@ -107,6 +107,38 @@ export const ONBOARDING: Record<OnboardConfig['id'], OnboardConfig> = {
       { title: 'Vote and change the show', subtitle: 'your calls move the story', emojiTop: '🗳️', emojiBottom: '✨' },
     ],
   },
+  xit: {
+    id: 'xit',
+    name: 'XIT',
+    mode: 'dark',
+    accent: '#48FC84',
+    glow: '#1BE06A',
+    mark: 'xit',
+    logo: 'vertical',
+    connectTagline: 'TRADE THE TRENDS',
+    ctaLabel: 'Next',
+    dismiss: 'close',
+    slides: [
+      { title: 'Trade the news', subtitle: 'meme coins organized by trending topic', emojiTop: '🪙', emojiBottom: '📈' },
+      { title: 'Hedged and clear', subtitle: 'capped risk, clean rails on ONE01', emojiTop: '🛡️', emojiBottom: '🔥' },
+    ],
+  },
+  sodex: {
+    id: 'sodex',
+    name: 'SODEX',
+    mode: 'dark',
+    accent: '#C9A24E',
+    glow: '#B98B3A',
+    mark: 'sodex',
+    logo: 'vertical',
+    connectTagline: 'LEARN & TEACH',
+    ctaLabel: 'Connect',
+    dismiss: 'skip',
+    slides: [
+      { title: 'Knowledge, alive', subtitle: 'people and eras — interpretation and sources', emojiTop: '📚', emojiBottom: '✡️' },
+      { title: 'Learn and earn', subtitle: 'teach a session, get paid on ONE01', emojiTop: '🎓', emojiBottom: '💡' },
+    ],
+  },
 };
 
 export function onboardingFor(id: OnboardConfig['id']): OnboardConfig {

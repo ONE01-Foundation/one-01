@@ -18,11 +18,11 @@ import Svg, { Path } from 'react-native-svg';
 import {
   One01Mark, OneMark, WinziMark, MixStarMark, XitMark, SodexMark, DargWinMark, ExitIcon,
 } from './brand';
-import { PRODUCTS, type ShellTheme, type MarkId, type HomeItem } from '../../data/one01/platform';
+import { PRODUCTS, type ShellTheme, type MarkId, type HomeItem, type ProductId } from '../../data/one01/platform';
 import { useOne01PlatformStore, livePrice, priceSeries, dayChangePct } from '../../stores/one01PlatformStore';
 import { haptic } from '../../utils/haptics';
 
-export type DetailKind = 'project' | 'game' | 'show' | 'process' | 'market';
+export type DetailKind = 'project' | 'game' | 'show' | 'process' | 'market' | 'knowledge';
 
 const DARK_TILE = '#131317';
 
@@ -195,7 +195,7 @@ function PreviewShot({ grad, emoji, mark }: { grad: [string, string]; emoji?: st
   );
 }
 
-export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide = false, topPad = 0, onScroll, onToast }: { th: ShellTheme; kind: DetailKind; item: HomeItem; onBack: () => void; onPrimary: () => void; onManage?: (productId: 'one' | 'winzi' | 'mixstar') => void; wide?: boolean; topPad?: number; onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void; onToast?: (m: string) => void }) {
+export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide = false, topPad = 0, onScroll, onToast }: { th: ShellTheme; kind: DetailKind; item: HomeItem; onBack: () => void; onPrimary: () => void; onManage?: (productId: ProductId) => void; wide?: boolean; topPad?: number; onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void; onToast?: (m: string) => void }) {
   const insets = useSafeAreaInsets();
   const accent = item.product ? PRODUCTS[item.product].accent : th.accent;
   const accentFg = accent === '#F9D800' ? '#000' : '#fff';
@@ -212,12 +212,14 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
       : kind === 'market' ? (priceN > 0 ? `Get · ⟡${priceN}` : 'Get')
       : kind === 'game' ? 'Play'
       : kind === 'show' ? 'Watch'
+      : kind === 'knowledge' ? 'Learn'
       : 'Continue';
   const developer =
     kind === 'project' ? `${item.title} · on ONE01`
       : kind === 'market' ? 'On ONE01 · Market'
       : kind === 'game' ? 'Winzi Studio'
       : kind === 'show' ? 'MixStar Originals'
+      : kind === 'knowledge' ? `${item.subtitle ?? 'Knowledge'} · on Sodex`
       : 'ONE';
 
   const stats =
@@ -229,6 +231,8 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
       ? [{ v: '3', l: 'STEPS' }, { v: 'Active', l: 'STATUS' }, { v: 'Private', l: 'SHARED' }, { v: 'ONE', l: 'RUNS ON' }]
       : kind === 'market'
       ? [{ v: priceN > 0 ? `⟡${priceN}` : 'Free', l: 'PRICE' }, { v: 'Market', l: 'TYPE' }, { v: 'Verified', l: 'SELLER' }, { v: rating.toFixed(1), l: 'RATING', stars: true }]
+      : kind === 'knowledge'
+      ? [{ v: rating.toFixed(1), l: 'RATING', stars: true }, { v: `${item.metric ?? '—'}`, l: 'LEARNERS' }, { v: '6', l: 'LESSONS' }, { v: 'Open', l: 'TEACH' }]
       : [{ v: rating.toFixed(1), l: 'RATING', stars: true }, { v: '12K', l: 'USERS' }, { v: 'Verified', l: 'STATUS' }, { v: '4+', l: 'AGE' }];
 
   const about =
@@ -240,7 +244,7 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
       ? `${item.title} is a guided process your ONE runs for you — with milestones, costs, and handoffs, revealing only what you allow.`
       : kind === 'market'
       ? (item.blurb ?? `${item.title} is listed on ONE01 Market. Buy once and it settles to your wallet under the same identity you use across every app.`)
-      : `${item.title} runs on ONE01, the shared layer. Same wallet, identity, and settlement as every other app. ${item.subtitle ?? ''}`.trim();
+      : (item.blurb ?? `${item.title} runs on ONE01, the shared layer. Same wallet, identity, and settlement as every other app. ${item.subtitle ?? ''}`.trim());
 
   const section: { title: string; rows: { k: string; a: string; b?: string; emoji?: string }[] } =
     kind === 'game'
@@ -251,6 +255,8 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
       ? { title: 'Steps', rows: [{ k: 's1', a: 'Gather details', b: 'Done', emoji: '✅' }, { k: 's2', a: 'Reach the provider', b: 'In progress', emoji: '⏳' }, { k: 's3', a: 'Confirm & pay', b: 'Up next', emoji: '◻️' }] }
       : kind === 'market'
       ? { title: "What's included", rows: [{ k: 'instant', a: 'Instant delivery', b: 'Straight to your ONE01 wallet', emoji: '⚡' }, { k: 'identity', a: 'Same identity', b: 'Works across every app', emoji: '🪪' }, { k: 'resell', a: 'Resellable', b: 'List it back on Market', emoji: '🏪' }] }
+      : kind === 'knowledge'
+      ? { title: 'In this card', rows: [{ k: 'overview', a: 'Overview', b: 'The essentials, by the community', emoji: '📖' }, { k: 'interp', a: 'Interpretation', b: 'How thinkers read it', emoji: '💭' }, { k: 'chidush', a: 'Chidushim', b: 'Novel insights, debated', emoji: '💡' }, { k: 'sources', a: 'Sources', b: 'Primary texts & references', emoji: '📜' }] }
       : { title: "What's inside", rows: [{ k: 'profiles', a: 'Profiles & permissions', b: 'Selective disclosure', emoji: '🪪' }, { k: 'market', a: 'Market & settlement', b: 'Buy, sell, wallet', emoji: '🏪' }, { k: 'live', a: 'Live updates', b: 'Same ONE01 identity', emoji: '⚡' }] };
 
   const leaderboard = kind === 'game' ? [{ r: '1', n: 'ace_27', s: '12,480' }, { r: '2', n: 'nova', s: '11,905' }, { r: '3', n: 'k1ng', s: '10,772' }] : null;

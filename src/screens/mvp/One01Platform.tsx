@@ -118,7 +118,7 @@ type MainDrawer = { label: string; homeId: HomeId; items: HomeItem[]; layout: 'r
 type SearchResult = { type: 'item'; item: HomeItem } | { type: 'market'; pillar: SurfacePillar };
 type ProfileTab = 'posts' | 'notifs' | 'about';
 
-const GLOWS: Record<HomeId, string> = { one01: '#E8B923', one: '#6B7280', winzi: '#3B5BDB', mixstar: '#8B5CF6' };
+const GLOWS: Record<HomeId, string> = { one01: '#E8B923', one: '#6B7280', winzi: '#3B5BDB', mixstar: '#8B5CF6', xit: '#1BE06A', sodex: '#B98B3A' };
 const DARK_TILE = '#131317';
 const CW = 700; // desktop content column
 const WIDE_AT = 900;
@@ -153,7 +153,7 @@ const APP_ACCENT: Record<MarkId, string> = {
 };
 
 /** The apps you can swipe through on the home bar (the ones with a full shell). */
-const SWIPE_HOMES: HomeId[] = ['one01', 'one', 'winzi', 'mixstar'];
+const SWIPE_HOMES: HomeId[] = ['one01', 'one', 'winzi', 'mixstar', 'xit', 'sodex'];
 // looped page list for the home pager: a clone of the LAST app before, and a clone of the
 // FIRST after, so a native paging ScrollView wraps BOTH ways — land on a clone, then jump
 // (invisibly) to its real twin. Pages 1..N are the real apps; 0 and N+1 are the clones.
@@ -584,7 +584,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
 
   // the main section ("Projects"/"Games"/…) as a focused drawer page
   const homeCfg = HOME[homeId];
-  const mainCardKind: DetailKind = homeId === 'winzi' ? 'game' : homeId === 'mixstar' ? 'show' : homeId === 'one' ? 'process' : 'project';
+  const mainCardKind: DetailKind = homeId === 'winzi' ? 'game' : homeId === 'mixstar' ? 'show' : homeId === 'one' ? 'process' : homeId === 'sodex' ? 'knowledge' : 'project';
   const drawerMain: MainDrawer = {
     label: homeCfg.sectionTitle,
     homeId,
@@ -1163,6 +1163,8 @@ const APP_ROWS: { id: HomeId; label: string; mark: MarkId }[] = [
   { id: 'one', label: 'One', mark: 'one' },
   { id: 'winzi', label: 'Winzi', mark: 'winzi' },
   { id: 'mixstar', label: 'MixStar', mark: 'mixstar' },
+  { id: 'xit', label: 'Xit', mark: 'xit' },
+  { id: 'sodex', label: 'Sodex', mark: 'sodex' },
 ];
 
 function AppsDrop({ th, current, onPick }: { th: ShellTheme; current: HomeId; onPick: (id: string) => void }) {
@@ -1309,7 +1311,7 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
         .map((v) => ({ id: v.id, title: v.name, subtitle: `🦄 ${v.sector} ${v.kind}`, emoji: v.emoji, cta: 'Open', status: v.status, ventureId: v.id }))
     : [];
   const items = [...ventureItems, ...baseItems];
-  const cardKind: DetailKind = th.homeId === 'winzi' ? 'game' : th.homeId === 'mixstar' ? 'show' : th.homeId === 'one' ? 'process' : 'project';
+  const cardKind: DetailKind = th.homeId === 'winzi' ? 'game' : th.homeId === 'mixstar' ? 'show' : th.homeId === 'one' ? 'process' : th.homeId === 'sodex' ? 'knowledge' : 'project';
 
   // auto-rotating featured banner. The page pitch MUST equal the scroll frame width — on
   // web `pagingEnabled` snaps at the container width, so a +gap pitch left scrollTo between
@@ -2815,7 +2817,7 @@ function ExternalModal({ app, onClose }: { app: EcosystemApp | null; onClose: ()
   );
 }
 
-function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onManage, onToast }: { th: ShellTheme; wide: boolean; kind: DetailKind; item: HomeItem; topInset: number; onBack: () => void; onPrimary: () => void; onManage?: (productId: 'one' | 'winzi' | 'mixstar') => void; onToast?: (m: string) => void }) {
+function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onManage, onToast }: { th: ShellTheme; wide: boolean; kind: DetailKind; item: HomeItem; topInset: number; onBack: () => void; onPrimary: () => void; onManage?: (productId: ProductId) => void; onToast?: (m: string) => void }) {
   const { height: winH } = useWindowDimensions();
   const sheetTop = topInset + 74;
   const sheetH = winH - sheetTop;

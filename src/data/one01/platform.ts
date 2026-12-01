@@ -9,7 +9,7 @@
  * hub lists the whole ecosystem; each product opens its own themed shell.
  */
 
-export type ProductId = 'one' | 'winzi' | 'mixstar';
+export type ProductId = 'one' | 'winzi' | 'mixstar' | 'xit' | 'sodex';
 export type MarkId = 'one' | 'winzi' | 'mixstar' | 'xit' | 'sodex' | 'one01' | 'dargwin';
 
 /** Resolved per-home palette (shared by the shell and detail pages). */
@@ -121,9 +121,45 @@ export const PRODUCTS: Record<ProductId, ProductTheme> = {
     ],
     features: { battles: false, characters: true, processes: false, betting: true, crypto: true, fiat: true },
   },
+  xit: {
+    id: 'xit',
+    name: 'Xit',
+    tagline: 'News-driven meme-coin terminal on ONE01 — trade trends, hedged & organized',
+    mark: 'xit',
+    accent: '#48FC84',
+    accentFg: '#05140B',
+    secondaryAccent: '#22C55E',
+    canvas: { bg: '#06120C', surface: '#0E2016', surface2: '#153021', text: '#E7F7EC', muted: '#7FA98C', border: '#1C3A28' },
+    nav: [
+      { icon: '🪙', label: 'Home', tab: 'home' },
+      { icon: '📊', label: 'Market', tab: 'market' },
+      { icon: '💠', label: '', tab: 'wallet', isCenter: true },
+      { icon: '🔥', label: 'Launch', tab: 'creator' },
+      { icon: '👤', label: 'Profile', tab: 'profile' },
+    ],
+    features: { battles: false, characters: false, processes: false, betting: true, crypto: true, fiat: true },
+  },
+  sodex: {
+    id: 'sodex',
+    name: 'Sodex',
+    tagline: 'Learn & teach — knowledge by people and eras, for value, on ONE01',
+    mark: 'sodex',
+    accent: '#C9A24E',
+    accentFg: '#160F02',
+    secondaryAccent: '#818CF8',
+    canvas: { bg: '#0C0B14', surface: '#17161F', surface2: '#201E2C', text: '#F1EFF7', muted: '#9A95AD', border: '#2A2740' },
+    nav: [
+      { icon: '📚', label: 'Home', tab: 'home' },
+      { icon: '🛒', label: 'Market', tab: 'market' },
+      { icon: '✦', label: '', tab: 'wallet', isCenter: true },
+      { icon: '🎓', label: 'Teach', tab: 'creator' },
+      { icon: '👤', label: 'Profile', tab: 'profile' },
+    ],
+    features: { battles: false, characters: false, processes: true, betting: false, crypto: false, fiat: true },
+  },
 };
 
-export const PRODUCT_ORDER: ProductId[] = ['one', 'winzi', 'mixstar'];
+export const PRODUCT_ORDER: ProductId[] = ['one', 'winzi', 'mixstar', 'xit', 'sodex'];
 
 /** Level + progress-to-next level, derived from activity (wallet tx count) so the
  *  profile ring actually fills as you use the app. Deterministic, no extra state. */
@@ -164,6 +200,16 @@ export const FEATURED_SLIDES: Record<string, ShellHero[]> = {
     { badge: 'S1', title: 'MixStar — votes that change the show', subtitle: 'A ONE01 show product: follow contestants, place calls, and watch odds move live as episodes air.', ctaLabel: 'Open market', art: '⭐' },
     { badge: 'News', title: 'Episode 6 — voting closes tonight', subtitle: 'Odds shift after the immunity round. Lock your picks before the window ends in your timezone.', ctaLabel: 'See contestants', art: '🗳️' },
     { badge: 'Featured', title: 'Wildcard drop — limited calls', subtitle: 'Double your vote weight on a single contestant this week. One use per account.', ctaLabel: 'Go to market', art: '🎟️' },
+  ],
+  xit: [
+    { badge: 'Xit', title: 'Trade the news, not the noise', subtitle: 'Meme coins organized by trending topic — politics, animals, tech. Hedged pools, clear rails, on ONE01.', ctaLabel: 'Browse tokens', art: '🪙' },
+    { badge: 'Trending', title: 'FORTNITE INFINITE is live', subtitle: 'Yesterday’s new-season announcement already pushed the coin past $614K market cap.', ctaLabel: 'Open token', art: '♾️' },
+    { badge: 'News', title: 'JACKET hit $1M on the comeback', subtitle: 'The NVIDIA CEO is back — the famous-jacket coin ran to a million. Catch the next headline first.', ctaLabel: 'See movers', art: '🧥' },
+  ],
+  sodex: [
+    { badge: 'Sodex', title: 'Learn and teach what matters', subtitle: 'Knowledge organized by people and eras — interpretation, chidushim, and sources. Earn by teaching.', ctaLabel: 'Browse topics', art: '📚' },
+    { badge: 'Featured', title: 'Abraham — the first seeker', subtitle: 'A living card: commentary, novel insights, and sources, added and debated by the community.', ctaLabel: 'Open card', art: '✡️' },
+    { badge: 'Live', title: 'Teach a class, get paid', subtitle: 'Open a session on any topic or era. Learners join, you earn — settled on ONE01.', ctaLabel: 'Start teaching', art: '🎓' },
   ],
 };
 
@@ -264,6 +310,28 @@ export const MARKET: Record<ProductId, MarketSurface> = {
       { id: 'access', title: 'Access passes', emoji: '🎫', tagline: 'Backstage and early cuts.', detail: 'Time-boxed access to bonus scenes, rehearsal feeds, or director-commentary tracks.', category: 'leisure', price: '◎ 35' },
     ],
   },
+  xit: {
+    headline: 'Xit Market',
+    subtitle: 'Tools to trade trends with an edge — signals, alerts, and hedging, settled on ONE01.',
+    structureLine: 'Market = buy the edge. Launch = mint a token. Both on ONE01 rails.',
+    pillars: [
+      { id: 'signals', title: 'News signals', emoji: '📡', tagline: 'Headlines → tokens, in real time.', detail: 'A feed that maps breaking news and trending topics to the tokens most likely to move.', category: 'knowledge', price: '◎ 40' },
+      { id: 'alerts', title: 'Price & launch alerts', emoji: '🔔', tagline: 'Never miss a mover.', detail: 'Set thresholds on market cap, volume, or new launches in a topic and get pinged instantly.', category: 'finance', price: '◎ 20' },
+      { id: 'hedge', title: 'Hedge pools', emoji: '🛡️', tagline: 'Structured, capped risk.', detail: 'Pre-built hedged baskets per topic so a single rug doesn’t sink the position.', category: 'finance', price: '◎ —' },
+      { id: 'bots', title: 'Trading bots', emoji: '🤖', tagline: 'Rules that trade for you.', detail: 'Configure entry/exit rules on a topic; the bot executes against your Xit wallet.', category: 'business', price: '◎ 120' },
+    ],
+  },
+  sodex: {
+    headline: 'Sodex Market',
+    subtitle: 'Buy what helps you learn — courses, sources, and sessions, on ONE01.',
+    structureLine: 'Market = learn. Teach = contribute. Knowledge compounds on ONE01.',
+    pillars: [
+      { id: 'courses', title: 'Courses & tracks', emoji: '📘', tagline: 'Structured paths by topic.', detail: 'Multi-lesson tracks on a person or era, authored by top teachers, with progress and certificates.', category: 'knowledge', price: '◎ 60' },
+      { id: 'sources', title: 'Source packs', emoji: '📜', tagline: 'Curated primary sources.', detail: 'Collected texts, references, and commentary for a card — vetted and cross-linked.', category: 'knowledge', price: '◎ 30' },
+      { id: 'sessions', title: 'Live sessions', emoji: '🎓', tagline: 'Join a teacher live.', detail: 'Book a seat in a live class or a 1-on-1 on any topic; settles to the teacher’s wallet.', category: 'knowledge', price: '◎ 25' },
+      { id: 'tools', title: 'Study tools', emoji: '🧠', tagline: 'Notes, flashcards, recall.', detail: 'Spaced-repetition decks and note templates that plug into any Sodex card.', category: 'knowledge', price: '◎ 15' },
+    ],
+  },
 };
 
 export const CREATOR: Record<ProductId, CreatorSurface> = {
@@ -303,6 +371,30 @@ export const CREATOR: Record<ProductId, CreatorSurface> = {
       { id: 'story', title: 'Story branches', emoji: '✦', tagline: 'Optional narrative forks.', detail: 'Lightweight branching metadata so apps and agents know which storyline a fan is following.', category: 'knowledge', price: 'Build' },
     ],
   },
+  xit: {
+    headline: 'Launch on Xit',
+    subtitle: 'Mint a token around a headline or trend — topic, supply, and a hedged launch pool.',
+    structureLine: 'What you launch here lists in the Tokens feed; trading and wallet stay on ONE01 rails.',
+    title: 'Launch',
+    pillars: [
+      { id: 'token', title: 'Token', emoji: '🪙', tagline: 'Mint around a trend.', detail: 'Name it, tag a topic, set supply. A hedged launch pool opens trading on your Xit wallet.', category: 'finance', price: 'Launch' },
+      { id: 'topic', title: 'Topic', emoji: '🔥', tagline: 'Start a trending bucket.', detail: 'Define a new trending topic others can launch tokens into — politics, animals, tech, and beyond.', category: 'knowledge', price: 'Build' },
+      { id: 'pool', title: 'Hedge pool', emoji: '🛡️', tagline: 'Group risk for a topic.', detail: 'Compose a basket of tokens with capped exposure so a topic can be traded as one position.', category: 'finance', price: 'Build' },
+      { id: 'signal', title: 'Signal', emoji: '📡', tagline: 'Publish a news→token call.', detail: 'Turn a headline into a tradable signal others can subscribe to on Market.', category: 'knowledge', price: 'Build' },
+    ],
+  },
+  sodex: {
+    headline: 'Teach on Sodex',
+    subtitle: 'Add a card, a lesson, or a source — contribute knowledge about a person or era and earn.',
+    structureLine: 'What you teach here becomes a living card; learners find it in Topics.',
+    title: 'Teach',
+    pillars: [
+      { id: 'card', title: 'Knowledge card', emoji: '📚', tagline: 'A person, era, or idea.', detail: 'Open a card with an overview; the community adds interpretation, chidushim, and sources over time.', category: 'knowledge', price: 'Build' },
+      { id: 'lesson', title: 'Lesson', emoji: '📝', tagline: 'A structured unit.', detail: 'Author a lesson inside a card — text, sources, and a short check — priced or free.', category: 'knowledge', price: 'Build' },
+      { id: 'session', title: 'Live session', emoji: '🎓', tagline: 'Teach in real time.', detail: 'Schedule a class or 1-on-1 on any topic; learners pay to join, settled on ONE01.', category: 'knowledge', price: 'Build' },
+      { id: 'source', title: 'Source', emoji: '📜', tagline: 'Add a primary source.', detail: 'Contribute a vetted text or reference and link it into any related card.', category: 'knowledge', price: 'Build' },
+    ],
+  },
 };
 
 /* ───────────────────────────── Fresh creator listings (Creator → Market loop) ───────────────────────────── */
@@ -338,6 +430,16 @@ export const FRESH_LISTINGS: Record<ProductId, FreshListing[]> = {
     { id: 'fl_ms_1', title: 'Duel vote format', emoji: '🗳️', by: 'Remy', byEmoji: '🎭', tagline: 'Head-to-head saves', price: 20, sales: 430 },
     { id: 'fl_ms_2', title: 'Finale AR overlay', emoji: '🎬', by: 'lune', byEmoji: '👩‍🎨', tagline: 'Live confetti + lower-thirds', price: 35, sales: 275 },
     { id: 'fl_ms_3', title: 'Backstage pass drop', emoji: '🎫', by: 'Zara', byEmoji: '🎤', tagline: 'Rehearsal feed access', price: 30, sales: 168 },
+  ],
+  xit: [
+    { id: 'fl_xit_1', title: 'Politics movers signal', emoji: '📡', by: 'tape', byEmoji: '📈', tagline: 'Headlines → tokens, live', price: 45, sales: 612 },
+    { id: 'fl_xit_2', title: 'Rug-guard hedge pool', emoji: '🛡️', by: 'degen_q', byEmoji: '🦍', tagline: 'Capped risk per topic', price: 80, sales: 203 },
+    { id: 'fl_xit_3', title: 'Launch sniper bot', emoji: '🤖', by: 'zero', byEmoji: '⚡', tagline: 'First in on new mints', price: 120, sales: 388 },
+  ],
+  sodex: [
+    { id: 'fl_sdx_1', title: 'Foundations of Abraham', emoji: '📘', by: 'R. Noam', byEmoji: '✡️', tagline: '6-lesson track + sources', price: 60, sales: 174 },
+    { id: 'fl_sdx_2', title: 'Einstein: mind & method', emoji: '🧠', by: 'prof_lee', byEmoji: '🔬', tagline: 'How he actually thought', price: 50, sales: 240 },
+    { id: 'fl_sdx_3', title: 'Renaissance source pack', emoji: '📜', by: 'aria', byEmoji: '🎨', tagline: 'Primary texts, cross-linked', price: 30, sales: 139 },
   ],
 };
 
@@ -391,6 +493,16 @@ export const CREATABLES: Record<ProductId, Creatable[]> = {
     { id: 'promo', title: 'Promo', emoji: '📣', noun: 'promo', basePrice: 25, styleQ: 'What drop?', styles: [{ label: 'Double-vote', emoji: '✖️' }, { label: 'Sponsor', emoji: '🤝' }, { label: 'Social', emoji: '📱' }, { label: 'Flash', emoji: '⚡' }] },
     { id: 'asset', title: 'Show asset', emoji: '🎬', noun: 'asset', basePrice: 35, hasRarity: true, styleQ: 'What kind of asset?', styles: [{ label: 'AR overlay', emoji: '🪄' }, { label: 'Clip pack', emoji: '🎞️' }, { label: 'Badge', emoji: '🏷️' }, { label: 'Stinger', emoji: '🔊' }] },
     { id: 'story', title: 'Story branch', emoji: '✦', noun: 'story branch', basePrice: 30, styleQ: 'What fork?', styles: [{ label: 'Twist', emoji: '🌀' }, { label: 'Redemption', emoji: '🕊️' }, { label: 'Rivalry', emoji: '⚔️' }, { label: 'Mystery', emoji: '🔍' }] },
+  ],
+  xit: [
+    { id: 'token', title: 'Token', emoji: '🪙', noun: 'token', basePrice: 50, styleQ: 'Which trend?', styles: [{ label: 'Politics', emoji: '🏛️' }, { label: 'Animals', emoji: '🐸' }, { label: 'Tech', emoji: '💻' }, { label: 'Culture', emoji: '🎬' }] },
+    { id: 'signal', title: 'Signal', emoji: '📡', noun: 'signal', basePrice: 40, styleQ: 'What news maps to it?', styles: [{ label: 'Breaking', emoji: '🚨' }, { label: 'Earnings', emoji: '📊' }, { label: 'Viral', emoji: '🔥' }, { label: 'Macro', emoji: '🌍' }] },
+    { id: 'pool', title: 'Hedge pool', emoji: '🛡️', noun: 'hedge pool', basePrice: 80, styleQ: 'What exposure?', styles: [{ label: 'Topic', emoji: '🧺' }, { label: 'Capped', emoji: '🔒' }, { label: 'Market', emoji: '📈' }, { label: 'Custom', emoji: '✨' }] },
+  ],
+  sodex: [
+    { id: 'card', title: 'Knowledge card', emoji: '📚', noun: 'card', basePrice: 40, styleQ: 'About what?', styles: [{ label: 'Person', emoji: '👤' }, { label: 'Era', emoji: '🏛️' }, { label: 'Idea', emoji: '💡' }, { label: 'Text', emoji: '📜' }] },
+    { id: 'lesson', title: 'Lesson', emoji: '📝', noun: 'lesson', basePrice: 30, styleQ: 'What kind?', styles: [{ label: 'Intro', emoji: '🚪' }, { label: 'Deep dive', emoji: '🔍' }, { label: 'Debate', emoji: '⚖️' }, { label: 'Practice', emoji: '✍️' }] },
+    { id: 'session', title: 'Live session', emoji: '🎓', noun: 'session', basePrice: 25, styleQ: 'What format?', styles: [{ label: 'Class', emoji: '👥' }, { label: '1-on-1', emoji: '🧑‍🏫' }, { label: 'Q&A', emoji: '❓' }, { label: 'Workshop', emoji: '🛠️' }] },
   ],
 };
 
@@ -506,8 +618,8 @@ export const HOME: Record<'one01' | ProductId, HomeConfig> = {
       { id: 'one', title: 'ONE', subtitle: 'Your representative', mark: 'one', product: 'one', cta: 'Open', bg: ['#123A2E', '#071A14'], cat: 'social' },
       { id: 'winzi', title: 'Winzi', subtitle: 'Play Games, Win Money', mark: 'winzi', product: 'winzi', cta: 'Play', bg: ['#3A3312', '#171205'], cat: 'games' },
       { id: 'mixstar', title: 'MixStar', subtitle: 'AI Reality TV', mark: 'mixstar', product: 'mixstar', cta: 'Watch', bg: ['#2A1A4D', '#140A26'], cat: 'media' },
-      { id: 'xit', title: 'Xit', subtitle: 'News & trends coins', mark: 'xit', cta: 'Open', bg: ['#103826', '#07160F'], cat: 'finance' },
-      { id: 'sodex', title: 'Sodex', subtitle: 'Spiritual intelligence', mark: 'sodex', cta: 'Open', bg: ['#26282B', '#131416'], cat: 'tools' },
+      { id: 'xit', title: 'Xit', subtitle: 'News & trends coins', mark: 'xit', product: 'xit', cta: 'Open', bg: ['#103826', '#07160F'], cat: 'finance' },
+      { id: 'sodex', title: 'Sodex', subtitle: 'Learn & teach', mark: 'sodex', product: 'sodex', cta: 'Open', bg: ['#26282B', '#131416'], cat: 'tools' },
       { id: 'dargwin', title: 'DargWin', subtitle: 'Prediction arena', mark: 'dargwin', cta: 'Open', bg: ['#3A2E0B', '#171205'], cat: 'games' },
       { id: 'onepay', title: 'ONE Pay', subtitle: 'Wallet & transfers', emoji: '💳', cta: 'Open', bg: ['#0E2A4D', '#071424'], cat: 'finance' },
       { id: 'circle', title: 'Circle', subtitle: 'Your people, one feed', emoji: '💬', cta: 'Open', bg: ['#3A1240', '#1A071D'], cat: 'social' },
@@ -591,6 +703,54 @@ export const HOME: Record<'one01' | ProductId, HomeConfig> = {
       { id: 'idol', title: 'Idol', emoji: '🎵', bg: ['#6D28D9', '#2E1065'], metric: '18k', live: true, cat: 'music' },
       { id: 'arena', title: 'Arena', emoji: '🏟️', bg: ['#065F46', '#032A20'], metric: '15k', live: true, cat: 'sports' },
       { id: 'roast', title: 'Roast', emoji: '🔥', bg: ['#9A3412', '#431407'], metric: '7k', cat: 'comedy' },
+    ],
+  },
+  xit: {
+    categories: [
+      { id: 'all', label: 'All' },
+      { id: 'politics', label: 'Politics', emoji: '🏛️' },
+      { id: 'animals', label: 'Animals', emoji: '🐸' },
+      { id: 'tech', label: 'Tech', emoji: '💻' },
+      { id: 'culture', label: 'Culture', emoji: '🎬' },
+      { id: 'sports', label: 'Sports', emoji: '🏀' },
+      { id: 'finance', label: 'Finance', emoji: '💰' },
+    ],
+    sectionIcon: '🪙',
+    sectionTitle: 'Tokens',
+    layout: 'cards',
+    items: [
+      { id: 'infinite', title: 'INFINITE', subtitle: 'Fortnite new season', emoji: '♾️', bg: ['#1E3A8A', '#0F1F4D'], metric: '$614K', cat: 'culture', live: true, blurb: 'INFINITE launched off Fortnite’s new-season reveal and crossed $614K market cap within a day. Trade it on a hedged Xit pool — capped downside, clear rails on ONE01.' },
+      { id: 'jacket', title: 'JACKET', subtitle: 'NVIDIA CEO is back', emoji: '🧥', bg: ['#14532D', '#0A2A17'], metric: '$1.0M', cat: 'tech', live: true, blurb: 'The famous-jacket coin ran to $1M market cap on the NVIDIA CEO comeback headline. News-driven, topic-tagged, tradable on Xit.' },
+      { id: 'oval', title: 'OVAL', subtitle: 'Election season', emoji: '🏛️', bg: ['#7C2D12', '#3B1206'], metric: '$420K', cat: 'politics', blurb: 'OVAL tracks election-season attention. Part of the Politics topic bucket on Xit.' },
+      { id: 'frog', title: 'FROG', subtitle: 'Pond meta is back', emoji: '🐸', bg: ['#166534', '#0A2A17'], metric: '$88K', cat: 'animals', live: true, blurb: 'The animal meta never dies. FROG leads the Animals topic this week.' },
+      { id: 'botcoin', title: 'BOT', subtitle: 'AI mania', emoji: '🤖', bg: ['#3730A3', '#1E1B4B'], metric: '$310K', cat: 'tech', blurb: 'BOT rides the AI news cycle — a Tech-topic token on Xit.' },
+      { id: 'dunk', title: 'DUNK', subtitle: 'Finals hype', emoji: '🏀', bg: ['#9A3412', '#431407'], metric: '$150K', cat: 'sports', blurb: 'DUNK spikes with the Finals. Sports topic on Xit.' },
+      { id: 'bull', title: 'BULL', subtitle: 'Rate-cut rally', emoji: '🐂', bg: ['#065F46', '#032A20'], metric: '$260K', cat: 'finance', live: true, blurb: 'BULL moves on macro headlines — the Finance topic’s lead token.' },
+      { id: 'oscar', title: 'OSCAR', subtitle: 'Awards night', emoji: '🏆', bg: ['#4C1D95', '#2A1065'], metric: '$95K', cat: 'culture', blurb: 'OSCAR trends around awards season. Culture topic on Xit.' },
+    ],
+  },
+  sodex: {
+    categories: [
+      { id: 'all', label: 'All' },
+      { id: 'people', label: 'People', emoji: '👤' },
+      { id: 'eras', label: 'Eras', emoji: '🏛️' },
+      { id: 'science', label: 'Science', emoji: '🔬' },
+      { id: 'faith', label: 'Faith', emoji: '✡️' },
+      { id: 'philosophy', label: 'Philosophy', emoji: '📜' },
+      { id: 'art', label: 'Art', emoji: '🎨' },
+    ],
+    sectionIcon: '📚',
+    sectionTitle: 'Topics',
+    layout: 'cards',
+    items: [
+      { id: 'abraham', title: 'Abraham', subtitle: 'Avraham Avinu', emoji: '✡️', bg: ['#4A044E', '#240127'], metric: '1.2k', cat: 'faith', blurb: 'A living card on Abraham — the first seeker. Overview, interpretation, chidushim, and sources, added and debated by the community. Learn, or teach a session and earn.' },
+      { id: 'einstein', title: 'Einstein', subtitle: 'Relativity & mind', emoji: '🧠', bg: ['#1E40AF', '#0F1F4D'], metric: '3.4k', cat: 'science', blurb: 'How Einstein actually thought — from relativity to his method. Overview, interpretation, and sources, open to contribution.' },
+      { id: 'renaissance', title: 'Renaissance', subtitle: 'The rebirth of ideas', emoji: '🏛️', bg: ['#7C2D12', '#3B1206'], metric: '980', cat: 'eras', blurb: 'An era card: how art, science, and commerce reignited together. Sources and commentary by the community.' },
+      { id: 'socrates', title: 'Socrates', subtitle: 'The examined life', emoji: '📜', bg: ['#374151', '#1F2937'], metric: '1.6k', cat: 'philosophy', blurb: 'The father of the question. Method, dialogues, and interpretation — learn or teach on Sodex.' },
+      { id: 'davinci', title: 'Da Vinci', subtitle: 'Art meets science', emoji: '🎨', bg: ['#9A3412', '#431407'], metric: '2.1k', cat: 'art', blurb: 'Where observation became art. Notebooks, works, and commentary on a living card.' },
+      { id: 'maimonides', title: 'Maimonides', subtitle: 'The Rambam', emoji: '📖', bg: ['#065F46', '#032A20'], metric: '870', cat: 'faith', blurb: 'Philosopher, physician, codifier. Overview, chidushim, and sources, open to contribution.' },
+      { id: 'curie', title: 'Marie Curie', subtitle: 'Radioactivity', emoji: '⚗️', bg: ['#4C1D95', '#2A1065'], metric: '1.1k', cat: 'science', blurb: 'Two Nobels, one method. The science and the story, taught by the community.' },
+      { id: 'enlightenment', title: 'Enlightenment', subtitle: 'Reason & liberty', emoji: '💡', bg: ['#1F2937', '#0B0F19'], metric: '640', cat: 'eras', blurb: 'The age of reason — ideas that reshaped the world. Sources and interpretation on a living era card.' },
     ],
   },
 };
@@ -816,6 +976,110 @@ export const HOME_EXTRAS: Record<'one01' | ProductId, HomeExtras> = {
         { id: 'f5', emoji: '💸', text: 'a ⟡294 bet just paid out' },
         { id: 'f6', emoji: '🌟', text: 'Remy trending in Comedy' },
         { id: 'f7', emoji: '🎭', text: 'Kofi pulled an upset' },
+      ],
+    },
+  },
+  xit: {
+    people: {
+      label: 'Traders',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'whales', label: 'Whales', emoji: '🐋' },
+        { id: 'snipers', label: 'Snipers', emoji: '🎯' },
+        { id: 'friends', label: 'Friends', emoji: '👥' },
+      ],
+      items: [
+        { id: 'xt1', emoji: '🦍', name: 'degen_q', meta: '+⟡18,400 · 7d', cat: 'whales' },
+        { id: 'xt2', emoji: '⚡', name: 'zero', meta: 'Sniper · 92% hit', cat: 'snipers' },
+        { id: 'xt3', emoji: '📈', name: 'tape', meta: 'News-first', cat: 'friends' },
+        { id: 'xt4', emoji: '🐋', name: 'mega', meta: '+⟡64,100 · 30d', cat: 'whales' },
+        { id: 'xt5', emoji: '🎯', name: 'pre', meta: 'Launch sniper', cat: 'snipers' },
+      ],
+    },
+    events: {
+      label: 'Trending',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'politics', label: 'Politics', emoji: '🏛️' },
+        { id: 'animals', label: 'Animals', emoji: '🐸' },
+        { id: 'tech', label: 'Tech', emoji: '💻' },
+      ],
+      items: [
+        { id: 'xe1', emoji: '🧥', title: 'NVIDIA CEO returns', meta: 'JACKET +240%', bg: ['#14532D', '#0A2A17'], live: true, cat: 'tech' },
+        { id: 'xe2', emoji: '♾️', title: 'Fortnite: Infinite season', meta: 'INFINITE $614K', bg: ['#1E3A8A', '#0F1F4D'], live: true, cat: 'tech' },
+        { id: 'xe3', emoji: '🏛️', title: 'Debate night', meta: 'OVAL heating up', bg: ['#7C2D12', '#3B1206'], cat: 'politics' },
+        { id: 'xe4', emoji: '🐸', title: 'Pond meta revival', meta: 'FROG +88%', bg: ['#166534', '#0A2A17'], cat: 'animals' },
+      ],
+    },
+    stats: {
+      label: 'Xit stats',
+      tiles: [
+        { k: 'vol', label: 'Volume 24h', value: '$4.8M', delta: '+12%' },
+        { k: 'tokens', label: 'Live tokens', value: '128' },
+        { k: 'traders', label: 'Traders', value: '9,310', delta: '+3%' },
+        { k: 'gain', label: 'Top gainer', value: 'JACKET', delta: '+240%' },
+      ],
+    },
+    feed: {
+      label: 'Live on Xit',
+      lines: [
+        { id: 'xf1', emoji: '🧥', text: 'JACKET crossed $1M market cap' },
+        { id: 'xf2', emoji: '🟢', text: 'a buy of ⟡2,400 hit INFINITE' },
+        { id: 'xf3', emoji: '🛡️', text: 'a hedge pool opened for Politics' },
+        { id: 'xf4', emoji: '🚀', text: 'FROG launched 4m ago' },
+        { id: 'xf5', emoji: '📈', text: 'BULL up 22% on the rate cut' },
+        { id: 'xf6', emoji: '💸', text: 'zero took profit on OSCAR' },
+      ],
+    },
+  },
+  sodex: {
+    people: {
+      label: 'Scholars',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'teachers', label: 'Teachers', emoji: '🎓' },
+        { id: 'students', label: 'Students', emoji: '📖' },
+        { id: 'top', label: 'Top', emoji: '⭐' },
+      ],
+      items: [
+        { id: 'ss1', emoji: '✡️', name: 'R. Noam', meta: 'Teacher · ★ 4.9', cat: 'teachers' },
+        { id: 'ss2', emoji: '🔬', name: 'prof_lee', meta: 'Teacher · Science', cat: 'teachers' },
+        { id: 'ss3', emoji: '🎨', name: 'aria', meta: 'Sources · Art', cat: 'top' },
+        { id: 'ss4', emoji: '📖', name: 'dov', meta: 'Learning · 12 cards', cat: 'students' },
+        { id: 'ss5', emoji: '🧑‍🏫', name: 'mira', meta: 'Teacher · Philosophy', cat: 'teachers' },
+      ],
+    },
+    events: {
+      label: 'Live sessions',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'live', label: 'Live', emoji: '🔴' },
+        { id: 'upcoming', label: 'Upcoming', emoji: '📅' },
+      ],
+      items: [
+        { id: 'se1', emoji: '✡️', title: 'Abraham: the call', meta: 'Live · 40 in', bg: ['#4A044E', '#240127'], live: true, cat: 'live' },
+        { id: 'se2', emoji: '🧠', title: 'Relativity, simply', meta: 'In 30 min', bg: ['#1E40AF', '#0F1F4D'], cat: 'upcoming' },
+        { id: 'se3', emoji: '📜', title: 'Socratic method lab', meta: 'Tonight · 21:00', bg: ['#374151', '#1F2937'], cat: 'upcoming' },
+      ],
+    },
+    stats: {
+      label: 'Sodex stats',
+      tiles: [
+        { k: 'learners', label: 'Learners', value: '24k', delta: '+5%' },
+        { k: 'topics', label: 'Topics', value: '312' },
+        { k: 'sessions', label: 'Live sessions', value: '18', delta: '+4' },
+        { k: 'earned', label: 'Paid to teachers', value: '⟡96k' },
+      ],
+    },
+    feed: {
+      label: 'Live on Sodex',
+      lines: [
+        { id: 'sf1', emoji: '🎓', text: 'R. Noam opened a live session' },
+        { id: 'sf2', emoji: '📘', text: 'someone finished the Einstein track' },
+        { id: 'sf3', emoji: '✍️', text: 'a chidush was added to Abraham' },
+        { id: 'sf4', emoji: '📜', text: '3 sources linked to Renaissance' },
+        { id: 'sf5', emoji: '💰', text: 'prof_lee earned ⟡320 teaching' },
+        { id: 'sf6', emoji: '⭐', text: 'Da Vinci card hit 2.1k learners' },
       ],
     },
   },

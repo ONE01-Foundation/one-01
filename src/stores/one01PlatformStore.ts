@@ -30,7 +30,7 @@ export interface PlatformTx {
 }
 
 /** Seed balances for the per-app wallets (ONE01 uses the main `balance`). */
-export const APP_SEED_BALANCES: Record<string, number> = { one: 320, winzi: 1480, mixstar: 560 };
+export const APP_SEED_BALANCES: Record<string, number> = { one: 320, winzi: 1480, mixstar: 560, xit: 740, sodex: 210 };
 
 /** A virtual "share" position in a project (its live price fluctuates). */
 export interface Position {
