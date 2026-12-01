@@ -282,9 +282,11 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const [authUser, setAuthUser] = useState<AuthedUser | null>(null);
   const [demoAuthed, setDemoAuthed] = useState<AuthPrefill | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [toastSeq, setToastSeq] = useState(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = (msg: string) => {
     setToast(msg);
+    setToastSeq((n) => n + 1); // re-key so the pop animation replays even for the same text
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 2200);
   };
@@ -702,11 +704,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         </View>
       )}
 
-      {toast && (
-        <View pointerEvents="none" style={[styles.toastWrap, { top: insets.top + 64 }]}>
-          <View style={[styles.toast, { backgroundColor: th.text }]}><Text style={[styles.toastTxt, { color: th.bg }]}>{toast}</Text></View>
-        </View>
-      )}
+      {toast && <ToastPop key={toastSeq} msg={toast} th={th} top={insets.top + 64} />}
 
       <SheetWindow
         visible={sheet === 'profile'}
@@ -769,6 +767,25 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       <ExternalModal app={externalApp} onClose={() => setExternalApp(null)} />
       {cmdMode && <CommandOverlay th={th} mode={cmdMode} onClose={() => setCmdMode(null)} onRun={runCommand} />}
     </View>
+  );
+}
+
+/* ─────────────────────────────── toast (top-centre pop) ─────────────────────────────── */
+
+/** A notification toast that pops in at the top centre — scales + fades + drops a touch.
+ *  Re-keyed per message by the caller so the entrance replays on every toast. */
+function ToastPop({ msg, th, top }: { msg: string; th: ShellTheme; top: number }) {
+  const a = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    a.setValue(0);
+    Animated.spring(a, { toValue: 1, useNativeDriver: true, bounciness: 10, speed: 14 }).start();
+  }, [a]);
+  return (
+    <Animated.View pointerEvents="none" style={[styles.toastWrap, { top, opacity: a, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) }, { scale: a.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }] }]}>
+      <View style={[styles.toast, { backgroundColor: th.text }]}>
+        <Text style={[styles.toastTxt, { color: th.bg }]} numberOfLines={2}>{msg}</Text>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -1507,7 +1524,15 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
   const { width: winW } = useWindowDimensions();
   const bodyW = Math.min(winW - 88, 980);
   const [cat, setCat] = useState('all');
-  const cats = kind === 'main' ? (main?.categories ?? []) : [];
+  // category pills come from the main drawer, or (for the extra drawers) the section's own
+  // categories — so People/Events drawers filter by content too, not just the main list
+  const cats: HomeCategory[] =
+    kind === 'main' ? (main?.categories ?? [])
+      : kind === 'people' ? (extras.people.categories ?? [])
+      : kind === 'events' ? (extras.events.categories ?? [])
+      : [];
+  // a far-away drawer reuses the same cat state — reset to All when the drawer kind changes
+  useEffect(() => { setCat('all'); }, [kind]);
   // keep the active pill in view — so switching to a far-right category (by tap or by the
   // sideways cycle swipe) scrolls the pill row to reveal it instead of leaving it half-cut
   const catScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -1555,8 +1580,8 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
       {/* pinned categories — stay under the title while the body scrolls (both layouts).
           The search icon is PINNED outside the scroller (doesn't slide with the pills) and
           lines up under the title icon; a top gap keeps the pills off the header divider. */}
-      {kind === 'main' && main && cats.length > 1 && (
-        <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: th.border, paddingTop: 12, paddingBottom: 6 }}>
+      {cats.length > 1 && (
+        <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: th.border, paddingTop: 11, paddingBottom: 11 }}>
           <View style={[styles.drawerCatOuter, wide && { alignSelf: 'center', width: bodyW }]}>
             {onSearch && <Pressable onPress={onSearch} style={[styles.catIcon, styles.drawerCatSearch, { backgroundColor: th.surface }]}><SearchIcon size={16} color={th.muted} /></Pressable>}
             <ScrollView ref={catScrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.drawerCatScroll} style={styles.flex}>
@@ -1574,7 +1599,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
         </View>
       )}
 
-      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 2, paddingBottom: insets.bottom + 40, alignItems: wide ? 'center' : 'stretch' }}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 14, paddingBottom: insets.bottom + 40, alignItems: wide ? 'center' : 'stretch' }}>
         <View style={[styles.drawerBody, wide && { width: bodyW }]}>
           {kind === 'main' && main && (
             main.layout === 'rows' ? (
@@ -1642,7 +1667,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
 
           {kind === 'people' && (
             <View style={styles.drawerList}>
-              {extras.people.items.map((p) => (
+              {extras.people.items.filter((p) => cat === 'all' || p.cat === cat).map((p) => (
                 <View key={p.id} style={[styles.drawerRow, { backgroundColor: th.surface, borderColor: th.border }]}>
                   <View style={[styles.drawerAv, { backgroundColor: th.surface2 }]}><Text style={{ fontSize: 24 }}>{p.emoji}</Text></View>
                   <View style={styles.flex}>

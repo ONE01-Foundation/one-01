@@ -11,6 +11,10 @@ const HE: Record<string, string> = {
   // section + drawer titles
   Ventures: 'מיזמים', Projects: 'פרויקטים', Games: 'משחקים', Shows: 'תוכניות', Processes: 'תהליכים',
   Makers: 'יוצרים', 'Top players': 'שחקנים מובילים', Contestants: 'מתמודדים', Providers: 'ספקים',
+  // drawer category pills (people/providers)
+  Builders: 'בונים', Creators: 'יוצרים', Agents: 'סוכנים', Orgs: 'ארגונים',
+  Government: 'רשויות', Auto: 'רכב', Repairs: 'תיקונים', Health: 'בריאות',
+  Top: 'מובילים', Rivals: 'יריבים', Leading: 'בהובלה', Rising: 'עולים', Wildcard: 'מפתיעים',
   Launches: 'השקות', Tournaments: 'טורנירים', 'Airing now': 'משודר עכשיו', 'Coming up': 'בקרוב',
   'Platform stats': 'נתוני פלטפורמה', 'Winzi stats': 'נתוני Winzi', 'Show stats': 'נתוני התוכנית', 'Your ONE': 'ה-ONE שלך',
   'Across ONE01': 'ברחבי ONE01', 'Live on Winzi': 'חי ב-Winzi', 'Live on MixStar': 'חי ב-MixStar', Live: 'חי',

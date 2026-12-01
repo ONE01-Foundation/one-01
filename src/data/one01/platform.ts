@@ -599,14 +599,14 @@ export const HOME: Record<'one01' | ProductId, HomeConfig> = {
  * Below the main section each home shows extra "drawers": People, Events, Stats, and a
  * live-cycling Feed — content tuned to how each product is used. */
 
-export interface PersonChip { id: string; emoji: string; name: string; meta: string; }
-export interface EventChip { id: string; emoji: string; title: string; meta: string; bg?: [string, string]; live?: boolean; }
+export interface PersonChip { id: string; emoji: string; name: string; meta: string; cat?: string; }
+export interface EventChip { id: string; emoji: string; title: string; meta: string; bg?: [string, string]; live?: boolean; cat?: string; }
 export interface StatTile { k: string; label: string; value: string; delta?: string; }
 export interface FeedLine { id: string; emoji: string; text: string; }
 
 export interface HomeExtras {
-  people: { label: string; items: PersonChip[] };
-  events: { label: string; items: EventChip[] };
+  people: { label: string; categories?: HomeCategory[]; items: PersonChip[] };
+  events: { label: string; categories?: HomeCategory[]; items: EventChip[] };
   stats: { label: string; tiles: StatTile[] };
   feed: { label: string; lines: FeedLine[] };
 }
@@ -614,12 +614,20 @@ export interface HomeExtras {
 export const HOME_EXTRAS: Record<'one01' | ProductId, HomeExtras> = {
   one01: {
     people: {
-      label: 'Makers', items: [
-        { id: 'm1', emoji: '🧑‍💻', name: 'devk', meta: '3 products' },
-        { id: 'm2', emoji: '👩‍🎨', name: 'lune', meta: 'Creator · ⟡21k' },
-        { id: 'm3', emoji: '🧑‍🚀', name: 'orbit', meta: 'Agents' },
-        { id: 'm4', emoji: '👩‍💼', name: 'mira', meta: 'Org · verified' },
-        { id: 'm5', emoji: '🧑‍🔧', name: 'bolt', meta: 'Protocols' },
+      label: 'Makers',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'builders', label: 'Builders', emoji: '🧑‍💻' },
+        { id: 'creators', label: 'Creators', emoji: '🎨' },
+        { id: 'agents', label: 'Agents', emoji: '🤖' },
+        { id: 'orgs', label: 'Orgs', emoji: '🏢' },
+      ],
+      items: [
+        { id: 'm1', emoji: '🧑‍💻', name: 'devk', meta: '3 products', cat: 'builders' },
+        { id: 'm2', emoji: '👩‍🎨', name: 'lune', meta: 'Creator · ⟡21k', cat: 'creators' },
+        { id: 'm3', emoji: '🧑‍🚀', name: 'orbit', meta: 'Agents', cat: 'agents' },
+        { id: 'm4', emoji: '👩‍💼', name: 'mira', meta: 'Org · verified', cat: 'orgs' },
+        { id: 'm5', emoji: '🧑‍🔧', name: 'bolt', meta: 'Protocols', cat: 'builders' },
       ],
     },
     events: {
@@ -652,12 +660,21 @@ export const HOME_EXTRAS: Record<'one01' | ProductId, HomeExtras> = {
   },
   one: {
     people: {
-      label: 'Providers', items: [
-        { id: 'p1', emoji: '🏛️', name: 'City Licensing', meta: '★ 4.8' },
-        { id: 'p2', emoji: '🚗', name: 'AutoDeal Co', meta: '★ 4.6' },
-        { id: 'p3', emoji: '🔧', name: 'QuickFix', meta: '★ 4.9' },
-        { id: 'p4', emoji: '🏥', name: 'HealthLine', meta: '★ 4.7' },
-        { id: 'p5', emoji: '📑', name: 'TaxDesk', meta: '★ 4.5' },
+      label: 'Providers',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'gov', label: 'Government', emoji: '🏛️' },
+        { id: 'auto', label: 'Auto', emoji: '🚗' },
+        { id: 'repairs', label: 'Repairs', emoji: '🔧' },
+        { id: 'health', label: 'Health', emoji: '🏥' },
+        { id: 'finance', label: 'Finance', emoji: '📑' },
+      ],
+      items: [
+        { id: 'p1', emoji: '🏛️', name: 'City Licensing', meta: '★ 4.8', cat: 'gov' },
+        { id: 'p2', emoji: '🚗', name: 'AutoDeal Co', meta: '★ 4.6', cat: 'auto' },
+        { id: 'p3', emoji: '🔧', name: 'QuickFix', meta: '★ 4.9', cat: 'repairs' },
+        { id: 'p4', emoji: '🏥', name: 'HealthLine', meta: '★ 4.7', cat: 'health' },
+        { id: 'p5', emoji: '📑', name: 'TaxDesk', meta: '★ 4.5', cat: 'finance' },
       ],
     },
     events: {
@@ -688,12 +705,19 @@ export const HOME_EXTRAS: Record<'one01' | ProductId, HomeExtras> = {
   },
   winzi: {
     people: {
-      label: 'Top players', items: [
-        { id: 'p1', emoji: '🥇', name: 'ace_27', meta: '⟡12,480' },
-        { id: 'p2', emoji: '🥈', name: 'nova', meta: '⟡11,905' },
-        { id: 'p3', emoji: '🥉', name: 'k1ng', meta: '⟡10,772' },
-        { id: 'p4', emoji: '🎮', name: 'zephyr', meta: '⟡9,310' },
-        { id: 'p5', emoji: '⚡', name: 'pulse', meta: '⟡8,540' },
+      label: 'Players',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'top', label: 'Top', emoji: '🏆' },
+        { id: 'friends', label: 'Friends', emoji: '👥' },
+        { id: 'rivals', label: 'Rivals', emoji: '⚔️' },
+      ],
+      items: [
+        { id: 'p1', emoji: '🥇', name: 'ace_27', meta: '⟡12,480', cat: 'top' },
+        { id: 'p2', emoji: '🥈', name: 'nova', meta: '⟡11,905', cat: 'top' },
+        { id: 'p3', emoji: '🥉', name: 'k1ng', meta: '⟡10,772', cat: 'rivals' },
+        { id: 'p4', emoji: '🎮', name: 'zephyr', meta: '⟡9,310', cat: 'friends' },
+        { id: 'p5', emoji: '⚡', name: 'pulse', meta: '⟡8,540', cat: 'friends' },
       ],
     },
     events: {
@@ -726,11 +750,18 @@ export const HOME_EXTRAS: Record<'one01' | ProductId, HomeExtras> = {
   },
   mixstar: {
     people: {
-      label: 'Contestants', items: [
-        { id: 'c1', emoji: '🧑‍🎤', name: 'Remy', meta: '28% · 3.6×' },
-        { id: 'c2', emoji: '👩‍🎤', name: 'Nalee', meta: '34% · 2.9×' },
-        { id: 'c3', emoji: '🧑‍🎨', name: 'Kofi', meta: '21% · 4.8×' },
-        { id: 'c4', emoji: '👨‍🚀', name: 'Vex', meta: '17% · 5.9×' },
+      label: 'Contestants',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'leading', label: 'Leading', emoji: '📈' },
+        { id: 'rising', label: 'Rising', emoji: '🌟' },
+        { id: 'wildcard', label: 'Wildcard', emoji: '🃏' },
+      ],
+      items: [
+        { id: 'c1', emoji: '🧑‍🎤', name: 'Remy', meta: '28% · 3.6×', cat: 'rising' },
+        { id: 'c2', emoji: '👩‍🎤', name: 'Nalee', meta: '34% · 2.9×', cat: 'leading' },
+        { id: 'c3', emoji: '🧑‍🎨', name: 'Kofi', meta: '21% · 4.8×', cat: 'rising' },
+        { id: 'c4', emoji: '👨‍🚀', name: 'Vex', meta: '17% · 5.9×', cat: 'wildcard' },
       ],
     },
     events: {
