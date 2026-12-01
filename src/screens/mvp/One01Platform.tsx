@@ -72,6 +72,7 @@ import { ProductOnboarding } from '../../components/one01/ProductOnboarding';
 import { ProfileSetup, type AuthPrefill } from '../../components/one01/ProfileSetup';
 import { supabaseService, type AuthedUser } from '../../services/supabaseService';
 import { DetailPage, type DetailKind } from '../../components/one01/DetailPage';
+import { LivingOrb } from '../../components/one01/LivingOrb';
 import { ManageSheet } from '../../components/one01/ManageSheet';
 import { SheetWindow, ProfilePage, WalletPage, SettingsPage, NetworkPage, RewardsPage } from '../../components/one01/Panels';
 import { CommandOverlay, type Command } from '../../components/one01/CommandOverlay';
@@ -1354,6 +1355,11 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   return (
     <ScrollView ref={vScrollRef} onScroll={onVScroll ? (e) => onVScroll(e.nativeEvent.contentOffset.y) : undefined} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: topPad, paddingBottom: bottomPad, alignItems: 'center' }} showsVerticalScrollIndicator={false}>
       <View style={{ width: colW }}>
+        {/* ONE's living presence — the figure, alive, wearing this product's colour */}
+        <View style={styles.orbHero} pointerEvents="none">
+          <LivingOrb size={wide ? 132 : 108} color={th.accent} />
+        </View>
+
         {/* featured / news banner — tap to open, auto-rotates, clipped on desktop so the next slide can't peek */}
         <ScrollView
           ref={bannerRef}
@@ -3076,6 +3082,7 @@ const styles = StyleSheet.create({
   curveEdge: { position: 'absolute', top: 0, bottom: 0, width: '15%', maxWidth: 220 },
 
   /* banner */
+  orbHero: { alignItems: 'center', justifyContent: 'center', paddingTop: 6, paddingBottom: 14 },
   banner: { height: 186, borderRadius: 22, padding: 20, marginRight: 12, justifyContent: 'space-between', overflow: 'hidden' },
   bannerArt: { position: 'absolute', right: 14, top: 6, fontSize: 82, lineHeight: 96, opacity: 0.97, transform: [{ rotate: '-7deg' }], textShadowColor: 'rgba(0,0,0,0.33)', textShadowOffset: { width: 0, height: 7 }, textShadowRadius: 16 },
   bannerBadge: { alignSelf: 'flex-start', backgroundColor: '#33E17A', borderRadius: 7, paddingHorizontal: 9, paddingVertical: 3 },
