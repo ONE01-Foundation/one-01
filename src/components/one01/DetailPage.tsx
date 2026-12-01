@@ -19,6 +19,7 @@ import {
   One01Mark, OneMark, WinziMark, MixStarMark, XitMark, SodexMark, DargWinMark, ExitIcon,
 } from './brand';
 import { PRODUCTS, KNOWLEDGE, type ShellTheme, type MarkId, type HomeItem, type ProductId } from '../../data/one01/platform';
+import { PillRow } from './PillRow';
 import { useOne01PlatformStore, livePrice, priceSeries, dayChangePct, APP_SEED_BALANCES } from '../../stores/one01PlatformStore';
 import { haptic } from '../../utils/haptics';
 
@@ -494,6 +495,12 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, onOpen
   const rating = ratingFor(item.id);
   // a "token" is a main-section card opened INSIDE the Xit shell (not the Xit app's own detail page from ONE01)
   const isToken = kind === 'project' && th.homeId === 'xit';
+  // a product's OWN app page (Winzi/MixStar/ONE… opened from ONE01) gets category tabs
+  const isProductApp = kind === 'project' && !!item.product && !isToken;
+  const [ptab, setPtab] = useState('info');
+  const showInfo = !isProductApp || ptab === 'info';
+  const showFinanceTab = !isProductApp || ptab === 'finance';
+  const seed = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; };
   const grad: [string, string] = item.bg ?? [`${th.glow}CC`, th.surface];
   const priceN = item.priceLabel ? parseInt(item.priceLabel.replace(/[^0-9]/g, ''), 10) || 0 : 0;
   // games + shows use the App-Store "big hero" layout: a full-bleed scene at the
@@ -652,8 +659,73 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, onOpen
           </View>
         )}
 
+        {/* category tabs — a product's own page is organised like a profile (Info / Stats / … ) */}
+        {isProductApp && (
+          <View style={{ marginTop: 16, marginBottom: 2 }}>
+            <PillRow
+              th={th}
+              items={[{ id: 'info', label: 'Info' }, { id: 'stats', label: 'Stats' }, { id: 'community', label: 'Community' }, { id: 'finance', label: 'Finance' }, { id: 'gov', label: 'Gov' }]}
+              value={ptab}
+              onChange={setPtab}
+              leading={<View style={[styles.round, { backgroundColor: th.surface, marginLeft: 18 }]}><Text style={{ color: th.muted, fontSize: 13 }}>⌕</Text></View>}
+            />
+          </View>
+        )}
+
+        {/* STATS tab — a detail breakdown + leaderboard */}
+        {isProductApp && ptab === 'stats' && (
+          <View style={styles.sectionPad}>
+            {stats.map((s) => (
+              <View key={s.l} style={[styles.statLine, { borderColor: th.border }]}>
+                <Text style={[styles.statLineLbl, { color: th.muted }]}>{s.l}</Text>
+                <View style={styles.flex} />
+                <Text style={[styles.statLineVal, { color: th.text }]}>{s.v}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* COMMUNITY tab — members + top contributors */}
+        {isProductApp && ptab === 'community' && (
+          <View style={styles.sectionPad}>
+            <Text style={[styles.secTitle, { color: th.text, paddingHorizontal: 0, marginTop: 4 }]}>Community</Text>
+            <View style={styles.list}>
+              {['nova', 'ace_27', 'k1ng', 'mira', 'bolt'].map((n, i) => (
+                <View key={n} style={[styles.listRow, { backgroundColor: th.surface, borderColor: th.border }]}>
+                  <View style={[styles.listEmoji, { backgroundColor: th.surface2 }]}><Text style={{ fontSize: 16 }}>{['🦊', '🐼', '🐺', '🦉', '⚡'][i]}</Text></View>
+                  <View style={styles.flex}>
+                    <Text style={[styles.listA, { color: th.text }]}>{n}</Text>
+                    <Text style={[styles.listB, { color: th.muted }]}>{(2 + (seed(n) % 40))}00 pts · {['top fan', 'creator', 'veteran', 'rising', 'mod'][i]}</Text>
+                  </View>
+                  <View style={[styles.getPillSm, { backgroundColor: th.surface2 }]}><Text style={[styles.getPillSmTxt, { color: accent }]}>Follow</Text></View>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* GOV tab — governance proposals the community votes on */}
+        {isProductApp && ptab === 'gov' && (
+          <View style={styles.sectionPad}>
+            <Text style={[styles.secTitle, { color: th.text, paddingHorizontal: 0, marginTop: 4 }]}>Proposals</Text>
+            <View style={styles.list}>
+              {[{ t: 'Lower tournament fees to 3%', f: 72 }, { t: 'Add a weekly community cup', f: 88 }, { t: 'Open skin trading to all tiers', f: 54 }].map((p) => (
+                <View key={p.t} style={[styles.govCard, { backgroundColor: th.surface, borderColor: th.border }]}>
+                  <Text style={[styles.listA, { color: th.text }]} numberOfLines={2}>{p.t}</Text>
+                  <View style={[styles.govBar, { backgroundColor: th.surface2 }]}><View style={[styles.govFill, { width: `${p.f}%`, backgroundColor: accent }]} /></View>
+                  <View style={styles.govRow}>
+                    <Text style={[styles.listB, { color: th.muted }]}>{p.f}% for</Text>
+                    <View style={styles.flex} />
+                    <Pressable onPress={() => onToast?.('Voted ✓')} style={[styles.votePill, { backgroundColor: accent }]}><Text style={[styles.votePillTxt, { color: accentFg }]}>Vote</Text></Pressable>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
         {/* manage — the owner's admin entry: opens the product's add-ons (News Banner, …) */}
-        {kind === 'project' && item.product && onManage && (
+        {kind === 'project' && item.product && onManage && showInfo && (
           <View style={styles.sectionPad}>
             <Pressable onPress={() => onManage(item.product!)} style={({ pressed }) => [styles.manageBtn, { backgroundColor: th.surface, borderColor: th.border }, pressed && { opacity: 0.85 }]}>
               <Text style={styles.manageEmoji}>🛠️</Text>
@@ -667,7 +739,7 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, onOpen
         )}
 
         {/* trade / invest panel — Xit tokens get a meme-coin desk, other projects a share invest panel */}
-        {kind === 'project' && (
+        {kind === 'project' && showFinanceTab && (
           <View style={styles.sectionPad}>
             {isToken
               ? <TokenTradePanel th={th} item={item} accent={accent} accentFg={accentFg} onToast={onToast} />
@@ -677,7 +749,7 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, onOpen
 
         {/* gallery — App-Store-style previews that feather into the page.
             Games/shows lead with the big hero instead, so skip the duplicate strip. */}
-        {!bigHero && (
+        {!bigHero && showInfo && (
           <>
             <Text style={[styles.secTitle, { color: th.text }]}>Preview</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 18, gap: 14 }}>
@@ -692,11 +764,11 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, onOpen
         )}
 
         {/* about */}
-        <Text style={[styles.secTitle, { color: th.text }]}>About</Text>
-        <Text style={[styles.about, { color: th.muted }]}>{about}</Text>
+        {showInfo && <Text style={[styles.secTitle, { color: th.text }]}>About</Text>}
+        {showInfo && <Text style={[styles.about, { color: th.muted }]}>{about}</Text>}
 
         {/* kind section — Sodex topics get the real living card, everything else the generic list */}
-        {kind === 'knowledge' && KNOWLEDGE[item.id] ? (
+        {!showInfo ? null : kind === 'knowledge' && KNOWLEDGE[item.id] ? (
           <KnowledgeCardView th={th} accent={accent} accentFg={accentFg} topicId={item.id} onToast={onToast} />
         ) : (
           <>
@@ -732,8 +804,8 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, onOpen
           </>
         )}
 
-        {/* ratings */}
-        {kind !== 'process' && (
+        {/* ratings — for a product app this lives under the Community tab */}
+        {kind !== 'process' && (!isProductApp || ptab === 'community') && (
           <>
             <Text style={[styles.secTitle, { color: th.text }]}>Ratings & reviews</Text>
             <View style={[styles.ratings, { backgroundColor: th.surface, borderColor: th.border }]}>
@@ -810,6 +882,17 @@ const styles = StyleSheet.create({
   statV: { fontSize: 15, fontWeight: '800' },
   statL: { fontSize: 10, fontWeight: '700', letterSpacing: 0.4 },
 
+  statLine: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },
+  statLineLbl: { fontSize: 13.5, fontWeight: '600' },
+  statLineVal: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  getPillSm: { paddingHorizontal: 13, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  getPillSmTxt: { fontSize: 12.5, fontWeight: '800' },
+  govCard: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 14, gap: 10 },
+  govBar: { height: 7, borderRadius: 4, overflow: 'hidden' },
+  govFill: { height: 7, borderRadius: 4 },
+  govRow: { flexDirection: 'row', alignItems: 'center' },
+  votePill: { paddingHorizontal: 16, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  votePillTxt: { fontSize: 12.5, fontWeight: '800' },
   linksRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 18, marginTop: 16 },
   linkChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: StyleSheet.hairlineWidth, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 8 },
   linkEmoji: { fontSize: 14 },
