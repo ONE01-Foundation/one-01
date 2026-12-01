@@ -691,6 +691,11 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         </>
       )}
 
+      {/* ONE's living presence — floats ABOVE the home surface as a draggable chat-bubble,
+          wearing the current shell's colour. Mounted here so open drawers/sheets/detail
+          (rendered after) stack over it; it never pushes layout. */}
+      <FloatingOrb color={th.accent} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} />
+
       {/* a focused drawer: desktop = a page BELOW the top nav, mobile = bottom sheet. Rendered
           BEFORE the detail so a card opened from a drawer item stacks ON TOP (and closing it
           returns to the drawer, not home). */}
@@ -1016,6 +1021,53 @@ function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, onVoice, onScroll
         </Pressable>
       </View>
     </View>
+  );
+}
+
+/** FloatingOrb — ONE's living presence as a draggable chat-bubble that floats ABOVE the
+ *  UI (never pushes layout). Drag it anywhere; on release it springs to the nearest side
+ *  edge (chat-head style) and clamps within the screen. Wears the current shell's colour. */
+function FloatingOrb({ color, width, height, topInset, bottomInset }: { color: string; width: number; height: number; topInset: number; bottomInset: number }) {
+  const SIZE = 70;
+  const M = 14;
+  const startX = width - SIZE - M;
+  const startY = topInset + 150;
+  const pan = useRef(new Animated.ValueXY({ x: startX, y: startY })).current;
+  const posRef = useRef({ x: startX, y: startY });
+  useEffect(() => {
+    const id = pan.addListener((v) => { posRef.current = v; });
+    return () => pan.removeListener(id);
+  }, [pan]);
+  const responder = useRef(
+    PanResponder.create({
+      // claim on press (so web can't start a text-selection) and hold the gesture
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        haptic.select();
+        pan.setOffset({ x: posRef.current.x, y: posRef.current.y });
+        pan.setValue({ x: 0, y: 0 });
+      },
+      onPanResponderMove: Animated.event([null, { dx: pan.x, dy: pan.y }], { useNativeDriver: false }),
+      onPanResponderRelease: () => {
+        pan.flattenOffset();
+        const curX = posRef.current.x;
+        const curY = posRef.current.y;
+        const snapX = curX + SIZE / 2 < width / 2 ? M : width - SIZE - M;
+        const clampedY = Math.max(topInset + 8, Math.min(height - SIZE - bottomInset - 8, curY));
+        Animated.spring(pan, { toValue: { x: snapX, y: clampedY }, useNativeDriver: false, friction: 7, tension: 70 }).start();
+      },
+    }),
+  ).current;
+
+  return (
+    <Animated.View
+      {...responder.panHandlers}
+      style={[styles.floatOrb, { width: SIZE, height: SIZE, transform: pan.getTranslateTransform() }, Platform.OS === 'web' ? ({ userSelect: 'none', cursor: 'grab' } as object) : null]}
+    >
+      <LivingOrb size={SIZE} color={color} />
+    </Animated.View>
   );
 }
 
@@ -1355,11 +1407,6 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   return (
     <ScrollView ref={vScrollRef} onScroll={onVScroll ? (e) => onVScroll(e.nativeEvent.contentOffset.y) : undefined} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: topPad, paddingBottom: bottomPad, alignItems: 'center' }} showsVerticalScrollIndicator={false}>
       <View style={{ width: colW }}>
-        {/* ONE's living presence — the figure, alive, wearing this product's colour */}
-        <View style={styles.orbHero} pointerEvents="none">
-          <LivingOrb size={wide ? 132 : 108} color={th.accent} />
-        </View>
-
         {/* featured / news banner — tap to open, auto-rotates, clipped on desktop so the next slide can't peek */}
         <ScrollView
           ref={bannerRef}
@@ -3082,7 +3129,7 @@ const styles = StyleSheet.create({
   curveEdge: { position: 'absolute', top: 0, bottom: 0, width: '15%', maxWidth: 220 },
 
   /* banner */
-  orbHero: { alignItems: 'center', justifyContent: 'center', paddingTop: 6, paddingBottom: 14 },
+  floatOrb: { position: 'absolute', top: 0, left: 0 },
   banner: { height: 186, borderRadius: 22, padding: 20, marginRight: 12, justifyContent: 'space-between', overflow: 'hidden' },
   bannerArt: { position: 'absolute', right: 14, top: 6, fontSize: 82, lineHeight: 96, opacity: 0.97, transform: [{ rotate: '-7deg' }], textShadowColor: 'rgba(0,0,0,0.33)', textShadowOffset: { width: 0, height: 7 }, textShadowRadius: 16 },
   bannerBadge: { alignSelf: 'flex-start', backgroundColor: '#33E17A', borderRadius: 7, paddingHorizontal: 9, paddingVertical: 3 },
