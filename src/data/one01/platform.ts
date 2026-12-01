@@ -126,9 +126,9 @@ export const PRODUCTS: Record<ProductId, ProductTheme> = {
     name: 'Xit',
     tagline: 'News-driven meme-coin terminal on ONE01 — trade trends, hedged & organized',
     mark: 'xit',
-    accent: '#48FC84',
-    accentFg: '#05140B',
-    secondaryAccent: '#22C55E',
+    accent: '#1FAE69',
+    accentFg: '#F3FBF6',
+    secondaryAccent: '#16A34A',
     canvas: { bg: '#06120C', surface: '#0E2016', surface2: '#153021', text: '#E7F7EC', muted: '#7FA98C', border: '#1C3A28' },
     nav: [
       { icon: '🪙', label: 'Home', tab: 'home' },
@@ -585,9 +585,9 @@ export const SWITCHER_APPS: SwitcherApp[] = [
   { id: 'one', label: 'One', mark: 'one', product: 'one' },
   { id: 'winzi', label: 'Winzi', mark: 'winzi', product: 'winzi' },
   { id: 'mixstar', label: 'MixStar', mark: 'mixstar', product: 'mixstar' },
-  { id: 'xit', label: 'Xit', mark: 'xit' },
+  { id: 'xit', label: 'Xit', mark: 'xit', product: 'xit' },
   { id: 'dargwin', label: 'DargWin', mark: 'dargwin' },
-  { id: 'sodex', label: 'Sodex', mark: 'sodex' },
+  { id: 'sodex', label: 'Sodex', mark: 'sodex', product: 'sodex' },
 ];
 
 export interface HomeConfig {

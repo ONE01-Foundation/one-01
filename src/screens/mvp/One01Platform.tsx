@@ -64,6 +64,8 @@ import {
   GamesIcon,
   ShowsIcon,
   ProcessesIcon,
+  TokensIcon,
+  TopicsIcon,
   LevelRing,
 } from '../../components/one01/brand';
 import { ProductOnboarding } from '../../components/one01/ProductOnboarding';
@@ -118,7 +120,7 @@ type MainDrawer = { label: string; homeId: HomeId; items: HomeItem[]; layout: 'r
 type SearchResult = { type: 'item'; item: HomeItem } | { type: 'market'; pillar: SurfacePillar };
 type ProfileTab = 'posts' | 'notifs' | 'about';
 
-const GLOWS: Record<HomeId, string> = { one01: '#E8B923', one: '#6B7280', winzi: '#3B5BDB', mixstar: '#8B5CF6', xit: '#1BE06A', sodex: '#B98B3A' };
+const GLOWS: Record<HomeId, string> = { one01: '#E8B923', one: '#6B7280', winzi: '#3B5BDB', mixstar: '#8B5CF6', xit: '#0F7A49', sodex: '#B98B3A' };
 const DARK_TILE = '#131317';
 const CW = 700; // desktop content column
 const WIDE_AT = 900;
@@ -149,7 +151,7 @@ function markAccent(mark: MarkId): string {
 /** Brand accent per app mark — the switcher's selection ring + tile tint. */
 const APP_ACCENT: Record<MarkId, string> = {
   one01: '#374151', one: '#2ED8A7', winzi: '#F9D800', mixstar: '#8B5CF6',
-  xit: '#48FC84', dargwin: '#F59E0B', sodex: '#C9CDD4',
+  xit: '#1FAE69', dargwin: '#F59E0B', sodex: '#C9CDD4',
 };
 
 /** The apps you can swipe through on the home bar (the ones with a full shell). */
@@ -180,6 +182,8 @@ function MainSectionIcon({ homeId, color, size = 20 }: { homeId: HomeId; color: 
     case 'winzi': return <GamesIcon size={size} color={color} />;
     case 'mixstar': return <ShowsIcon size={size} color={color} />;
     case 'one': return <ProcessesIcon size={size} color={color} />;
+    case 'xit': return <TokensIcon size={size} color={color} />;
+    case 'sodex': return <TopicsIcon size={size} color={color} />;
     case 'one01': default: return <ProjectsIcon size={size} color={color} />;
   }
 }
