@@ -889,35 +889,6 @@ export const KNOWLEDGE: Record<string, KnowledgeCard> = {
  * Below the main section each home shows extra "drawers": People, Events, Stats, and a
  * live-cycling Feed — content tuned to how each product is used. */
 
-/* ───────────────────────────── Collections (editorial shelves) ─────────────────────────────
- * Curated, named groups per product — App-Store/Netflix-style rows that give each home
- * editorial depth beyond the single main list. Each references existing catalog item ids,
- * so tapping a cover opens that item's real detail. */
-export interface HomeCollection { id: string; title: string; subtitle: string; itemIds: string[]; }
-
-export const COLLECTIONS: Partial<Record<'one01' | ProductId, HomeCollection[]>> = {
-  one: [
-    { id: 'errands', title: 'Everyday errands', subtitle: 'ONE handles the small stuff', itemIds: ['license', 'car', 'handyman', 'insurance'] },
-    { id: 'bigmoves', title: 'Big moves', subtitle: 'The ones worth getting right', itemIds: ['moving', 'startup', 'tax', 'lawyer'] },
-  ],
-  winzi: [
-    { id: 'quick', title: 'Win in 2 minutes', subtitle: 'Fast rounds, instant payout', itemIds: ['pong', 'hoops', 'striker', 'tetro', 'blocks'] },
-    { id: 'allin', title: 'Go all in', subtitle: 'Higher stakes, bigger pots', itemIds: ['chess', 'dungeon', 'sniper', 'raid', 'jets'] },
-  ],
-  mixstar: [
-    { id: 'airing', title: 'Airing now', subtitle: 'Live — your calls move it', itemIds: ['survive', 'villa', 'idol', 'arena'] },
-    { id: 'faves', title: 'Fan favorites', subtitle: 'The ones everyone’s on', itemIds: ['studio', 'mansion', 'cookoff', 'roast'] },
-  ],
-  xit: [
-    { id: 'movers', title: 'Today’s movers', subtitle: 'What the news is pushing', itemIds: ['jacket', 'infinite', 'bull', 'botcoin'] },
-    { id: 'fresh', title: 'Fresh off the headline', subtitle: 'Just minted on a trend', itemIds: ['oval', 'frog', 'dunk', 'oscar'] },
-  ],
-  sodex: [
-    { id: 'science', title: 'Minds that changed science', subtitle: 'How they actually thought', itemIds: ['einstein', 'curie', 'davinci'] },
-    { id: 'faith', title: 'Faith & philosophy', subtitle: 'The oldest questions, alive', itemIds: ['abraham', 'maimonides', 'socrates', 'enlightenment'] },
-  ],
-};
-
 export interface PersonChip { id: string; emoji: string; name: string; meta: string; cat?: string; }
 export interface EventChip { id: string; emoji: string; title: string; meta: string; bg?: [string, string]; live?: boolean; cat?: string; }
 export interface StatTile { k: string; label: string; value: string; delta?: string; }

@@ -98,10 +98,8 @@ import {
   type Rarity,
   HOME,
   HOME_EXTRAS,
-  COLLECTIONS,
   SWITCHER_APPS,
   type HomeExtras,
-  type HomeCollection,
   type ProductId,
   type MarkId,
   type HomeItem,
@@ -1606,12 +1604,6 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
           </Shelf>
         )}
 
-        {/* curated collections — editorial shelves per product (cat filter 'all' only, so they
-            don't fight the category filter) */}
-        {cat === 'all' && COLLECTIONS[th.homeId]?.length ? (
-          <CollectionShelves th={th} collections={COLLECTIONS[th.homeId]!} items={home.items} cardKind={cardKind} onOpen={onOpen} lang={lang} />
-        ) : null}
-
         {/* per-product drawers: people · events · stats · live feed */}
         {extras && <HomeDrawers th={th} extras={extras} wide={wide} onOpenDrawer={onOpenDrawer} lang={lang} />}
       </View>
@@ -1688,42 +1680,6 @@ function HomeDrawers({ th, extras, wide, onOpenDrawer, lang }: { th: ShellTheme;
         <Text style={[styles.statFeedTitle, { color: th.muted }]}>{tr(lang, extras.feed.label)}</Text>
       </View>
       <FeedDrawer th={th} lines={extras.feed.lines} />
-    </>
-  );
-}
-
-/** CollectionShelves — curated editorial rows (App-Store/Netflix style). Each collection is a
- *  named shelf of cover tiles drawn from the product's own catalog; tapping opens that item. */
-function CollectionShelves({ th, collections, items, cardKind, onOpen, lang }: { th: ShellTheme; collections: HomeCollection[]; items: HomeItem[]; cardKind: DetailKind; onOpen: (kind: DetailKind, item: HomeItem) => void; lang: Lang }) {
-  const byId = (id: string) => items.find((it) => it.id === id);
-  return (
-    <>
-      {collections.map((col) => {
-        const list = col.itemIds.map(byId).filter(Boolean) as HomeItem[];
-        if (!list.length) return null;
-        return (
-          <View key={col.id}>
-            <View style={styles.colHead}>
-              <View style={styles.flex}>
-                <Text style={[styles.sectionTitle, { color: th.text }]}>{tr(lang, col.title)}</Text>
-                <Text style={[styles.colSub, { color: th.muted }]} numberOfLines={1}>{tr(lang, col.subtitle)}</Text>
-              </View>
-            </View>
-            <Shelf th={th} gap={12}>
-              {list.map((it) => (
-                <Pressable key={it.id} onPress={() => onOpen(cardKind, it)} style={styles.colCardWrap}>
-                  <LinearGradient colors={it.bg ?? [DARK_TILE, '#0B0B0D']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.colCard}>
-                    {it.live && <View style={styles.liveBadge}><View style={styles.liveDot} /><Text style={styles.liveTxt}>{it.metric ?? 'LIVE'}</Text></View>}
-                    <Text style={styles.colEmoji} allowFontScaling={false}>{it.emoji}</Text>
-                  </LinearGradient>
-                  <Text style={[styles.colCardName, { color: th.text }]} numberOfLines={1}>{it.title}</Text>
-                  {it.subtitle ? <Text style={[styles.colCardSub, { color: th.muted }]} numberOfLines={1}>{it.subtitle}</Text> : null}
-                </Pressable>
-              ))}
-            </Shelf>
-          </View>
-        );
-      })}
     </>
   );
 }
@@ -3224,13 +3180,6 @@ const styles = StyleSheet.create({
   floatOrb: { position: 'absolute', top: 0, left: 0 },
   orbNudge: { position: 'absolute', top: 0, width: 180, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 9, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4 },
   orbNudgeTxt: { fontSize: 12.5, fontWeight: '700', lineHeight: 17 },
-  colHead: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 26, marginBottom: 12 },
-  colSub: { fontSize: 13, marginTop: 2 },
-  colCardWrap: { width: 132 },
-  colCard: { width: 132, height: 92, borderRadius: 16, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  colEmoji: { fontSize: 46 },
-  colCardName: { fontSize: 14, fontWeight: '800', marginTop: 8 },
-  colCardSub: { fontSize: 12, marginTop: 1 },
   banner: { height: 186, borderRadius: 22, padding: 20, marginRight: 12, justifyContent: 'space-between', overflow: 'hidden' },
   bannerArt: { position: 'absolute', right: 14, top: 6, fontSize: 82, lineHeight: 96, opacity: 0.97, transform: [{ rotate: '-7deg' }], textShadowColor: 'rgba(0,0,0,0.33)', textShadowOffset: { width: 0, height: 7 }, textShadowRadius: 16 },
   bannerBadge: { alignSelf: 'flex-start', backgroundColor: '#33E17A', borderRadius: 7, paddingHorizontal: 9, paddingVertical: 3 },
