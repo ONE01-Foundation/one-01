@@ -1413,6 +1413,15 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   const [cat, setCat] = useState('all');
   // the home no longer remounts on an app swipe (no key) — reset the filter on switch
   useEffect(() => { setCat('all'); }, [th.homeId]);
+  const catPills = <PillRow
+    th={th}
+    style={styles.catRow}
+    items={home.categories.map((c) => ({ id: c.id, label: tr(lang, c.label), emoji: c.emoji }))}
+    value={cat}
+    onChange={setCat}
+    leading={<Pressable onPress={onOpenSearch} style={[styles.catIcon, { backgroundColor: th.surface }]}><SearchIcon size={16} color={th.muted} /></Pressable>}
+    trailing={wide ? <View style={[styles.catIcon, { backgroundColor: th.surface }]}><FilterIcon size={16} color={th.muted} /></View> : undefined}
+  />;
   const ventures = useOne01PlatformStore((s) => s.ventures);
   const baseItems = cat === 'all' ? home.items : home.items.filter((it) => it.cat === cat);
   // only graduated ventures ("unicorns" — reached the final stage) join the home Projects;
@@ -1505,15 +1514,7 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
         )}
 
         {/* categories — the shared modular pill row (home / drawers / wallet / profile) */}
-        <PillRow
-          th={th}
-          style={styles.catRow}
-          items={home.categories.map((c) => ({ id: c.id, label: tr(lang, c.label), emoji: c.emoji }))}
-          value={cat}
-          onChange={setCat}
-          leading={<Pressable onPress={onOpenSearch} style={[styles.catIcon, { backgroundColor: th.surface }]}><SearchIcon size={16} color={th.muted} /></Pressable>}
-          trailing={wide ? <View style={[styles.catIcon, { backgroundColor: th.surface }]}><FilterIcon size={16} color={th.muted} /></View> : undefined}
-        />
+        {catPills}
 
         {/* section header — opens the main section as a focused drawer page */}
         <Pressable onPress={() => onOpenDrawer('main')} style={({ pressed }) => [styles.sectionHead, pressed && { opacity: 0.6 }]}>
@@ -1657,7 +1658,7 @@ const DRAWER_NEWS: Record<string, string[]> = {
   events: ['A new one starts soon', 'Voting just opened', 'The prize pool grew'],
   stats: ['Activity is up today', 'A new high was set', 'Trending right now'],
 };
-function DrawerNews({ th, kind }: { th: ShellTheme; kind: DrawerKind }) {
+function DrawerNews({ th, kind, onOpen }: { th: ShellTheme; kind: DrawerKind; onOpen?: () => void }) {
   const lines = DRAWER_NEWS[kind] ?? [];
   const [i, setI] = useState(0);
   const op = useRef(new Animated.Value(1)).current;
@@ -1673,10 +1674,9 @@ function DrawerNews({ th, kind }: { th: ShellTheme; kind: DrawerKind }) {
   }, [lines.length, op]);
   if (!lines.length) return null;
   return (
-    <Animated.View style={[styles.drawerNews, { opacity: op }]}>
-      <View style={[styles.drawerNewsDot, { backgroundColor: th.accent }]} />
-      <Text style={[styles.drawerNewsTxt, { color: th.muted }]} numberOfLines={1}>ONE · {lines[i]}</Text>
-    </Animated.View>
+    <Pressable onPress={() => { haptic.select(); onOpen?.(); }} style={({ pressed }) => [styles.drawerNews, pressed && { opacity: 0.6 }]}>
+      <Animated.Text style={[styles.drawerNewsTxt, { color: th.muted, opacity: op }]} numberOfLines={1}>{lines[i]}</Animated.Text>
+    </Pressable>
   );
 }
 
@@ -1693,7 +1693,7 @@ function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: 
       {shop && shopItems.length > 0 && (
         <>
           <DrawerHead th={th} kind="shop" title={tr(lang, shop.label)} count={shopItems.length} onOpen={() => onOpenDrawer('shop')} />
-          <DrawerNews th={th} kind="shop" />
+          <DrawerNews th={th} kind="shop" onOpen={() => onOpenDrawer("shop")} />
           <Shelf th={th} gap={12}>
             {shopItems.map((it) => (
               <Pressable key={it.id} onPress={() => onOpenShop?.(it)} style={styles.shopCardWrap}>
@@ -1713,7 +1713,7 @@ function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: 
       {people.length > 0 && (
       <>
       <DrawerHead th={th} kind="people" title={tr(lang, extras.people.label)} count={people.length} onOpen={() => onOpenDrawer('people')} />
-      <DrawerNews th={th} kind="people" />
+      <DrawerNews th={th} kind="people" onOpen={() => onOpenDrawer("people")} />
       <Shelf th={th} gap={10}>
         {people.map((p) => (
           <View key={p.id} style={[styles.personCard, { backgroundColor: th.surface, borderColor: th.border }]}>
@@ -1730,7 +1730,7 @@ function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: 
       {events.length > 0 && (
       <>
       <DrawerHead th={th} kind="events" title={tr(lang, extras.events.label)} count={events.length} onOpen={() => onOpenDrawer('events')} />
-      <DrawerNews th={th} kind="events" />
+      <DrawerNews th={th} kind="events" onOpen={() => onOpenDrawer("events")} />
       <Shelf th={th} gap={12}>
         {events.map((e) => (
           <LinearGradient key={e.id} colors={e.bg ?? [`${th.glow}CC`, th.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.eventCard}>
@@ -1748,7 +1748,7 @@ function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: 
 
       {/* stats + live feed combined — values shift with the selected category */}
       <DrawerHead th={th} kind="stats" title={tr(lang, extras.stats.label)} onOpen={() => onOpenDrawer('stats')} />
-      <DrawerNews th={th} kind="stats" />
+      <DrawerNews th={th} kind="stats" onOpen={() => onOpenDrawer("stats")} />
       <View style={styles.statGrid}>
         {extras.stats.tiles.map((t) => (
           <View key={t.k} style={[styles.statTile, wide && styles.statTileWide, { backgroundColor: th.surface, borderColor: th.border }]}>
@@ -1908,6 +1908,14 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
 
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 14, paddingBottom: insets.bottom + (sorts.length ? 92 : 40), alignItems: wide ? 'center' : 'stretch' }}>
         <View style={[styles.drawerBody, wide && { width: bodyW }]}>
+          {/* ONE's updates about this drawer — shown when you open it */}
+          {DRAWER_NEWS[kind]?.length ? (
+            <View style={[styles.drawerUpdates, { backgroundColor: th.surface, borderColor: th.border }]}>
+              {DRAWER_NEWS[kind].map((l, idx) => (
+                <Text key={idx} style={[styles.drawerUpdateTxt, { color: idx === 0 ? th.text : th.muted }]} numberOfLines={1}>{l}</Text>
+              ))}
+            </View>
+          ) : null}
           {kind === 'main' && main && (
             main.layout === 'rows' ? (
               <View style={styles.drawerList}>
@@ -3280,6 +3288,9 @@ const styles = StyleSheet.create({
   floatOrb: { position: 'absolute', top: 0, left: 0 },
   orbNudge: { position: 'absolute', top: 0, width: 180, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 9, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4 },
   orbNudgeTxt: { fontSize: 12.5, fontWeight: '700', lineHeight: 17 },
+  homePinCats: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 5 },
+  drawerUpdates: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, gap: 7, marginBottom: 14 },
+  drawerUpdateTxt: { fontSize: 13.5, fontWeight: '600' },
   drawerNews: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, marginTop: -6, marginBottom: 10 },
   drawerNewsDot: { width: 6, height: 6, borderRadius: 3 },
   drawerNewsTxt: { fontSize: 12.5, fontWeight: '600', flexShrink: 1 },
