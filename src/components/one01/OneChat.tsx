@@ -5,10 +5,12 @@
  * card — the user never has to know which product it came from. ONE speaks in its own
  * voice. This is the "simple ONE product": one surface, every product underneath it.
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, TextInput, StyleSheet, type NativeSyntheticEvent, type NativeScrollEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming, Easing, type SharedValue } from 'react-native-reanimated';
 import { HOME, PRODUCTS, type ShellTheme, type HomeItem, type ProductId } from '../../data/one01/platform';
+import { dayChangePct } from '../../stores/one01PlatformStore';
 import type { DetailKind } from './DetailPage';
 import { LivingOrb } from './LivingOrb';
 import { haptic } from '../../utils/haptics';
@@ -42,6 +44,40 @@ function pullForRequest(text: string): Pull {
   return { productId: bucket.product, kind: bucket.kind, verb: bucket.verb, line: bucket.line, item: { ...base, product: bucket.product } };
 }
 
+/** A real cross-product nudge so ONE opens like it's been watching — the top mover on Xit. */
+function contextOpener(): string | null {
+  const tokens = HOME.xit?.items ?? [];
+  if (!tokens.length) return null;
+  let best = tokens[0];
+  let bestAbs = Math.abs(dayChangePct(best.id));
+  for (const t of tokens) { const a = Math.abs(dayChangePct(t.id)); if (a > bestAbs) { best = t; bestAbs = a; } }
+  const chg = dayChangePct(best.id);
+  if (Math.abs(chg) < 1.2) return null;
+  return `Heads up — ${best.title} is ${chg >= 0 ? 'up' : 'down'} ${Math.abs(chg).toFixed(1)}% on Xit right now. Want me to pull it?`;
+}
+
+function Dot({ sv, phase, color }: { sv: SharedValue<number>; phase: number; color: string }) {
+  const st = useAnimatedStyle(() => {
+    'worklet';
+    const t = (sv.value + phase) % 1;
+    const s = Math.max(0, Math.sin(t * Math.PI));
+    return { opacity: 0.25 + 0.75 * s, transform: [{ translateY: -2.5 * s }] };
+  });
+  return <Animated.View style={[styles.dot, { backgroundColor: color }, st]} />;
+}
+
+function TypingBubble({ th }: { th: ShellTheme }) {
+  const sv = useSharedValue(0);
+  useEffect(() => { sv.value = withRepeat(withTiming(1, { duration: 950, easing: Easing.linear }), -1, false); }, [sv]);
+  return (
+    <View style={[styles.bubble, styles.typing, { backgroundColor: th.surface }]}>
+      <Dot sv={sv} phase={0} color={th.muted} />
+      <Dot sv={sv} phase={0.33} color={th.muted} />
+      <Dot sv={sv} phase={0.66} color={th.muted} />
+    </View>
+  );
+}
+
 interface Msg { id: string; role: 'one' | 'you'; text?: string; pull?: Pull; }
 
 const CHIPS = [
@@ -61,29 +97,42 @@ export function OneChat({ th, close, onScroll, onPull }: {
     { id: 'g', role: 'one', text: "I'm ONE. Tell me what you're in the mood for — I'll pull it from wherever it lives. A game? Something trending? A topic to learn?" },
   ]);
   const [draft, setDraft] = useState('');
+  const [speaking, setSpeaking] = useState(false);
   const scRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const seq = useRef(0);
+  const scrollEnd = () => requestAnimationFrame(() => scRef.current?.scrollToEnd({ animated: true }));
+
+  // ONE opens like it's been watching across products — a real nudge, spoken after a beat
+  useEffect(() => {
+    const line = contextOpener();
+    if (!line) return;
+    setSpeaking(true);
+    const t = setTimeout(() => { setMsgs((m) => [...m, { id: 'ctx', role: 'one', text: line }]); setSpeaking(false); scrollEnd(); }, 1200);
+    return () => clearTimeout(t);
+  }, []);
 
   const send = (text: string) => {
     const t = text.trim();
-    if (!t) return;
+    if (!t || speaking) return;
     const pull = pullForRequest(t);
-    seq.current += 2;
-    setMsgs((m) => [
-      ...m,
-      { id: `u${seq.current}`, role: 'you', text: t },
-      { id: `o${seq.current}`, role: 'one', text: pull.line, pull },
-    ]);
+    const n = (seq.current += 2);
+    setMsgs((m) => [...m, { id: `u${n}`, role: 'you', text: t }]);
     setDraft('');
     haptic.tap();
-    requestAnimationFrame(() => scRef.current?.scrollToEnd({ animated: true }));
+    setSpeaking(true);
+    scrollEnd();
+    setTimeout(() => {
+      setMsgs((m) => [...m, { id: `o${n}`, role: 'one', text: pull.line, pull }]);
+      setSpeaking(false);
+      scrollEnd();
+    }, 750 + Math.random() * 500);
   };
 
   return (
     <View style={styles.flex}>
       {/* header — ONE, alive */}
       <View style={[styles.head, { borderBottomColor: th.border }]}>
-        <LivingOrb size={40} color={th.accent} alive={false} />
+        <LivingOrb size={40} color={th.accent} trackPointer={false} mouth={speaking} />
         <View style={styles.flex}>
           <Text style={[styles.title, { color: th.text }]}>ONE</Text>
           <Text style={[styles.sub, { color: th.muted }]}>your gateway to everything</Text>
@@ -111,6 +160,7 @@ export function OneChat({ th, close, onScroll, onPull }: {
             {m.pull ? <PullCard th={th} pull={m.pull} onOpen={() => { onPull(m.pull!.kind, m.pull!.item, m.pull!.productId); }} /> : null}
           </View>
         ))}
+        {speaking ? <TypingBubble th={th} /> : null}
       </ScrollView>
 
       {/* quick asks */}
@@ -175,6 +225,8 @@ const styles = StyleSheet.create({
 
   bubble: { maxWidth: '86%', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
   bubbleTxt: { fontSize: 14.5, lineHeight: 20 },
+  typing: { alignSelf: 'flex-start', flexDirection: 'row', gap: 5, paddingVertical: 14, alignItems: 'center' },
+  dot: { width: 7, height: 7, borderRadius: 4 },
 
   card: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 12 },
   cardArt: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },

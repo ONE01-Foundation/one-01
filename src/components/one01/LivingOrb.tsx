@@ -49,9 +49,11 @@ export interface LivingOrbProps {
   alive?: boolean;
   /** Web: eyes follow the pointer. Default true. */
   trackPointer?: boolean;
+  /** Render a mouth that animates as if ONE is speaking (chat/typing). Default false. */
+  mouth?: boolean;
 }
 
-export function LivingOrb({ size, color, eyeColor = '#FFFFFF', alive = true, trackPointer = true }: LivingOrbProps) {
+export function LivingOrb({ size, color, eyeColor = '#FFFFFF', alive = true, trackPointer = true, mouth = false }: LivingOrbProps) {
   const light = lighten(color, 0.6);
   const mid = lighten(color, 0.08);
   const deep = darken(color, 0.52);
@@ -73,6 +75,8 @@ export function LivingOrb({ size, color, eyeColor = '#FFFFFF', alive = true, tra
   const ptrX = useSharedValue(0);
   const ptrY = useSharedValue(0);
   const ptrAct = useSharedValue(0);
+  // speaking mouth
+  const mouthRy = useSharedValue(1);
   const ref = useRef<React.ComponentRef<typeof View>>(null);
 
   useEffect(() => {
@@ -130,6 +134,20 @@ export function LivingOrb({ size, color, eyeColor = '#FFFFFF', alive = true, tra
     window.addEventListener('pointermove', onMove, { passive: true });
     return () => { window.removeEventListener('pointermove', onMove); cancelAnimationFrame(raf); ptrAct.value = withTiming(0, { duration: 300 }); };
   }, [trackPointer, ptrX, ptrY, ptrAct]);
+
+  // talking mouth — ry oscillates on an irregular loop so it reads like speech
+  useEffect(() => {
+    if (!mouth) { mouthRy.value = withTiming(1, { duration: 120 }); return; }
+    mouthRy.value = withRepeat(withSequence(
+      withTiming(4.2, { duration: 150, easing: Easing.inOut(Easing.quad) }),
+      withTiming(1.4, { duration: 130, easing: Easing.inOut(Easing.quad) }),
+      withTiming(3.4, { duration: 170, easing: Easing.inOut(Easing.quad) }),
+      withTiming(1.1, { duration: 120, easing: Easing.inOut(Easing.quad) }),
+      withTiming(2.8, { duration: 150, easing: Easing.inOut(Easing.quad) }),
+    ), -1, false);
+    return () => { mouthRy.value = 1; };
+  }, [mouth, mouthRy]);
+  const mouthProps = useAnimatedProps(() => { 'worklet'; return { ry: mouthRy.value }; });
 
   // breathe scales the whole figure a touch
   const containerStyle = useAnimatedStyle(() => {
@@ -195,6 +213,8 @@ export function LivingOrb({ size, color, eyeColor = '#FFFFFF', alive = true, tra
             <AEllipse animatedProps={eyeProps} cx={EYE_CX_L} cy={EYE_CY} rx={EYE_RX} fill={eyeColor} />
             <AEllipse animatedProps={eyeProps} cx={EYE_CX_R} cy={EYE_CY} rx={EYE_RX} fill={eyeColor} />
           </AG>
+          {/* speaking mouth */}
+          {mouth ? <AEllipse animatedProps={mouthProps} cx={CX} cy={64} rx={6.5} fill={eyeColor} /> : null}
         </AG>
       </Svg>
     </Animated.View>
