@@ -1651,15 +1651,41 @@ function scaleStat(value: string, cat: string): string {
   return `${pre}${out}${suf}${rest}`;
 }
 
-// EXPERIMENT: a rotating sub-line under each drawer, as if ONE is giving live news about it
-const DRAWER_NEWS: Record<string, string[]> = {
-  shop: ['2 new items dropped today', 'Prices moved on a few', 'Someone just grabbed a rare one'],
-  people: ['Someone you follow is live', '2 just climbed the ranks', 'New faces joined today'],
-  events: ['A new one starts soon', 'Voting just opened', 'The prize pool grew'],
-  stats: ['Activity is up today', 'A new high was set', 'Trending right now'],
-};
+// ONE's live update lines per drawer — derived from the shell's REAL data (counts, live
+// states, top stat, and for Xit the top token move) so they aren't just canned strings.
+function drawerNewsLines(kind: DrawerKind, homeId: HomeId): string[] {
+  const extras = HOME_EXTRAS[homeId];
+  const liveEvents = extras?.events.items.filter((e) => e.live).length ?? 0;
+  const topTokenMove = (): string | null => {
+    if (homeId !== 'xit') return null;
+    const items = HOME.xit?.items ?? [];
+    if (!items.length) return null;
+    let b = items[0]; let ba = Math.abs(dayChangePct(b.id));
+    for (const it of items) { const a = Math.abs(dayChangePct(it.id)); if (a > ba) { b = it; ba = a; } }
+    const c = dayChangePct(b.id);
+    return `${b.title} ${c >= 0 ? '+' : ''}${c.toFixed(1)}% right now`;
+  };
+  switch (kind) {
+    case 'shop': {
+      const n = SHOPS[homeId]?.items.length ?? 0;
+      return [`${n} items in the store`, topTokenMove() ?? 'Prices moved on a few', 'A fresh drop is live'];
+    }
+    case 'people': {
+      const n = extras?.people.items.length ?? 0;
+      return [`${n} people here`, liveEvents ? `${liveEvents} live right now` : 'Someone you follow is live', 'New faces joined today'];
+    }
+    case 'events': {
+      return [liveEvents ? `${liveEvents} happening live now` : 'A new one starts soon', 'Voting just opened', 'The prize pool grew'];
+    }
+    case 'stats': {
+      const t = extras?.stats.tiles[0];
+      return [t ? `${t.label}: ${t.value}` : 'Activity is up today', topTokenMove() ?? 'A new high was set', 'Trending right now'];
+    }
+    default: return [];
+  }
+}
 function DrawerNews({ th, kind, onOpen }: { th: ShellTheme; kind: DrawerKind; onOpen?: () => void }) {
-  const lines = DRAWER_NEWS[kind] ?? [];
+  const lines = drawerNewsLines(kind, th.homeId);
   const [i, setI] = useState(0);
   const op = useRef(new Animated.Value(1)).current;
   useEffect(() => {
@@ -1870,6 +1896,21 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
 
   const headIcon = kind === 'main' ? <MainSectionIcon homeId={main?.homeId ?? 'one01'} color={th.text} size={22} /> : drawerIcon(kind, th.text, 22);
 
+  // ONE's updates for this drawer — one rotating line under the title
+  const newsLines = drawerNewsLines(kind, th.homeId);
+  const [newsI, setNewsI] = useState(0);
+  const newsOp = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (newsLines.length < 2) return;
+    const t = setInterval(() => {
+      Animated.timing(newsOp, { toValue: 0, duration: 260, useNativeDriver: true }).start(() => {
+        setNewsI((x) => (x + 1) % newsLines.length);
+        Animated.timing(newsOp, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+      });
+    }, 5200);
+    return () => clearInterval(t);
+  }, [newsLines.length, newsOp]);
+
   return (
     <View style={styles.flex} {...(cats.length > 1 ? catPan.panHandlers : {})}>
       {/* pinned header — title stays while the body scrolls; ✕ on the right */}
@@ -1882,6 +1923,12 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
             <ExitIcon size={13} color={th.text} />
           </Pressable>
         </View>
+        {/* ONE's live update for this drawer — one rotating line, aligned under the title */}
+        {newsLines.length > 0 && (
+          <View style={[{ width: '100%', paddingLeft: 36, marginTop: 5 }, wide && { width: bodyW, alignSelf: 'center' }]}>
+            <Animated.Text style={[styles.drawerUpdateTxt, { color: th.muted, opacity: newsOp }]} numberOfLines={1}>{newsLines[newsI]}</Animated.Text>
+          </View>
+        )}
       </View>
 
       {/* pinned categories — stay under the title while the body scrolls (both layouts).
@@ -1908,14 +1955,6 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
 
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 14, paddingBottom: insets.bottom + (sorts.length ? 92 : 40), alignItems: wide ? 'center' : 'stretch' }}>
         <View style={[styles.drawerBody, wide && { width: bodyW }]}>
-          {/* ONE's updates about this drawer — shown when you open it */}
-          {DRAWER_NEWS[kind]?.length ? (
-            <View style={[styles.drawerUpdates, { backgroundColor: th.surface, borderColor: th.border }]}>
-              {DRAWER_NEWS[kind].map((l, idx) => (
-                <Text key={idx} style={[styles.drawerUpdateTxt, { color: idx === 0 ? th.text : th.muted }]} numberOfLines={1}>{l}</Text>
-              ))}
-            </View>
-          ) : null}
           {kind === 'main' && main && (
             main.layout === 'rows' ? (
               <View style={styles.drawerList}>
@@ -3291,7 +3330,7 @@ const styles = StyleSheet.create({
   homePinCats: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 5 },
   drawerUpdates: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, gap: 7, marginBottom: 14 },
   drawerUpdateTxt: { fontSize: 13.5, fontWeight: '600' },
-  drawerNews: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, marginTop: -6, marginBottom: 10 },
+  drawerNews: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 34, paddingRight: 18, marginTop: -8, marginBottom: 10 },
   drawerNewsDot: { width: 6, height: 6, borderRadius: 3 },
   drawerNewsTxt: { fontSize: 12.5, fontWeight: '600', flexShrink: 1 },
   shopCardWrap: { width: 118 },

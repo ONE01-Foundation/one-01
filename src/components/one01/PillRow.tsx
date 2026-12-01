@@ -26,22 +26,25 @@ export function PillRow({ th, items, value, onChange, leading, trailing, style }
     const x = posX.current[value];
     if (x != null) scRef.current?.scrollTo({ x: Math.max(0, x - 44), animated: true });
   }, [value]);
-  useEffect(() => {
+  // web edge fade: only the RIGHT edge at rest (no left smudge at the start); a gentle LEFT
+  // fade appears once you've scrolled the pills past the start
+  const applyMask = (scrolled: boolean) => {
     if (Platform.OS !== 'web') return;
     try {
       const node = (scRef.current as unknown as { getScrollableNode?: () => { style?: Record<string, string> } } | null)?.getScrollableNode?.();
-      if (node?.style) {
-        const m = 'linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 44px), transparent 100%)';
-        node.style.maskImage = m;
-        (node.style as Record<string, string>).WebkitMaskImage = m;
-      }
+      if (!node?.style) return;
+      const left = scrolled ? 'transparent 0, #000 22px' : '#000 0';
+      const m = `linear-gradient(to right, ${left}, #000 calc(100% - 40px), transparent 100%)`;
+      node.style.maskImage = m;
+      (node.style as Record<string, string>).WebkitMaskImage = m;
     } catch { /* non-web */ }
-  }, []);
+  };
+  useEffect(() => { applyMask(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const fg = th.accent === '#F9D800' ? '#000' : '#fff';
   return (
     <View style={[styles.row, style]}>
       {leading}
-      <ScrollView ref={scRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scroll} style={styles.flex}>
+      <ScrollView ref={scRef} horizontal showsHorizontalScrollIndicator={false} scrollEventThrottle={16} onScroll={(e) => applyMask(e.nativeEvent.contentOffset.x > 6)} contentContainerStyle={styles.scroll} style={styles.flex}>
         {items.map((c) => {
           const on = c.id === value;
           return (
