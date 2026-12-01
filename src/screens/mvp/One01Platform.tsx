@@ -1379,7 +1379,7 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
                   <View style={styles.bannerFooter}>
                     <View style={styles.flex}>
                       <Text style={[styles.bannerTitle, { color: th.text }]} numberOfLines={2}>{s.title}</Text>
-                      <Text style={[styles.bannerSub, { color: th.muted }]} numberOfLines={1}>{s.subtitle}</Text>
+                      <Text style={[styles.bannerSub, { color: th.mode === 'dark' ? 'rgba(255,255,255,0.82)' : th.muted }]} numberOfLines={1}>{s.subtitle}</Text>
                     </View>
                     {wide && (
                       <View style={styles.bannerCta}><Text style={styles.bannerCtaTxt}>{s.ctaLabel}</Text></View>
