@@ -26,6 +26,7 @@ import {
 import { type ShellTheme, type MarkId, NETWORK, type Person, RARITY_COLOR, levelFor } from '../../data/one01/platform';
 import { useOne01PlatformStore, livePrice, buildNotifs, labelNav, QUESTS, dailyClaimable, nextDailyAmount, dailyRewardFor, nextStreak, rewardsAvailable, DAILY_MAX_DAY, APP_SEED_BALANCES, type PlatformTx, type UserCreation, type NotifNav } from '../../stores/one01PlatformStore';
 import { tr, type Lang } from '../../data/one01/i18n';
+import { PillRow } from './PillRow';
 import { supabaseService } from '../../services/supabaseService';
 
 const PROJ_META: Record<string, { name: string; mark: MarkId }> = {
@@ -483,15 +484,14 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
             ))}
           </View>
 
-          {/* tabs */}
-          <View style={[styles.tabBar, { borderColor: th.border }]}>
-            {(['posts', 'notifs', 'about'] as const).map((tk) => (
-              <Pressable key={tk} onPress={() => setTab(tk)} style={styles.tabBtn}>
-                <Text style={[styles.tabTxt, { color: tk === tab ? th.text : th.muted }]}>{tk === 'posts' ? t('Posts') : tk === 'notifs' ? t('Notifications') : t('About')}</Text>
-                {tk === tab ? <View style={[styles.tabUnderline, { backgroundColor: th.text }]} /> : null}
-              </Pressable>
-            ))}
-          </View>
+          {/* tabs — the shared modular pill row (like home categories) */}
+          <PillRow
+            th={th}
+            style={{ marginTop: 14 }}
+            items={[{ id: 'posts', label: t('Posts') }, { id: 'notifs', label: t('Notifications') }, { id: 'about', label: t('About') }]}
+            value={tab}
+            onChange={(id) => setTab(id as 'posts' | 'notifs' | 'about')}
+          />
 
           {tab === 'notifs' && (
             <View style={{ gap: 10, marginTop: 14 }}>
@@ -1084,7 +1084,13 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, initia
 
   return (
     <View style={styles.flex}>
-      <PanelHead th={th} title="" onClose={close} />
+      {/* drawer-style header — product icon + "{Product} Wallet" on one side, ✕ on the other */}
+      <View style={styles.head}>
+        <View style={[styles.round, { backgroundColor: th.surface2 }]}>{cardMeta.mark === 'one01' ? <One01Mark size={18} color={th.text} /> : <Mark mark={cardMeta.mark} size={18} />}</View>
+        <Text style={[styles.headTitle, { color: th.text, marginLeft: 10 }]} numberOfLines={1}>{cardMeta.name} {t('Wallet')}</Text>
+        <View style={styles.flex} />
+        <Pressable onPress={close} hitSlop={10} style={[styles.round, { backgroundColor: th.surface }]}><ExitIcon size={13} color={th.text} /></Pressable>
+      </View>
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
         {/* this app's wallet card (swipe the whole sheet to move between apps) */}
         {(() => {
@@ -1138,17 +1144,14 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, initia
           </Pressable>
         )}
 
-        {/* section chips — like the home categories, for wallet sections */}
-        <View style={styles.wTabs}>
-          {([['assets', 'Assets'], ['history', 'History']] as const).map(([k, label]) => {
-            const on = section === k;
-            return (
-              <Pressable key={k} onPress={() => { haptic.select(); setSection(k); }} style={[styles.wTab, { backgroundColor: on ? (th.mode === 'dark' ? '#2A2A30' : '#E7E9ED') : 'transparent' }]}>
-                <Text style={[styles.wTabTxt, { color: on ? th.text : th.muted }]}>{t(label)}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {/* section tabs — the shared modular pill row (like home categories) */}
+        <PillRow
+          th={th}
+          style={{ marginTop: 18, marginBottom: 4 }}
+          items={[{ id: 'assets', label: t('Assets') }, { id: 'history', label: t('History') }]}
+          value={section}
+          onChange={(id) => setSection(id as 'assets' | 'history')}
+        />
 
         {section === 'assets' ? (
         <>

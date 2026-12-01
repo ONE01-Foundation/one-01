@@ -75,6 +75,7 @@ import { DetailPage, type DetailKind } from '../../components/one01/DetailPage';
 import { LivingOrb } from '../../components/one01/LivingOrb';
 import { OneChat } from '../../components/one01/OneChat';
 import { ProductWebsite } from '../../components/one01/ProductWebsite';
+import { PillRow } from '../../components/one01/PillRow';
 import { ManageSheet } from '../../components/one01/ManageSheet';
 import { SheetWindow, ProfilePage, WalletPage, SettingsPage, NetworkPage, RewardsPage } from '../../components/one01/Panels';
 import { CommandOverlay, type Command } from '../../components/one01/CommandOverlay';
@@ -1412,25 +1413,6 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   const [cat, setCat] = useState('all');
   // the home no longer remounts on an app swipe (no key) — reset the filter on switch
   useEffect(() => { setCat('all'); }, [th.homeId]);
-  // keep the active category pill in focus (scroll it into view) + fade the row's edges,
-  // just like the pill box inside a drawer page
-  const catScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const catPillX = useRef<Record<string, number>>({});
-  useEffect(() => {
-    const x = catPillX.current[cat];
-    if (x != null) catScrollRef.current?.scrollTo({ x: Math.max(0, x - 44), animated: true });
-  }, [cat]);
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    try {
-      const node = (catScrollRef.current as unknown as { getScrollableNode?: () => { style?: Record<string, string> } } | null)?.getScrollableNode?.();
-      if (node?.style) {
-        const m = 'linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 44px), transparent 100%)';
-        node.style.maskImage = m;
-        (node.style as Record<string, string>).WebkitMaskImage = m;
-      }
-    } catch { /* non-web */ }
-  }, []);
   const ventures = useOne01PlatformStore((s) => s.ventures);
   const baseItems = cat === 'all' ? home.items : home.items.filter((it) => it.cat === cat);
   // only graduated ventures ("unicorns" — reached the final stage) join the home Projects;
@@ -1522,22 +1504,16 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
           </View>
         )}
 
-        {/* categories */}
-        <View style={styles.catRow}>
-          <Pressable onPress={onOpenSearch} style={[styles.catIcon, { backgroundColor: th.surface }]}><SearchIcon size={16} color={th.muted} /></Pressable>
-          <ScrollView ref={catScrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 36 }} style={styles.flex}>
-            {home.categories.map((c) => {
-              const on = c.id === cat;
-              return (
-                <Pressable key={c.id} onLayout={(e) => { catPillX.current[c.id] = e.nativeEvent.layout.x; }} onPress={() => { haptic.select(); setCat(c.id); }} style={[styles.pill, { backgroundColor: on ? th.accent : 'transparent', borderColor: on ? 'transparent' : th.border }]}>
-                  {c.emoji ? <Text style={{ fontSize: 14 }}>{c.emoji}</Text> : null}
-                  <Text style={[styles.pillTxt, { color: on ? (th.accent === '#F9D800' ? '#000' : '#fff') : th.muted }]}>{tr(lang, c.label)}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          {wide && <View style={[styles.catIcon, { backgroundColor: th.surface }]}><FilterIcon size={16} color={th.muted} /></View>}
-        </View>
+        {/* categories — the shared modular pill row (home / drawers / wallet / profile) */}
+        <PillRow
+          th={th}
+          style={styles.catRow}
+          items={home.categories.map((c) => ({ id: c.id, label: tr(lang, c.label), emoji: c.emoji }))}
+          value={cat}
+          onChange={setCat}
+          leading={<Pressable onPress={onOpenSearch} style={[styles.catIcon, { backgroundColor: th.surface }]}><SearchIcon size={16} color={th.muted} /></Pressable>}
+          trailing={wide ? <View style={[styles.catIcon, { backgroundColor: th.surface }]}><FilterIcon size={16} color={th.muted} /></View> : undefined}
+        />
 
         {/* section header — opens the main section as a focused drawer page */}
         <Pressable onPress={() => onOpenDrawer('main')} style={({ pressed }) => [styles.sectionHead, pressed && { opacity: 0.6 }]}>
@@ -1674,6 +1650,36 @@ function scaleStat(value: string, cat: string): string {
   return `${pre}${out}${suf}${rest}`;
 }
 
+// EXPERIMENT: a rotating sub-line under each drawer, as if ONE is giving live news about it
+const DRAWER_NEWS: Record<string, string[]> = {
+  shop: ['2 new items dropped today', 'Prices moved on a few', 'Someone just grabbed a rare one'],
+  people: ['Someone you follow is live', '2 just climbed the ranks', 'New faces joined today'],
+  events: ['A new one starts soon', 'Voting just opened', 'The prize pool grew'],
+  stats: ['Activity is up today', 'A new high was set', 'Trending right now'],
+};
+function DrawerNews({ th, kind }: { th: ShellTheme; kind: DrawerKind }) {
+  const lines = DRAWER_NEWS[kind] ?? [];
+  const [i, setI] = useState(0);
+  const op = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (lines.length < 2) return;
+    const t = setInterval(() => {
+      Animated.timing(op, { toValue: 0, duration: 260, useNativeDriver: true }).start(() => {
+        setI((x) => (x + 1) % lines.length);
+        Animated.timing(op, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+      });
+    }, 5200);
+    return () => clearInterval(t);
+  }, [lines.length, op]);
+  if (!lines.length) return null;
+  return (
+    <Animated.View style={[styles.drawerNews, { opacity: op }]}>
+      <View style={[styles.drawerNewsDot, { backgroundColor: th.accent }]} />
+      <Text style={[styles.drawerNewsTxt, { color: th.muted }]} numberOfLines={1}>ONE · {lines[i]}</Text>
+    </Animated.View>
+  );
+}
+
 function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: { th: ShellTheme; extras: HomeExtras; cat: string; wide: boolean; onOpenDrawer: (k: DrawerKind) => void; onOpenShop?: (item: HomeItem) => void; lang: Lang }) {
   const shop = SHOPS[th.homeId];
   // the home category pills filter every shelf; a shelf with no match for the category hides
@@ -1687,6 +1693,7 @@ function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: 
       {shop && shopItems.length > 0 && (
         <>
           <DrawerHead th={th} kind="shop" title={tr(lang, shop.label)} count={shopItems.length} onOpen={() => onOpenDrawer('shop')} />
+          <DrawerNews th={th} kind="shop" />
           <Shelf th={th} gap={12}>
             {shopItems.map((it) => (
               <Pressable key={it.id} onPress={() => onOpenShop?.(it)} style={styles.shopCardWrap}>
@@ -1706,6 +1713,7 @@ function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: 
       {people.length > 0 && (
       <>
       <DrawerHead th={th} kind="people" title={tr(lang, extras.people.label)} count={people.length} onOpen={() => onOpenDrawer('people')} />
+      <DrawerNews th={th} kind="people" />
       <Shelf th={th} gap={10}>
         {people.map((p) => (
           <View key={p.id} style={[styles.personCard, { backgroundColor: th.surface, borderColor: th.border }]}>
@@ -1722,6 +1730,7 @@ function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: 
       {events.length > 0 && (
       <>
       <DrawerHead th={th} kind="events" title={tr(lang, extras.events.label)} count={events.length} onOpen={() => onOpenDrawer('events')} />
+      <DrawerNews th={th} kind="events" />
       <Shelf th={th} gap={12}>
         {events.map((e) => (
           <LinearGradient key={e.id} colors={e.bg ?? [`${th.glow}CC`, th.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.eventCard}>
@@ -1739,6 +1748,7 @@ function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: 
 
       {/* stats + live feed combined — values shift with the selected category */}
       <DrawerHead th={th} kind="stats" title={tr(lang, extras.stats.label)} onOpen={() => onOpenDrawer('stats')} />
+      <DrawerNews th={th} kind="stats" />
       <View style={styles.statGrid}>
         {extras.stats.tiles.map((t) => (
           <View key={t.k} style={[styles.statTile, wide && styles.statTileWide, { backgroundColor: th.surface, borderColor: th.border }]}>
@@ -3270,6 +3280,9 @@ const styles = StyleSheet.create({
   floatOrb: { position: 'absolute', top: 0, left: 0 },
   orbNudge: { position: 'absolute', top: 0, width: 180, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 9, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4 },
   orbNudgeTxt: { fontSize: 12.5, fontWeight: '700', lineHeight: 17 },
+  drawerNews: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, marginTop: -6, marginBottom: 10 },
+  drawerNewsDot: { width: 6, height: 6, borderRadius: 3 },
+  drawerNewsTxt: { fontSize: 12.5, fontWeight: '600', flexShrink: 1 },
   shopCardWrap: { width: 118 },
   shopCard: { width: 118, height: 118, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   shopEmoji: { fontSize: 52 },
