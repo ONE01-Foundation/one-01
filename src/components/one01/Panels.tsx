@@ -44,7 +44,10 @@ const CARD_META: Record<string, { mark: MarkId; name: string; accent: string }> 
   one: { mark: 'one', name: 'ONE', accent: '#2ED8A7' },
   winzi: { mark: 'winzi', name: 'Winzi', accent: '#F9D800' },
   mixstar: { mark: 'mixstar', name: 'MixStar', accent: '#8B5CF6' },
+  xit: { mark: 'xit', name: 'Xit', accent: '#1FAE69' },
+  sodex: { mark: 'sodex', name: 'Sodex', accent: '#C9A24E' },
 };
+const WALLET_APPS = ['one01', 'one', 'winzi', 'mixstar', 'xit', 'sodex'] as const;
 
 const APP_PROFILE: Record<string, { tag: string; role: string; bio: string; stat: { v: string; l: string } }> = {
   one01: { tag: 'ONE01', role: 'Maker', bio: 'Building on the shared layer — ventures, makers & the open square.', stat: { v: '3', l: 'Ventures' } },
@@ -1178,6 +1181,23 @@ export function WalletPage({ th, close, onScroll, lang, onRewards, appId, initia
           </Pressable>
         )}
 
+        {/* home-style shelf — all your app wallets at a glance */}
+        <View style={[styles.pSecHead, { marginTop: 20 }]}><Text style={[styles.pSecTitle, { color: th.text }]}>{t('Your wallets')}</Text><Text style={[styles.pSecArrow, { color: th.muted }]}>›</Text></View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingRight: 8 }}>
+          {WALLET_APPS.map((app) => {
+            const m = CARD_META[app];
+            const bal = app === 'one01' ? balance : (appBalances?.[app] ?? APP_SEED_BALANCES[app] ?? 0);
+            const on = app === curApp;
+            return (
+              <View key={app} style={[styles.wAppCard, { backgroundColor: th.surface, borderColor: on ? m.accent : th.border }]}>
+                <View style={[styles.wAppMark, { backgroundColor: DARK_TILE }]}><Mark mark={m.mark} size={22} /></View>
+                <Text style={[styles.wAppName, { color: th.text }]} numberOfLines={1}>{m.name}</Text>
+                <Text style={[styles.wAppBal, { color: th.muted }]} numberOfLines={1}>${bal.toLocaleString()}</Text>
+              </View>
+            );
+          })}
+        </ScrollView>
+
         {/* section tabs — the shared modular pill row (like home categories) */}
         <PillRow
           th={th}
@@ -1310,6 +1330,10 @@ const styles = StyleSheet.create({
   pPerson: { width: 92, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, alignItems: 'center', paddingVertical: 12, gap: 7 },
   pPersonAv: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   pPersonName: { fontSize: 12.5, fontWeight: '700' },
+  wAppCard: { width: 104, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 12, gap: 6 },
+  wAppMark: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  wAppName: { fontSize: 13.5, fontWeight: '800', marginTop: 2 },
+  wAppBal: { fontSize: 12.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
   actionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 13, paddingVertical: 14, paddingHorizontal: 15 },
   actionTxt: { fontSize: 15, fontWeight: '700' },
 
