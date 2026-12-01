@@ -99,6 +99,7 @@ import {
   type Rarity,
   HOME,
   HOME_EXTRAS,
+  SHOPS,
   SWITCHER_APPS,
   type HomeExtras,
   type ProductId,
@@ -116,7 +117,7 @@ import {
 
 type HomeId = 'one01' | ProductId;
 type Tab = 'home' | 'market' | 'create';
-type DrawerKind = 'main' | 'people' | 'events' | 'stats' | 'feed';
+type DrawerKind = 'main' | 'people' | 'events' | 'stats' | 'feed' | 'shop';
 /** Descriptor for the main-section ("Projects"/"Games"/…) focused drawer page. */
 type MainDrawer = { label: string; homeId: HomeId; items: HomeItem[]; layout: 'rows' | 'cards'; categories: HomeCategory[]; cardKind: DetailKind; onOpenItem: (item: HomeItem) => void };
 /** A platform search result (a home item or a Market listing). */
@@ -707,7 +708,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
           BEFORE the detail so a card opened from a drawer item stacks ON TOP (and closing it
           returns to the drawer, not home). */}
       {drawer && tab === 'home' && (
-        <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} onOpenPerson={(chip, role) => setPerson({ chip, role })} lang={lang} />
+        <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} onOpenPerson={(chip, role) => setPerson({ chip, role })} onOpenShop={(it) => { setDrawer(null); openDetail('market', it, homeId); }} lang={lang} />
       )}
 
       {/* detail opens as a card sheet (mobile) / a page below the nav (desktop), above the drawer.
@@ -1609,8 +1610,8 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
           </Shelf>
         )}
 
-        {/* per-product drawers: people · events · stats · live feed */}
-        {extras && <HomeDrawers th={th} extras={extras} wide={wide} onOpenDrawer={onOpenDrawer} lang={lang} />}
+        {/* per-product drawers: store · people · events · stats · live feed */}
+        {extras && <HomeDrawers th={th} extras={extras} wide={wide} onOpenDrawer={onOpenDrawer} onOpenShop={(it) => onOpen('market', it)} lang={lang} />}
       </View>
     </ScrollView>
   );
@@ -1623,6 +1624,7 @@ function drawerIcon(kind: DrawerKind, color: string, size = 23) {
     case 'people': return <UserIcon size={size} color={color} />;
     case 'events': return <EventIcon size={size - 1} color={color} />;
     case 'stats': return <StatsIcon size={size} color={color} />;
+    case 'shop': return <Text style={{ fontSize: size - 2 }}>🛍️</Text>;
     case 'feed': default: return <BoltIcon size={size} color={color} />;
   }
 }
@@ -1639,9 +1641,29 @@ function DrawerHead({ th, kind, title, count, onOpen }: { th: ShellTheme; kind: 
   );
 }
 
-function HomeDrawers({ th, extras, wide, onOpenDrawer, lang }: { th: ShellTheme; extras: HomeExtras; wide: boolean; onOpenDrawer: (k: DrawerKind) => void; lang: Lang }) {
+function HomeDrawers({ th, extras, wide, onOpenDrawer, onOpenShop, lang }: { th: ShellTheme; extras: HomeExtras; wide: boolean; onOpenDrawer: (k: DrawerKind) => void; onOpenShop?: (item: HomeItem) => void; lang: Lang }) {
+  const shop = SHOPS[th.homeId];
   return (
     <>
+      {/* store — per-product items (skins / templates / marketplace …) */}
+      {shop && (
+        <>
+          <DrawerHead th={th} kind="shop" title={tr(lang, shop.label)} count={shop.items.length} onOpen={() => onOpenDrawer('shop')} />
+          <Shelf th={th} gap={12}>
+            {shop.items.map((it) => (
+              <Pressable key={it.id} onPress={() => onOpenShop?.(it)} style={styles.shopCardWrap}>
+                <LinearGradient colors={it.bg ?? [DARK_TILE, '#0B0B0D']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.shopCard}>
+                  <Text style={styles.shopEmoji} allowFontScaling={false}>{it.emoji}</Text>
+                  {it.priceLabel ? <View style={styles.shopPrice}><Text style={styles.shopPriceTxt}>{it.priceLabel}</Text></View> : null}
+                </LinearGradient>
+                <Text style={[styles.shopName, { color: th.text }]} numberOfLines={1}>{it.title}</Text>
+                <Text style={[styles.shopSub, { color: th.muted }]} numberOfLines={1}>{it.subtitle}</Text>
+              </Pressable>
+            ))}
+          </Shelf>
+        </>
+      )}
+
       {/* people */}
       <DrawerHead th={th} kind="people" title={tr(lang, extras.people.label)} count={extras.people.items.length} onOpen={() => onOpenDrawer('people')} />
       <Shelf th={th} gap={10}>
@@ -1703,6 +1725,7 @@ const STAT_RANGES: HomeCategory[] = [
 function drawerSorts(kind: DrawerKind): { id: string; label: string; emoji?: string }[] {
   switch (kind) {
     case 'main': return [{ id: 'featured', label: 'Featured' }, { id: 'new', label: 'New', emoji: '🆕' }, { id: 'hot', label: 'Hot', emoji: '🔥' }, { id: 'top', label: 'Top', emoji: '⭐' }];
+    case 'shop': return [{ id: 'featured', label: 'Featured' }, { id: 'new', label: 'New', emoji: '🆕' }, { id: 'hot', label: 'Popular', emoji: '🔥' }, { id: 'top', label: 'Rare', emoji: '💎' }];
     case 'people': return [{ id: 'featured', label: 'Suggested' }, { id: 'new', label: 'New', emoji: '🆕' }, { id: 'active', label: 'Active', emoji: '🟢' }, { id: 'top', label: 'Top', emoji: '⭐' }];
     case 'events': return [{ id: 'featured', label: 'Upcoming' }, { id: 'live', label: 'Live', emoji: '🔴' }, { id: 'hot', label: 'Hot', emoji: '🔥' }, { id: 'new', label: 'New', emoji: '🆕' }];
     default: return [];
@@ -1742,17 +1765,19 @@ function DrawerFilterBar({ th, lang, sorts, sort, setSort, bottomInset, wide, bo
   );
 }
 
-function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBack, onScroll, onSearch, onOpenPerson, lang }: { th: ShellTheme; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; wide?: boolean; topPad?: number; onBack: () => void; onScroll?: (e: import('react-native').NativeSyntheticEvent<import('react-native').NativeScrollEvent>) => void; onSearch?: () => void; onOpenPerson?: (chip: PersonChip, role: string) => void; lang: Lang }) {
+function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBack, onScroll, onSearch, onOpenPerson, onOpenShop, lang }: { th: ShellTheme; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; wide?: boolean; topPad?: number; onBack: () => void; onScroll?: (e: import('react-native').NativeSyntheticEvent<import('react-native').NativeScrollEvent>) => void; onSearch?: () => void; onOpenPerson?: (chip: PersonChip, role: string) => void; onOpenShop?: (item: HomeItem) => void; lang: Lang }) {
   const insets = useSafeAreaInsets();
   const { width: winW } = useWindowDimensions();
   const bodyW = Math.min(winW - 88, 980);
   const [cat, setCat] = useState('all');
   // category pills come from the main drawer, or (for the extra drawers) the section's own
   // categories — so People/Events drawers filter by content too, not just the main list
+  const shop = SHOPS[th.homeId];
   const cats: HomeCategory[] =
     kind === 'main' ? (main?.categories ?? [])
       : kind === 'people' ? (extras.people.categories ?? [])
       : kind === 'events' ? (extras.events.categories ?? [])
+      : kind === 'shop' ? (shop?.categories ?? [])
       : kind === 'stats' ? STAT_RANGES
       : [];
   const sorts = drawerSorts(kind);
@@ -1784,7 +1809,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
       onPanResponderTerminationRequest: () => false,
     }),
   ).current;
-  const rawTitle = kind === 'main' ? (main?.label ?? '') : kind === 'people' ? extras.people.label : kind === 'events' ? extras.events.label : kind === 'stats' ? extras.stats.label : extras.feed.label;
+  const rawTitle = kind === 'main' ? (main?.label ?? '') : kind === 'people' ? extras.people.label : kind === 'events' ? extras.events.label : kind === 'shop' ? (shop?.label ?? '') : kind === 'stats' ? extras.stats.label : extras.feed.label;
   const title = tr(lang, rawTitle);
 
   const headIcon = kind === 'main' ? <MainSectionIcon homeId={main?.homeId ?? 'one01'} color={th.text} size={22} /> : drawerIcon(kind, th.text, 22);
@@ -1906,6 +1931,20 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
             </View>
           )}
 
+          {kind === 'shop' && shop && (
+            <View style={styles.drawerCardGrid}>
+              {applySort(shop.items.filter((it) => cat === 'all' || it.cat === cat), sort).map((it) => (
+                <Pressable key={it.id} onPress={() => { haptic.select(); onOpenShop?.(it); }} style={[styles.drawerCardWrap, wide && styles.drawerCardWrapWide]}>
+                  <LinearGradient colors={it.bg ?? ['#333', '#111']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.drawerArtCard}>
+                    <Text style={styles.artEmoji}>{it.emoji}</Text>
+                    {it.priceLabel ? <View style={styles.shopPrice}><Text style={styles.shopPriceTxt}>{it.priceLabel}</Text></View> : null}
+                    <View style={styles.artFooter}><Text style={styles.artTitle} numberOfLines={1}>{it.title}</Text></View>
+                  </LinearGradient>
+                </Pressable>
+              ))}
+            </View>
+          )}
+
           {kind === 'events' && (
             <View style={styles.drawerList}>
               {applySort(extras.events.items.filter((e) => cat === 'all' || e.cat === cat), sort).map((e) => (
@@ -1974,7 +2013,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
   );
 }
 
-function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearch, onOpenPerson, lang }: { th: ShellTheme; wide: boolean; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; topInset: number; onBack: () => void; onSearch?: () => void; onOpenPerson?: (chip: PersonChip, role: string) => void; lang: Lang }) {
+function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearch, onOpenPerson, onOpenShop, lang }: { th: ShellTheme; wide: boolean; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; topInset: number; onBack: () => void; onSearch?: () => void; onOpenPerson?: (chip: PersonChip, role: string) => void; onOpenShop?: (item: HomeItem) => void; lang: Lang }) {
   const { height: winH } = useWindowDimensions();
   const sheetTop = topInset; // open up to the clock bar, like profile/wallet
   const sheetH = winH - sheetTop;
@@ -2032,7 +2071,7 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearc
   if (wide) {
     return (
       <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg, paddingTop: topInset + DESKTOP_NAV_H }]}>
-        <DrawerContent th={th} wide kind={kind} extras={extras} main={main} topPad={20} onBack={onBack} onSearch={onSearch} onOpenPerson={onOpenPerson} lang={lang} />
+        <DrawerContent th={th} wide kind={kind} extras={extras} main={main} topPad={20} onBack={onBack} onSearch={onSearch} onOpenPerson={onOpenPerson} onOpenShop={onOpenShop} lang={lang} />
       </View>
     );
   }
@@ -2048,7 +2087,7 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearc
       </Pressable>
       <Animated.View {...pan.panHandlers} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} style={[styles.detailSheet, { top: sheetTop, height: sheetH, backgroundColor: th.bg, transform: [{ translateY: ty }] }]}>
         <View style={styles.detailDrag}><View style={[styles.detailGrab, { backgroundColor: th.border }]} /></View>
-        <DrawerContent th={th} kind={kind} extras={extras} main={main} onBack={close} onScroll={onDrawerScroll} onSearch={onSearch} onOpenPerson={onOpenPerson} lang={lang} />
+        <DrawerContent th={th} kind={kind} extras={extras} main={main} onBack={close} onScroll={onDrawerScroll} onSearch={onSearch} onOpenPerson={onOpenPerson} onOpenShop={onOpenShop} lang={lang} />
       </Animated.View>
     </View>
   );
@@ -3185,6 +3224,13 @@ const styles = StyleSheet.create({
   floatOrb: { position: 'absolute', top: 0, left: 0 },
   orbNudge: { position: 'absolute', top: 0, width: 180, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 9, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4 },
   orbNudgeTxt: { fontSize: 12.5, fontWeight: '700', lineHeight: 17 },
+  shopCardWrap: { width: 118 },
+  shopCard: { width: 118, height: 118, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  shopEmoji: { fontSize: 52 },
+  shopPrice: { position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  shopPriceTxt: { color: '#fff', fontSize: 11.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  shopName: { fontSize: 13.5, fontWeight: '800', marginTop: 8 },
+  shopSub: { fontSize: 12, marginTop: 1 },
   banner: { height: 186, borderRadius: 22, padding: 20, marginRight: 12, justifyContent: 'space-between', overflow: 'hidden' },
   bannerArt: { position: 'absolute', right: 14, top: 6, fontSize: 82, lineHeight: 96, opacity: 0.97, transform: [{ rotate: '-7deg' }], textShadowColor: 'rgba(0,0,0,0.33)', textShadowOffset: { width: 0, height: 7 }, textShadowRadius: 16 },
   bannerBadge: { alignSelf: 'flex-start', backgroundColor: '#33E17A', borderRadius: 7, paddingHorizontal: 9, paddingVertical: 3 },

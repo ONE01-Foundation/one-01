@@ -889,6 +889,75 @@ export const KNOWLEDGE: Record<string, KnowledgeCard> = {
  * Below the main section each home shows extra "drawers": People, Events, Stats, and a
  * live-cycling Feed — content tuned to how each product is used. */
 
+/* ───────────────────────────── Store (per-product items drawer) ─────────────────────────────
+ * A home drawer of things you can get, tuned to each product: skins in Winzi, website/brand
+ * templates in ONE01, real-world goods (cars, sofas…) in ONE, passes in MixStar, etc. Items
+ * are HomeItems with a priceLabel, opened as a market detail (Get · ⟡). */
+export interface ShopSection { label: string; categories?: HomeCategory[]; items: HomeItem[]; }
+
+export const SHOPS: Partial<Record<'one01' | ProductId, ShopSection>> = {
+  winzi: {
+    label: 'Skins',
+    categories: [{ id: 'all', label: 'All' }, { id: 'avatars', label: 'Avatars', emoji: '🧑‍🚀' }, { id: 'emotes', label: 'Emotes', emoji: '💃' }, { id: 'rare', label: 'Rare', emoji: '💎' }],
+    items: [
+      { id: 'sk_cyber', title: 'Cyber Boy', subtitle: 'Rare avatar', emoji: '🤖', bg: ['#1E3A8A', '#0F1F4D'], cat: 'avatars', priceLabel: '◎345', blurb: 'A rare Winzi avatar skin. Equip it in any match — limited supply.' },
+      { id: 'sk_cat', title: 'Cat Girl', subtitle: 'Epic avatar', emoji: '🐱', bg: ['#6D28D9', '#2E1065'], cat: 'avatars', priceLabel: '◎500', blurb: 'An epic avatar skin. Flex it on the leaderboard.' },
+      { id: 'sk_king', title: 'Cisaers', subtitle: 'Legendary', emoji: '👑', bg: ['#B45309', '#5C2A06'], cat: 'rare', priceLabel: '◎760', blurb: 'Legendary skin — one of the rarest on Winzi.' },
+      { id: 'sk_elf', title: 'Elfa Quin', subtitle: 'Rare avatar', emoji: '🧝', bg: ['#065F46', '#032A20'], cat: 'avatars', priceLabel: '◎215', blurb: 'A rare elf avatar. Collectible and tradable.' },
+      { id: 'sk_ninja', title: 'Shadow', subtitle: 'Epic avatar', emoji: '🥷', bg: ['#1F2937', '#0B0F19'], cat: 'rare', priceLabel: '◎480', blurb: 'Move in silence. Epic ninja skin.' },
+      { id: 'sk_wave', title: 'Victory Wave', subtitle: 'Emote', emoji: '👋', bg: ['#9A3412', '#431407'], cat: 'emotes', priceLabel: '◎90', blurb: 'An emote to taunt after a win.' },
+    ],
+  },
+  one01: {
+    label: 'Templates',
+    categories: [{ id: 'all', label: 'All' }, { id: 'sites', label: 'Websites', emoji: '🌐' }, { id: 'apps', label: 'Apps', emoji: '📱' }, { id: 'brand', label: 'Branding', emoji: '🎨' }],
+    items: [
+      { id: 'tp_landing', title: 'Landing Kit', subtitle: 'Website template', emoji: '🌐', bg: ['#1E40AF', '#0F1F4D'], cat: 'sites', priceLabel: '◎240', blurb: 'A ready landing page for your venture — hero, sections, footer. Buy once, edit in ONE01.' },
+      { id: 'tp_app', title: 'App Starter', subtitle: 'Mobile template', emoji: '📱', bg: ['#4C1D95', '#2A1065'], cat: 'apps', priceLabel: '◎380', blurb: 'A mobile app shell to launch on — auth, wallet, home.' },
+      { id: 'tp_brand', title: 'Brand Pack', subtitle: 'Logo + colors', emoji: '🎨', bg: ['#9D174D', '#4A0E27'], cat: 'brand', priceLabel: '◎160', blurb: 'Logo, palette, and assets for a new venture.' },
+      { id: 'tp_store', title: 'Store Template', subtitle: 'Sell online', emoji: '🏪', bg: ['#065F46', '#032A20'], cat: 'sites', priceLabel: '◎300', blurb: 'A storefront template wired to the ONE01 wallet.' },
+      { id: 'tp_deck', title: 'Pitch Deck', subtitle: 'Investor deck', emoji: '📑', bg: ['#374151', '#1F2937'], cat: 'brand', priceLabel: '◎90', blurb: 'A clean investor deck to share and raise.' },
+    ],
+  },
+  one: {
+    label: 'Marketplace',
+    categories: [{ id: 'all', label: 'All' }, { id: 'vehicles', label: 'Vehicles', emoji: '🚗' }, { id: 'home', label: 'Home', emoji: '🛋️' }, { id: 'tech', label: 'Tech', emoji: '🔌' }],
+    items: [
+      { id: 'mk_car', title: 'Family car', subtitle: '2019 · verified seller', emoji: '🚗', bg: ['#1E40AF', '#0F1F4D'], cat: 'vehicles', priceLabel: '◎42000', blurb: 'A used family car from a verified ONE. Your ONE handles the paperwork and transfer.' },
+      { id: 'mk_sofa', title: 'Sofa', subtitle: 'Like new', emoji: '🛋️', bg: ['#7C2D12', '#3B1206'], cat: 'home', priceLabel: '◎1200', blurb: 'A like-new three-seater. Delivery arranged through ONE.' },
+      { id: 'mk_apt', title: 'Studio rent', subtitle: 'City center', emoji: '🏠', bg: ['#065F46', '#032A20'], cat: 'home', priceLabel: '◎3500', blurb: 'A studio to rent — ONE handles the lease and deposit disclosure.' },
+      { id: 'mk_fridge', title: 'Fridge', subtitle: 'Energy A', emoji: '🧊', bg: ['#0E7490', '#073947'], cat: 'tech', priceLabel: '◎900', blurb: 'An efficient fridge from a trusted seller.' },
+      { id: 'mk_bike', title: 'E-bike', subtitle: 'Barely used', emoji: '🚲', bg: ['#4A044E', '#240127'], cat: 'vehicles', priceLabel: '◎2100', blurb: 'A barely-used e-bike. ONE arranges the handover.' },
+    ],
+  },
+  mixstar: {
+    label: 'Passes',
+    categories: [{ id: 'all', label: 'All' }, { id: 'passes', label: 'Passes', emoji: '🎟️' }, { id: 'chars', label: 'Characters', emoji: '🎭' }, { id: 'merch', label: 'Merch', emoji: '👕' }],
+    items: [
+      { id: 'ms_season', title: 'Season Pass', subtitle: 'All shows', emoji: '🎟️', bg: ['#6D28D9', '#2E1065'], cat: 'passes', priceLabel: '◎150', blurb: 'Vote and watch across every MixStar show this season.' },
+      { id: 'ms_star', title: 'Custom star', subtitle: 'Your AI contestant', emoji: '🎭', bg: ['#9D174D', '#4A0E27'], cat: 'chars', priceLabel: '◎400', blurb: 'Design your own AI contestant and enter it into a show.' },
+      { id: 'ms_tee', title: 'Show tee', subtitle: 'Limited', emoji: '👕', bg: ['#1F2937', '#0B0F19'], cat: 'merch', priceLabel: '◎80', blurb: 'Limited show merch, shipped to you.' },
+    ],
+  },
+  xit: {
+    label: 'Collectibles',
+    categories: [{ id: 'all', label: 'All' }, { id: 'art', label: 'Art', emoji: '🖼️' }, { id: 'memes', label: 'Memes', emoji: '😂' }],
+    items: [
+      { id: 'xc_jacket', title: 'Jacket #1', subtitle: '1 of 100', emoji: '🧥', bg: ['#14532D', '#0A2A17'], cat: 'art', priceLabel: '◎600', blurb: 'A numbered collectible from the JACKET drop.' },
+      { id: 'xc_frog', title: 'Frog OG', subtitle: 'Rare', emoji: '🐸', bg: ['#166534', '#0A2A17'], cat: 'memes', priceLabel: '◎250', blurb: 'An OG meme collectible on Xit.' },
+    ],
+  },
+  sodex: {
+    label: 'Library',
+    categories: [{ id: 'all', label: 'All' }, { id: 'courses', label: 'Courses', emoji: '🎓' }, { id: 'books', label: 'Books', emoji: '📕' }],
+    items: [
+      { id: 'sd_course', title: 'Relativity 101', subtitle: '6 lessons', emoji: '🎓', bg: ['#1E40AF', '#0F1F4D'], cat: 'courses', priceLabel: '◎120', blurb: 'A guided course on Einstein and relativity.' },
+      { id: 'sd_book', title: 'On Abraham', subtitle: 'Collected', emoji: '📕', bg: ['#4A044E', '#240127'], cat: 'books', priceLabel: '◎60', blurb: 'Collected sources and interpretations on Abraham.' },
+      { id: 'sd_cert', title: 'Teacher cert', subtitle: 'Verified', emoji: '📜', bg: ['#065F46', '#032A20'], cat: 'courses', priceLabel: '◎200', blurb: 'Get verified to teach paid sessions on Sodex.' },
+    ],
+  },
+};
+
 export interface PersonChip { id: string; emoji: string; name: string; meta: string; cat?: string; }
 export interface EventChip { id: string; emoji: string; title: string; meta: string; bg?: [string, string]; live?: boolean; cat?: string; }
 export interface StatTile { k: string; label: string; value: string; delta?: string; }
