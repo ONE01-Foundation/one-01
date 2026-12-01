@@ -68,6 +68,16 @@ const HE: Record<string, string> = {
   'Advance to': 'קדם ל-', 'Pitch deck kit': 'ערכת מצגת', 'Buy in the Market': 'קנה בשוק',
   'View in Projects': 'צפה בפרויקטים', 'No ventures yet — launch one above.': 'אין עדיין מיזמים — השק אחד למעלה.',
   'Your ventures': 'המיזמים שלך', 'View venture': 'צפה במיזם',
+  // manage / add-ons (ONE01 back office)
+  Manage: 'ניהול', 'Add-ons': 'תוספים', Installed: 'מותקנים', Add: 'הוסף', Edit: 'ערוך', Soon: 'בקרוב',
+  'News Banner': 'באנר חדשות', Marketplace: 'מרקטפלייס', 'Pitch deck': 'מצגת משקיעים', 'Branding kit': 'ערכת מיתוג',
+  'Edit the slides on your home': 'ערוך את השקפים בבית שלך', 'List templates & items': 'פרסם תבניות ופריטים',
+  'Investor deck to share': 'מצגת משקיעים לשיתוף', 'Logo, colors & assets': 'לוגו, צבעים ונכסים',
+  'Add tools that manage what your live product shows. Installed tools edit the real thing.': 'הוסף כלים שמנהלים את מה שהמוצר החי שלך מציג. כלים מותקנים עורכים את הדבר האמיתי.',
+  'Live preview': 'תצוגה חיה', Slides: 'שקפים', 'Add slide': 'הוסף שקף', 'Reset to default': 'אפס לברירת מחדל',
+  Badge: 'תווית', Headline: 'כותרת', Text: 'טקסט', Button: 'כפתור', Icon: 'אייקון',
+  Publish: 'פרסם', Published: 'פורסם', 'Published — live on': 'פורסם — חי ב-', 'Remove add-on': 'הסר תוסף',
+  'Supporting text for this slide.': 'טקסט משנה לשקף הזה.', 'No slides — add one below.': 'אין שקפים — הוסף אחד למטה.',
   // search
   Search: 'חיפוש', Cancel: 'ביטול', 'No results': 'אין תוצאות',
   'Search games, projects, listings…': 'חיפוש משחקים, פרויקטים, פריטים…',

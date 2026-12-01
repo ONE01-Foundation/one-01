@@ -195,7 +195,7 @@ function PreviewShot({ grad, emoji, mark }: { grad: [string, string]; emoji?: st
   );
 }
 
-export function DetailPage({ th, kind, item, onBack, onPrimary, wide = false, topPad = 0, onScroll, onToast }: { th: ShellTheme; kind: DetailKind; item: HomeItem; onBack: () => void; onPrimary: () => void; wide?: boolean; topPad?: number; onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void; onToast?: (m: string) => void }) {
+export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide = false, topPad = 0, onScroll, onToast }: { th: ShellTheme; kind: DetailKind; item: HomeItem; onBack: () => void; onPrimary: () => void; onManage?: (productId: 'one' | 'winzi' | 'mixstar') => void; wide?: boolean; topPad?: number; onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void; onToast?: (m: string) => void }) {
   const insets = useSafeAreaInsets();
   const accent = item.product ? PRODUCTS[item.product].accent : th.accent;
   const accentFg = accent === '#F9D800' ? '#000' : '#fff';
@@ -335,6 +335,20 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, wide = false, to
           ))}
         </View>
 
+        {/* manage — the owner's admin entry: opens the product's add-ons (News Banner, …) */}
+        {kind === 'project' && item.product && onManage && (
+          <View style={styles.sectionPad}>
+            <Pressable onPress={() => onManage(item.product!)} style={({ pressed }) => [styles.manageBtn, { backgroundColor: th.surface, borderColor: th.border }, pressed && { opacity: 0.85 }]}>
+              <Text style={styles.manageEmoji}>🛠️</Text>
+              <View style={styles.flex}>
+                <Text style={[styles.manageTitle, { color: th.text }]}>Manage this product</Text>
+                <Text style={[styles.manageSub, { color: th.muted }]}>Edit the news banner & add-ons — live</Text>
+              </View>
+              <Text style={[styles.manageChev, { color: th.muted }]}>›</Text>
+            </Pressable>
+          </View>
+        )}
+
         {/* invest panel (ONE01 projects behave like shares) */}
         {kind === 'project' && (
           <View style={styles.sectionPad}>
@@ -473,6 +487,11 @@ const styles = StyleSheet.create({
 
   secTitle: { fontSize: 19, fontWeight: '800', paddingHorizontal: 18, marginTop: 26, marginBottom: 12 },
   sectionPad: { paddingHorizontal: 18, marginTop: 24 },
+  manageBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 13 },
+  manageEmoji: { fontSize: 22 },
+  manageTitle: { fontSize: 15, fontWeight: '700' },
+  manageSub: { fontSize: 12.5, marginTop: 2 },
+  manageChev: { fontSize: 22, fontWeight: '600' },
   secRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   liveTag: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   liveTagDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#22c55e' },

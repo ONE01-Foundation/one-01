@@ -11,6 +11,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 import { storage } from '../utils/session';
+import type { ShellHero } from '../data/one01/platform';
 
 const platStorage: StateStorage = {
   getItem: async (name) => (await storage.getItem(name)) ?? null,
@@ -208,6 +209,10 @@ interface One01PlatformState {
   ventures: Venture[];
   /** Kit items a venture owns (ventureId → kit ids), bought from its page. */
   ventureKits: Record<string, string[]>;
+  /** Per-product news-banner overrides edited via the News Banner add-on (productId → slides). */
+  bannerSlides: Record<string, ShellHero[]>;
+  /** Add-ons installed per product/venture (entityId → addon ids). */
+  productAddons: Record<string, string[]>;
   /** ONE01 shell appearance (products keep their own dark theme). */
   appearance: 'light' | 'dark';
   /** UI language. */
@@ -272,6 +277,12 @@ interface One01PlatformState {
   advanceVenture: (id: string, cost: number) => void;
   /** Attach a bought kit item to a venture (funding boost + recorded spend). */
   buyVentureKit: (ventureId: string, kitId: string, boost: number, price: number) => void;
+  /** Replace a product's news-banner slides (News Banner add-on). Empty array clears the override. */
+  setBannerSlides: (productId: string, slides: ShellHero[]) => void;
+  /** Install an add-on onto a product/venture. */
+  installAddon: (entityId: string, addonId: string) => void;
+  /** Remove an add-on from a product/venture. */
+  removeAddon: (entityId: string, addonId: string) => void;
   resetDemo: () => void;
 }
 
@@ -351,6 +362,8 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
       creations: [],
       ventures: [],
       ventureKits: {},
+      bannerSlides: {},
+      productAddons: {},
       appearance: 'light',
       lang: 'en',
       notifsSeenAt: 0,
@@ -543,7 +556,29 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
           };
         }),
 
-      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, appBalances: { ...APP_SEED_BALANCES }, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
+      setBannerSlides: (productId, slides) =>
+        set((s) => {
+          const next = { ...s.bannerSlides };
+          if (!slides.length) delete next[productId];
+          else next[productId] = slides;
+          return { bannerSlides: next };
+        }),
+
+      installAddon: (entityId, addonId) =>
+        set((s) => {
+          const owned = s.productAddons[entityId] ?? [];
+          if (owned.includes(addonId)) return {};
+          return { productAddons: { ...s.productAddons, [entityId]: [...owned, addonId] } };
+        }),
+
+      removeAddon: (entityId, addonId) =>
+        set((s) => {
+          const owned = s.productAddons[entityId] ?? [];
+          if (!owned.includes(addonId)) return {};
+          return { productAddons: { ...s.productAddons, [entityId]: owned.filter((a) => a !== addonId) } };
+        }),
+
+      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, appBalances: { ...APP_SEED_BALANCES }, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, bannerSlides: {}, productAddons: {}, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
     }),
     { name: 'one01_platform_v1', version: 1, storage: createJSONStorage(() => platStorage) },
   ),

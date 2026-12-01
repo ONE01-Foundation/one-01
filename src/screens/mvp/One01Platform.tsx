@@ -70,6 +70,7 @@ import { ProductOnboarding } from '../../components/one01/ProductOnboarding';
 import { ProfileSetup, type AuthPrefill } from '../../components/one01/ProfileSetup';
 import { supabaseService, type AuthedUser } from '../../services/supabaseService';
 import { DetailPage, type DetailKind } from '../../components/one01/DetailPage';
+import { ManageSheet } from '../../components/one01/ManageSheet';
 import { SheetWindow, ProfilePage, WalletPage, SettingsPage, NetworkPage, RewardsPage } from '../../components/one01/Panels';
 import { CommandOverlay, type Command } from '../../components/one01/CommandOverlay';
 import { MiniPlayer, type PlayKind } from '../../components/one01/MiniPlay';
@@ -269,6 +270,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const [play, setPlay] = useState<{ kind: PlayKind; item: HomeItem } | null>(null);
   const [drawer, setDrawer] = useState<{ kind: DrawerKind } | null>(null);
   const [ventureId, setVentureId] = useState<string | null>(null);
+  const [manageId, setManageId] = useState<ProductId | null>(null);
   const [bannerSlide, setBannerSlide] = useState<ShellHero | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   // AI command bar (hold the logo to talk / flick it up to type) + a deposit amount to
@@ -689,7 +691,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
 
       {/* detail opens as a card sheet (mobile) / a page below the nav (desktop), above the drawer */}
       {detail && (
-        <DetailOverlay th={th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onToast={showToast} />
+        <DetailOverlay th={th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onManage={(pid) => setManageId(pid)} onToast={showToast} />
       )}
 
       {/* desktop: keep the product's top nav floating ABOVE the open drawer/detail page (those
@@ -759,6 +761,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       </SheetWindow>
       <SheetWindow visible={!!ventureId} wide={wide} th={th} onClose={() => setVentureId(null)}>
         {(close, onScroll) => <VentureSheet ventureId={ventureId} th={th} lang={lang} close={close} onScroll={onScroll} onToast={showToast} onOpenMarket={() => { close(); setTab('market'); }} />}
+      </SheetWindow>
+      <SheetWindow visible={!!manageId} wide={wide} tall th={th} onClose={() => setManageId(null)}>
+        {(close, onScroll) => (manageId ? <ManageSheet productId={manageId} th={th} lang={lang} close={close} onScroll={onScroll} onToast={showToast} /> : null)}
       </SheetWindow>
       <AppSwitcher visible={sheet === 'switch'} wide={wide} th={th} current={homeId} onClose={() => setSheet(null)} onPick={pickApp} />
       <ExternalModal app={externalApp} onClose={() => setExternalApp(null)} />
@@ -1209,7 +1214,9 @@ function Shelf({ th, gap = 12, children }: { th: ShellTheme; gap?: number; child
 function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpenBanner, onOpenSearch, onOpenVenture, lang, vScrollRef, onVScroll }: { th: ShellTheme; wide: boolean; topPad: number; bottomPad: number; onOpen: (kind: DetailKind, item: HomeItem) => void; onOpenDrawer: (k: DrawerKind) => void; onOpenBanner: (s: ShellHero) => void; onOpenSearch: () => void; onOpenVenture?: (id: string) => void; lang: Lang; vScrollRef?: (r: React.ComponentRef<typeof ScrollView> | null) => void; onVScroll?: (y: number) => void }) {
   const home = HOME[th.homeId];
   const extras = HOME_EXTRAS[th.homeId];
-  const slides = FEATURED_SLIDES[th.homeId] ?? FEATURED_SLIDES.one01;
+  // a product's News Banner add-on (managed in ONE01) overrides the default slides, live
+  const bannerOverrides = useOne01PlatformStore((s) => s.bannerSlides);
+  const slides = bannerOverrides[th.homeId] ?? FEATURED_SLIDES[th.homeId] ?? FEATURED_SLIDES.one01;
   const { width } = useWindowDimensions();
   const colW = wide ? Math.min(width - 88, 980) : Math.min(width, 600) - 36;
   const [cat, setCat] = useState('all');
@@ -2664,7 +2671,7 @@ function ExternalModal({ app, onClose }: { app: EcosystemApp | null; onClose: ()
   );
 }
 
-function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onToast }: { th: ShellTheme; wide: boolean; kind: DetailKind; item: HomeItem; topInset: number; onBack: () => void; onPrimary: () => void; onToast?: (m: string) => void }) {
+function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onManage, onToast }: { th: ShellTheme; wide: boolean; kind: DetailKind; item: HomeItem; topInset: number; onBack: () => void; onPrimary: () => void; onManage?: (productId: 'one' | 'winzi' | 'mixstar') => void; onToast?: (m: string) => void }) {
   const { height: winH } = useWindowDimensions();
   const sheetTop = topInset + 74;
   const sheetH = winH - sheetTop;
@@ -2715,7 +2722,7 @@ function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onTo
   if (wide) {
     return (
       <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg, paddingTop: topInset + DESKTOP_NAV_H }]}>
-        <DetailPage th={th} wide kind={kind} item={item} topPad={20} onBack={onBack} onPrimary={onPrimary} onToast={onToast} />
+        <DetailPage th={th} wide kind={kind} item={item} topPad={20} onBack={onBack} onPrimary={onPrimary} onManage={onManage} onToast={onToast} />
       </View>
     );
   }
@@ -2732,7 +2739,7 @@ function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onTo
         <View style={styles.detailDrag}>
           <View style={[styles.detailGrab, { backgroundColor: th.border }]} />
         </View>
-        <DetailPage th={th} kind={kind} item={item} onBack={close} onPrimary={onPrimary} onToast={onToast} onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; }} />
+        <DetailPage th={th} kind={kind} item={item} onBack={close} onPrimary={onPrimary} onManage={onManage} onToast={onToast} onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; }} />
       </Animated.View>
     </View>
   );
