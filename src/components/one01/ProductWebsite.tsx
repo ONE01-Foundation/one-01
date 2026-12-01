@@ -11,12 +11,29 @@
  * Themed from the product's own dark canvas + accent. Responsive (two-column on wide,
  * stacked on phone). Content lives in WEBSITES and is meant to become editable later.
  */
-import React, { useRef } from 'react';
-import { View, Text, StyleSheet, Pressable, Animated, useWindowDimensions } from 'react-native';
+import React, { useRef, useId } from 'react';
+import { View, Text, StyleSheet, Pressable, Animated, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Defs, RadialGradient, Stop, Rect } from 'react-native-svg';
 import { OneMark, WinziMark, MixStarMark, XitMark, SodexMark, One01Mark, ExitIcon } from './brand';
 import { PRODUCTS, type ProductId, type MarkId } from '../../data/one01/platform';
+
+/** A soft radial brand glow (unique gradient id per instance — web shares the SVG DOM). */
+function Glow({ color, w, h, cx = '50%', cy = '50%', r = '50%', opacity = 0.25, style }: { color: string; w: number; h: number; cx?: string; cy?: string; r?: string; opacity?: number; style?: StyleProp<ViewStyle> }) {
+  const id = `glow-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  return (
+    <Svg width={w} height={h} style={[{ position: 'absolute' }, style]} pointerEvents="none">
+      <Defs>
+        <RadialGradient id={id} cx={cx} cy={cy} r={r}>
+          <Stop offset="0" stopColor={color} stopOpacity={String(opacity)} />
+          <Stop offset="1" stopColor={color} stopOpacity="0" />
+        </RadialGradient>
+      </Defs>
+      <Rect width={w} height={h} fill={`url(#${id})`} />
+    </Svg>
+  );
+}
 
 function Mark({ mark, size }: { mark: MarkId; size: number }) {
   switch (mark) {
@@ -154,6 +171,7 @@ export function ProductWebsite({ productId, onClose }: { productId: ProductId; o
       >
         {/* ── hero ── */}
         <View style={[styles.hero, { height: heroH, width }]}>
+          <Glow color={accent} w={width} h={Math.round(heroH * 0.75)} cx="50%" cy="28%" r="55%" opacity={0.22} style={{ top: 0 }} />
           {site.heroArt.slice(0, artCount).map((emoji, i) => {
             const pos = ART_POS[i] ?? ART_POS[0];
             return <Text key={i} style={[styles.heroArt, { top: pos.top as unknown as number, left: pos.left as unknown as number, fontSize: pos.size, transform: [{ rotate: pos.rot }] }]} allowFontScaling={false}>{emoji}</Text>;
@@ -214,6 +232,7 @@ export function ProductWebsite({ productId, onClose }: { productId: ProductId; o
 
         {/* ── footer ── */}
         <View style={styles.footer}>
+          <Glow color={accent} w={300} h={260} opacity={0.33} style={{ top: -70, left: '50%', marginLeft: -150 }} />
           <Mark mark={p.mark} size={30} />
           <View style={styles.footLinks}>
             {site.footer.map((l) => <Text key={l} style={[styles.footLink, { color: c.muted }]}>{l}</Text>)}

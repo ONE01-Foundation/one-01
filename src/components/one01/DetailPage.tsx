@@ -68,6 +68,19 @@ function MiniChart({ series, color, h = 58 }: { series: number[]; color: string;
   );
 }
 
+/* a product's @handle from its name, e.g. "ONE Pay" → "onepay" */
+function linkHandle(name: string): string { return name.toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+/* one outward link chip (website / socials) on a product detail */
+function LinkChip({ th, accent, accentFg, emoji, label, primary, onPress }: { th: ShellTheme; accent: string; accentFg: string; emoji: string; label: string; primary?: boolean; onPress?: () => void }) {
+  return (
+    <Pressable onPress={() => { haptic.select(); onPress?.(); }} style={({ pressed }) => [styles.linkChip, primary ? { backgroundColor: accent, borderColor: accent } : { backgroundColor: th.surface, borderColor: th.border }, pressed && { opacity: 0.8 }]}>
+      <Text style={styles.linkEmoji} allowFontScaling={false}>{emoji}</Text>
+      <Text style={[styles.linkTxt, { color: primary ? accentFg : th.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /* ─────────────────────────── token market helpers (Xit) ─────────────────────────── */
 
 /** Parse a market-cap label like "$614K" / "$1.0M" into a number. */
@@ -474,7 +487,7 @@ function KnowledgeCardView({ th, accent, accentFg, topicId, onToast }: { th: She
   );
 }
 
-export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide = false, topPad = 0, onScroll, onToast }: { th: ShellTheme; kind: DetailKind; item: HomeItem; onBack: () => void; onPrimary: () => void; onManage?: (productId: ProductId) => void; wide?: boolean; topPad?: number; onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void; onToast?: (m: string) => void }) {
+export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, onOpenSite, wide = false, topPad = 0, onScroll, onToast }: { th: ShellTheme; kind: DetailKind; item: HomeItem; onBack: () => void; onPrimary: () => void; onManage?: (productId: ProductId) => void; onOpenSite?: (productId: ProductId) => void; wide?: boolean; topPad?: number; onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void; onToast?: (m: string) => void }) {
   const insets = useSafeAreaInsets();
   const accent = item.product ? PRODUCTS[item.product].accent : th.accent;
   const accentFg = accent === '#F9D800' ? '#000' : '#fff';
@@ -628,6 +641,16 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
             </View>
           ))}
         </View>
+
+        {/* links — a product's outward presence (website + socials), like a profile's link row */}
+        {kind === 'project' && item.product && (
+          <View style={styles.linksRow}>
+            <LinkChip th={th} accent={accent} accentFg={accentFg} emoji="🌐" label="Website" primary onPress={() => onOpenSite?.(item.product!)} />
+            <LinkChip th={th} accent={accent} accentFg={accentFg} emoji="𝕏" label="X" onPress={() => onToast?.(`@${linkHandle(item.title)} on X`)} />
+            <LinkChip th={th} accent={accent} accentFg={accentFg} emoji="▶" label="YouTube" onPress={() => onToast?.(`${item.title} on YouTube`)} />
+            <LinkChip th={th} accent={accent} accentFg={accentFg} emoji="📷" label="Instagram" onPress={() => onToast?.(`@${linkHandle(item.title)} on Instagram`)} />
+          </View>
+        )}
 
         {/* manage — the owner's admin entry: opens the product's add-ons (News Banner, …) */}
         {kind === 'project' && item.product && onManage && (
@@ -786,6 +809,11 @@ const styles = StyleSheet.create({
   stat: { flex: 1, alignItems: 'center', gap: 4, paddingHorizontal: 4 },
   statV: { fontSize: 15, fontWeight: '800' },
   statL: { fontSize: 10, fontWeight: '700', letterSpacing: 0.4 },
+
+  linksRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 18, marginTop: 16 },
+  linkChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: StyleSheet.hairlineWidth, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 8 },
+  linkEmoji: { fontSize: 14 },
+  linkTxt: { fontSize: 13, fontWeight: '800' },
 
   secTitle: { fontSize: 19, fontWeight: '800', paddingHorizontal: 18, marginTop: 26, marginBottom: 12 },
   sectionPad: { paddingHorizontal: 18, marginTop: 24 },

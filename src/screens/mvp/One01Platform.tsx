@@ -713,7 +713,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       {/* detail opens as a card sheet (mobile) / a page below the nav (desktop), above the drawer.
           A chat-pulled item carries a themeId so it renders in its SOURCE product's theme. */}
       {detail && (
-        <DetailOverlay th={detail.themeId ? shellTheme(detail.themeId, appearance) : th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onManage={(pid) => setManageId(pid)} onToast={showToast} />
+        <DetailOverlay th={detail.themeId ? shellTheme(detail.themeId, appearance) : th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onManage={(pid) => setManageId(pid)} onOpenSite={(pid) => setSiteId(pid)} onToast={showToast} />
       )}
 
       {/* desktop: keep the product's top nav floating ABOVE the open drawer/detail page (those
@@ -2927,7 +2927,7 @@ function ExternalModal({ app, onClose }: { app: EcosystemApp | null; onClose: ()
   );
 }
 
-function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onManage, onToast }: { th: ShellTheme; wide: boolean; kind: DetailKind; item: HomeItem; topInset: number; onBack: () => void; onPrimary: () => void; onManage?: (productId: ProductId) => void; onToast?: (m: string) => void }) {
+function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onManage, onOpenSite, onToast }: { th: ShellTheme; wide: boolean; kind: DetailKind; item: HomeItem; topInset: number; onBack: () => void; onPrimary: () => void; onManage?: (productId: ProductId) => void; onOpenSite?: (productId: ProductId) => void; onToast?: (m: string) => void }) {
   const { height: winH } = useWindowDimensions();
   const sheetTop = topInset + 74;
   const sheetH = winH - sheetTop;
@@ -2978,7 +2978,7 @@ function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onMa
   if (wide) {
     return (
       <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg, paddingTop: topInset + DESKTOP_NAV_H }]}>
-        <DetailPage th={th} wide kind={kind} item={item} topPad={20} onBack={onBack} onPrimary={onPrimary} onManage={onManage} onToast={onToast} />
+        <DetailPage th={th} wide kind={kind} item={item} topPad={20} onBack={onBack} onPrimary={onPrimary} onManage={onManage} onOpenSite={onOpenSite} onToast={onToast} />
       </View>
     );
   }
@@ -2995,7 +2995,7 @@ function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onMa
         <View style={styles.detailDrag}>
           <View style={[styles.detailGrab, { backgroundColor: th.border }]} />
         </View>
-        <DetailPage th={th} kind={kind} item={item} onBack={close} onPrimary={onPrimary} onManage={onManage} onToast={onToast} onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; }} />
+        <DetailPage th={th} kind={kind} item={item} onBack={close} onPrimary={onPrimary} onManage={onManage} onOpenSite={onOpenSite} onToast={onToast} onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; }} />
       </Animated.View>
     </View>
   );
