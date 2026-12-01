@@ -499,7 +499,7 @@ export const HOME: Record<'one01' | ProductId, HomeConfig> = {
       { id: 'tools', label: 'Tools', emoji: '🛠️' },
     ],
     sectionIcon: '🚀',
-    sectionTitle: 'Projects',
+    sectionTitle: 'Ventures',
     sectionCount: 5,
     layout: 'rows',
     items: [

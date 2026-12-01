@@ -9,7 +9,7 @@ const HE: Record<string, string> = {
   // nav / tabs
   Home: 'בית', Market: 'שוק', Creator: 'יוצר', Create: 'יצירה',
   // section + drawer titles
-  Projects: 'פרויקטים', Games: 'משחקים', Shows: 'תוכניות', Processes: 'תהליכים',
+  Ventures: 'מיזמים', Projects: 'פרויקטים', Games: 'משחקים', Shows: 'תוכניות', Processes: 'תהליכים',
   Makers: 'יוצרים', 'Top players': 'שחקנים מובילים', Contestants: 'מתמודדים', Providers: 'ספקים',
   Launches: 'השקות', Tournaments: 'טורנירים', 'Airing now': 'משודר עכשיו', 'Coming up': 'בקרוב',
   'Platform stats': 'נתוני פלטפורמה', 'Winzi stats': 'נתוני Winzi', 'Show stats': 'נתוני התוכנית', 'Your ONE': 'ה-ONE שלך',

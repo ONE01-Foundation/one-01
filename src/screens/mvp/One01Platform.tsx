@@ -120,6 +120,7 @@ const GLOWS: Record<HomeId, string> = { one01: '#E8B923', one: '#6B7280', winzi:
 const DARK_TILE = '#131317';
 const CW = 700; // desktop content column
 const WIDE_AT = 900;
+const DESKTOP_NAV_H = 72; // desktop top-nav height — drawer/detail overlays sit below it so the bar stays visible
 
 function shellTheme(homeId: HomeId, appearance: 'light' | 'dark' = 'light'): ShellTheme {
   if (homeId === 'one01') {
@@ -679,16 +680,24 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         </>
       )}
 
-      {/* a focused drawer: desktop = full page, mobile = bottom sheet. Rendered BEFORE the
-          detail so a card opened from a drawer item stacks ON TOP (and closing it returns
-          to the drawer, not home). */}
+      {/* a focused drawer: desktop = a page BELOW the top nav, mobile = bottom sheet. Rendered
+          BEFORE the detail so a card opened from a drawer item stacks ON TOP (and closing it
+          returns to the drawer, not home). */}
       {drawer && tab === 'home' && (
         <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} lang={lang} />
       )}
 
-      {/* detail opens as a card sheet (mobile) / centered card (desktop), above the drawer */}
+      {/* detail opens as a card sheet (mobile) / a page below the nav (desktop), above the drawer */}
       {detail && (
         <DetailOverlay th={th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onToast={showToast} />
+      )}
+
+      {/* desktop: keep the product's top nav floating ABOVE the open drawer/detail page (those
+          cover the shell's own nav). box-none so only the bar itself catches clicks. */}
+      {wide && ((drawer && tab === 'home') || detail) && (
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { paddingTop: insets.top }]}>
+          <DesktopNav th={th} tab={tab} setTab={setTab} onWallet={() => setSheet('wallet')} onProfile={openProfile} onRewards={() => setSheet('rewards')} onPickApp={pickApp} onSettings={() => setSheet('settings')} onExit={onExit} lang={lang} />
+        </View>
       )}
 
       {toast && (
@@ -1759,8 +1768,8 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearc
 
   if (wide) {
     return (
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg, paddingTop: topInset }]}>
-        <DrawerContent th={th} wide kind={kind} extras={extras} main={main} topPad={56} onBack={onBack} onSearch={onSearch} lang={lang} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg, paddingTop: topInset + DESKTOP_NAV_H }]}>
+        <DrawerContent th={th} wide kind={kind} extras={extras} main={main} topPad={20} onBack={onBack} onSearch={onSearch} lang={lang} />
       </View>
     );
   }
@@ -2702,11 +2711,11 @@ function DetailOverlay({ th, wide, kind, item, topInset, onBack, onPrimary, onTo
     touch.current.armed = false;
   };
 
-  // desktop: a regular full page (nav bar stays above it), not a popup card
+  // desktop: a page below the top nav (which floats above it), not a popup card
   if (wide) {
     return (
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg, paddingTop: topInset }]}>
-        <DetailPage th={th} wide kind={kind} item={item} topPad={56} onBack={onBack} onPrimary={onPrimary} onToast={onToast} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg, paddingTop: topInset + DESKTOP_NAV_H }]}>
+        <DetailPage th={th} wide kind={kind} item={item} topPad={20} onBack={onBack} onPrimary={onPrimary} onToast={onToast} />
       </View>
     );
   }
