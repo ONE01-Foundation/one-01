@@ -631,11 +631,19 @@ export const HOME_EXTRAS: Record<'one01' | ProductId, HomeExtras> = {
       ],
     },
     events: {
-      label: 'Launches', items: [
-        { id: 'e1', emoji: '🚀', title: 'Winzi season reset', meta: 'Monday · UTC', bg: ['#3B5BDB', '#1E2A6B'], live: true },
-        { id: 'e2', emoji: '🏝️', title: 'MixStar S1 finale', meta: 'Sunday night', bg: ['#6D28D9', '#2E1065'] },
-        { id: 'e3', emoji: '🛒', title: 'New Market feeds', meta: 'Live now', bg: ['#0E7C5A', '#06331F'], live: true },
-        { id: 'e4', emoji: '🪪', title: 'Verified orgs wave', meta: 'This week', bg: ['#B45309', '#5C2A06'] },
+      label: 'Launches',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'games', label: 'Games', emoji: '🎮' },
+        { id: 'shows', label: 'Shows', emoji: '📺' },
+        { id: 'market', label: 'Market', emoji: '🛒' },
+        { id: 'orgs', label: 'Orgs', emoji: '🪪' },
+      ],
+      items: [
+        { id: 'e1', emoji: '🚀', title: 'Winzi season reset', meta: 'Monday · UTC', bg: ['#3B5BDB', '#1E2A6B'], live: true, cat: 'games' },
+        { id: 'e2', emoji: '🏝️', title: 'MixStar S1 finale', meta: 'Sunday night', bg: ['#6D28D9', '#2E1065'], cat: 'shows' },
+        { id: 'e3', emoji: '🛒', title: 'New Market feeds', meta: 'Live now', bg: ['#0E7C5A', '#06331F'], live: true, cat: 'market' },
+        { id: 'e4', emoji: '🪪', title: 'Verified orgs wave', meta: 'This week', bg: ['#B45309', '#5C2A06'], cat: 'orgs' },
       ],
     },
     stats: {
@@ -678,10 +686,17 @@ export const HOME_EXTRAS: Record<'one01' | ProductId, HomeExtras> = {
       ],
     },
     events: {
-      label: 'Coming up', items: [
-        { id: 'e1', emoji: '🪪', title: 'License — step 2', meta: 'Provider replying', bg: ['#065F46', '#032A20'], live: true },
-        { id: 'e2', emoji: '🚗', title: 'Car viewing', meta: 'Tomorrow · 16:00', bg: ['#1E40AF', '#0F1F4D'] },
-        { id: 'e3', emoji: '🔧', title: 'Handyman quote', meta: 'Due today', bg: ['#374151', '#1F2937'] },
+      label: 'Coming up',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'gov', label: 'Government', emoji: '🏛️' },
+        { id: 'auto', label: 'Auto', emoji: '🚗' },
+        { id: 'repairs', label: 'Repairs', emoji: '🔧' },
+      ],
+      items: [
+        { id: 'e1', emoji: '🪪', title: 'License — step 2', meta: 'Provider replying', bg: ['#065F46', '#032A20'], live: true, cat: 'gov' },
+        { id: 'e2', emoji: '🚗', title: 'Car viewing', meta: 'Tomorrow · 16:00', bg: ['#1E40AF', '#0F1F4D'], cat: 'auto' },
+        { id: 'e3', emoji: '🔧', title: 'Handyman quote', meta: 'Due today', bg: ['#374151', '#1F2937'], cat: 'repairs' },
       ],
     },
     stats: {
@@ -721,11 +736,18 @@ export const HOME_EXTRAS: Record<'one01' | ProductId, HomeExtras> = {
       ],
     },
     events: {
-      label: 'Tournaments', items: [
-        { id: 'e1', emoji: '🏆', title: 'Neon Cup', meta: '⟡50k pool · starts 2h', bg: ['#3B5BDB', '#1E2A6B'], live: true },
-        { id: 'e2', emoji: '⚔️', title: 'Duel ladder', meta: 'Live now', bg: ['#14532D', '#0A2A17'], live: true },
-        { id: 'e3', emoji: '🎟️', title: 'Bracket night', meta: 'Tonight · 21:00', bg: ['#7C2D12', '#3B1206'] },
-        { id: 'e4', emoji: '🏓', title: 'Pong rush', meta: 'Weekend', bg: ['#3730A3', '#1E1B4B'] },
+      label: 'Tournaments',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'cups', label: 'Cups', emoji: '🏆' },
+        { id: 'duels', label: 'Duels', emoji: '⚔️' },
+        { id: 'brackets', label: 'Brackets', emoji: '🎟️' },
+      ],
+      items: [
+        { id: 'e1', emoji: '🏆', title: 'Neon Cup', meta: '⟡50k pool · starts 2h', bg: ['#3B5BDB', '#1E2A6B'], live: true, cat: 'cups' },
+        { id: 'e2', emoji: '⚔️', title: 'Duel ladder', meta: 'Live now', bg: ['#14532D', '#0A2A17'], live: true, cat: 'duels' },
+        { id: 'e3', emoji: '🎟️', title: 'Bracket night', meta: 'Tonight · 21:00', bg: ['#7C2D12', '#3B1206'], cat: 'brackets' },
+        { id: 'e4', emoji: '🏓', title: 'Pong rush', meta: 'Weekend', bg: ['#3730A3', '#1E1B4B'], cat: 'duels' },
       ],
     },
     stats: {
@@ -765,10 +787,16 @@ export const HOME_EXTRAS: Record<'one01' | ProductId, HomeExtras> = {
       ],
     },
     events: {
-      label: 'Airing now', items: [
-        { id: 'e1', emoji: '🔴', title: 'Episode 4 — Immunity', meta: 'Voting open', bg: ['#9D174D', '#4A0E27'], live: true },
-        { id: 'e2', emoji: '🎬', title: 'Backstage cut', meta: 'In 20 min', bg: ['#5B21B6', '#2E1065'] },
-        { id: 'e3', emoji: '🏝️', title: 'Villa finale', meta: 'Sunday', bg: ['#166534', '#0A2A17'] },
+      label: 'Airing now',
+      categories: [
+        { id: 'all', label: 'All' },
+        { id: 'live', label: 'Live', emoji: '🔴' },
+        { id: 'upcoming', label: 'Upcoming', emoji: '📅' },
+      ],
+      items: [
+        { id: 'e1', emoji: '🔴', title: 'Episode 4 — Immunity', meta: 'Voting open', bg: ['#9D174D', '#4A0E27'], live: true, cat: 'live' },
+        { id: 'e2', emoji: '🎬', title: 'Backstage cut', meta: 'In 20 min', bg: ['#5B21B6', '#2E1065'], cat: 'upcoming' },
+        { id: 'e3', emoji: '🏝️', title: 'Villa finale', meta: 'Sunday', bg: ['#166534', '#0A2A17'], cat: 'upcoming' },
       ],
     },
     stats: {

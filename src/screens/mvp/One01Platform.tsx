@@ -104,6 +104,7 @@ import {
   type ShellHero,
   type SurfacePillar,
   type HomeCategory,
+  type PersonChip,
   CATEGORY_FILTERS,
   levelFor,
 } from '../../data/one01/platform';
@@ -271,6 +272,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const [drawer, setDrawer] = useState<{ kind: DrawerKind } | null>(null);
   const [ventureId, setVentureId] = useState<string | null>(null);
   const [manageId, setManageId] = useState<ProductId | null>(null);
+  const [person, setPerson] = useState<{ chip: PersonChip; role: string } | null>(null);
   const [bannerSlide, setBannerSlide] = useState<ShellHero | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   // AI command bar (hold the logo to talk / flick it up to type) + a deposit amount to
@@ -688,7 +690,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
           BEFORE the detail so a card opened from a drawer item stacks ON TOP (and closing it
           returns to the drawer, not home). */}
       {drawer && tab === 'home' && (
-        <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} lang={lang} />
+        <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} onOpenPerson={(chip, role) => setPerson({ chip, role })} lang={lang} />
       )}
 
       {/* detail opens as a card sheet (mobile) / a page below the nav (desktop), above the drawer */}
@@ -763,6 +765,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       <SheetWindow visible={!!manageId} wide={wide} tall th={th} onClose={() => setManageId(null)}>
         {(close, onScroll) => (manageId ? <ManageSheet productId={manageId} th={th} lang={lang} close={close} onScroll={onScroll} onToast={showToast} /> : null)}
       </SheetWindow>
+      <SheetWindow visible={!!person} wide={wide} th={th} onClose={() => setPerson(null)}>
+        {(close, onScroll) => (person ? <PersonSheet chip={person.chip} role={person.role} homeId={homeId} th={th} lang={lang} close={close} onScroll={onScroll} onToast={showToast} /> : null)}
+      </SheetWindow>
       <AppSwitcher visible={sheet === 'switch'} wide={wide} th={th} current={homeId} onClose={() => setSheet(null)} onPick={pickApp} />
       <ExternalModal app={externalApp} onClose={() => setExternalApp(null)} />
       {cmdMode && <CommandOverlay th={th} mode={cmdMode} onClose={() => setCmdMode(null)} onRun={runCommand} />}
@@ -786,6 +791,61 @@ function ToastPop({ msg, th, top }: { msg: string; th: ShellTheme; top: number }
         <Text style={[styles.toastTxt, { color: th.bg }]} numberOfLines={2}>{msg}</Text>
       </View>
     </Animated.View>
+  );
+}
+
+/* ─────────────────────────────── person profile sheet ─────────────────────────────── */
+
+/** Tapping a maker / player / provider opens their profile — avatar, role, follow, message. */
+function PersonSheet({ chip, role, homeId, th, lang, close, onScroll, onToast }: { chip: PersonChip; role: string; homeId: HomeId; th: ShellTheme; lang: Lang; close: () => void; onScroll?: (e: import('react-native').NativeSyntheticEvent<import('react-native').NativeScrollEvent>) => void; onToast: (m: string) => void }) {
+  const insets = useSafeAreaInsets();
+  const following = useOne01PlatformStore((s) => s.follows[chip.id] ?? false);
+  const setFollow = useOne01PlatformStore((s) => s.setFollow);
+  const ctaFg = th.accent === '#F9D800' ? '#000' : '#fff';
+  // a couple of deterministic, believable profile numbers
+  const h = hashScore(chip.id);
+  const stats = [
+    { v: (120 + (h % 880)).toLocaleString(), l: tr(lang, 'Followers') },
+    { v: (20 + (h % 300)).toLocaleString(), l: tr(lang, 'Following') },
+    { v: `4.${3 + (h % 7)}`, l: tr(lang, 'Rating') },
+  ];
+  return (
+    <View style={styles.flex}>
+      <View style={styles.ccTopRow}>
+        <Text style={[styles.ccTopTitle, { color: th.text }]}>✦ {role}</Text>
+        <View style={styles.flex} />
+        <Pressable onPress={close} hitSlop={10} style={[styles.round, { backgroundColor: th.surface }]}><ExitIcon size={13} color={th.text} /></Pressable>
+      </View>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
+        <View style={{ alignItems: 'center', gap: 10, marginTop: 6 }}>
+          <View style={[styles.personAvatar, { backgroundColor: th.surface2, borderColor: th.border }]}><Text style={{ fontSize: 44 }}>{chip.emoji}</Text></View>
+          <Text style={[styles.vName, { color: th.text }]}>{chip.name}</Text>
+          <Text style={[styles.ccCardSub, { color: th.muted }]}>{chip.meta} · {th.name}</Text>
+        </View>
+
+        <View style={[styles.personStats, { borderColor: th.border }]}>
+          {stats.map((s, i) => (
+            <View key={s.l} style={[styles.personStat, i < stats.length - 1 && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: th.border }]}>
+              <Text style={[styles.personStatV, { color: th.text }]} numberOfLines={1}>{s.v}</Text>
+              <Text style={[styles.personStatL, { color: th.muted }]} numberOfLines={1}>{s.l}</Text>
+            </View>
+          ))}
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
+          <Pressable onPress={() => { haptic.success(); setFollow(chip.id, !following); onToast(following ? `Unfollowed ${chip.name}` : `Following ${chip.name}`); }} style={({ pressed }) => [styles.personBtn, { backgroundColor: following ? th.surface : th.accent, borderColor: following ? th.border : th.accent, borderWidth: StyleSheet.hairlineWidth }, pressed && { opacity: 0.85 }]}>
+            <Text style={[styles.personBtnTxt, { color: following ? th.text : ctaFg }]}>{following ? tr(lang, 'Following') : tr(lang, 'Follow')}</Text>
+          </Pressable>
+          <Pressable onPress={() => { haptic.tap(); onToast(`${tr(lang, 'Message')} · ${chip.name}`); }} style={({ pressed }) => [styles.personBtn, { backgroundColor: th.surface, borderColor: th.border, borderWidth: StyleSheet.hairlineWidth }, pressed && { opacity: 0.85 }]}>
+            <Text style={[styles.personBtnTxt, { color: th.text }]}>{tr(lang, 'Message')}</Text>
+          </Pressable>
+        </View>
+
+        <Text style={[styles.ccCardSub, { color: th.muted, marginTop: 20, lineHeight: 19 }]}>
+          {chip.name} {tr(lang, 'is active on')} {th.name}. {chip.meta}.
+        </Text>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -1519,7 +1579,58 @@ function HomeDrawers({ th, extras, wide, onOpenDrawer, lang }: { th: ShellTheme;
 
 /* ─────────────────────────────── drawer detail (focused view) ─────────────────────────────── */
 
-function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBack, onScroll, onSearch, lang }: { th: ShellTheme; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; wide?: boolean; topPad?: number; onBack: () => void; onScroll?: (e: import('react-native').NativeSyntheticEvent<import('react-native').NativeScrollEvent>) => void; onSearch?: () => void; lang: Lang }) {
+// Stats drawer uses a time-range selector (slices the live feed below the tiles).
+const STAT_RANGES: HomeCategory[] = [
+  { id: 'all', label: 'All' },
+  { id: 'today', label: 'Today' },
+  { id: '7d', label: '7d' },
+  { id: '30d', label: '30d' },
+];
+
+// bottom quick-sort chips in the drawer's filter bar — tuned per drawer kind
+function drawerSorts(kind: DrawerKind): { id: string; label: string; emoji?: string }[] {
+  switch (kind) {
+    case 'main': return [{ id: 'featured', label: 'Featured' }, { id: 'new', label: 'New', emoji: '🆕' }, { id: 'hot', label: 'Hot', emoji: '🔥' }, { id: 'top', label: 'Top', emoji: '⭐' }];
+    case 'people': return [{ id: 'featured', label: 'Suggested' }, { id: 'new', label: 'New', emoji: '🆕' }, { id: 'active', label: 'Active', emoji: '🟢' }, { id: 'top', label: 'Top', emoji: '⭐' }];
+    case 'events': return [{ id: 'featured', label: 'Upcoming' }, { id: 'live', label: 'Live', emoji: '🔴' }, { id: 'hot', label: 'Hot', emoji: '🔥' }, { id: 'new', label: 'New', emoji: '🆕' }];
+    default: return [];
+  }
+}
+
+function hashScore(s: string): number { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 100000; return h; }
+
+// a light, deterministic reorder/filter so the bottom sort chips actually do something
+function applySort<T extends { id: string; live?: boolean }>(list: T[], sort: string): T[] {
+  switch (sort) {
+    case 'new': return [...list].reverse();
+    case 'hot': case 'top': case 'active': return [...list].sort((a, b) => hashScore(b.id) - hashScore(a.id));
+    case 'live': return [...list].sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0));
+    default: return list;
+  }
+}
+
+/** The drawer's bottom filter bar — a transparent gradient dock (like the home's bottom bar)
+ *  holding an already-open row of quick-sort chips. */
+function DrawerFilterBar({ th, lang, sorts, sort, setSort, bottomInset, wide, bodyW }: { th: ShellTheme; lang: Lang; sorts: { id: string; label: string; emoji?: string }[]; sort: string; setSort: (s: string) => void; bottomInset: number; wide: boolean; bodyW: number }) {
+  return (
+    <View pointerEvents="box-none" style={[styles.drawerFilterWrap, { paddingBottom: Math.max(bottomInset, 10) }]}>
+      <LinearGradient colors={[`${th.bg}00`, th.bg]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.drawerFilterRow, wide && { alignSelf: 'center', minWidth: bodyW, justifyContent: 'center' }]}>
+        {sorts.map((s) => {
+          const on = s.id === sort;
+          return (
+            <Pressable key={s.id} onPress={() => { haptic.select(); setSort(s.id); }} style={[styles.filterChip, { backgroundColor: on ? th.text : th.surface, borderColor: on ? th.text : th.border }]}>
+              {s.emoji ? <Text style={{ fontSize: 13 }}>{s.emoji}</Text> : null}
+              <Text style={[styles.filterChipTxt, { color: on ? th.bg : th.muted }]}>{tr(lang, s.label)}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
+function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBack, onScroll, onSearch, onOpenPerson, lang }: { th: ShellTheme; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; wide?: boolean; topPad?: number; onBack: () => void; onScroll?: (e: import('react-native').NativeSyntheticEvent<import('react-native').NativeScrollEvent>) => void; onSearch?: () => void; onOpenPerson?: (chip: PersonChip, role: string) => void; lang: Lang }) {
   const insets = useSafeAreaInsets();
   const { width: winW } = useWindowDimensions();
   const bodyW = Math.min(winW - 88, 980);
@@ -1530,9 +1641,12 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
     kind === 'main' ? (main?.categories ?? [])
       : kind === 'people' ? (extras.people.categories ?? [])
       : kind === 'events' ? (extras.events.categories ?? [])
+      : kind === 'stats' ? STAT_RANGES
       : [];
-  // a far-away drawer reuses the same cat state — reset to All when the drawer kind changes
-  useEffect(() => { setCat('all'); }, [kind]);
+  const sorts = drawerSorts(kind);
+  const [sort, setSort] = useState('featured');
+  // a far-away drawer reuses the same cat/sort state — reset when the drawer kind changes
+  useEffect(() => { setCat('all'); setSort('featured'); }, [kind]);
   // keep the active pill in view — so switching to a far-right category (by tap or by the
   // sideways cycle swipe) scrolls the pill row to reveal it instead of leaving it half-cut
   const catScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -1599,12 +1713,12 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
         </View>
       )}
 
-      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 14, paddingBottom: insets.bottom + 40, alignItems: wide ? 'center' : 'stretch' }}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 14, paddingBottom: insets.bottom + (sorts.length ? 92 : 40), alignItems: wide ? 'center' : 'stretch' }}>
         <View style={[styles.drawerBody, wide && { width: bodyW }]}>
           {kind === 'main' && main && (
             main.layout === 'rows' ? (
               <View style={styles.drawerList}>
-                {main.items.filter((it) => cat === 'all' || it.cat === cat).map((it) => (
+                {applySort(main.items.filter((it) => cat === 'all' || it.cat === cat), sort).map((it) => (
                   <Pressable key={it.id} onPress={() => main.onOpenItem(it)} style={({ pressed }) => [styles.drawerRow, { backgroundColor: th.surface, borderColor: th.border }, pressed && { opacity: 0.85 }]}>
                     <LinearGradient colors={it.bg ?? [DARK_TILE, '#0B0B0D']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.projTile}>
                       {it.mark ? <Mark mark={it.mark} size={36} accent={markAccent(it.mark)} eye={DARK_TILE} /> : <Text style={{ fontSize: 28 }}>{it.emoji}</Text>}
@@ -1621,7 +1735,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
               </View>
             ) : (
               <View style={styles.drawerCardGrid}>
-                {main.items.filter((it) => cat === 'all' || it.cat === cat).map((it) => {
+                {applySort(main.items.filter((it) => cat === 'all' || it.cat === cat), sort).map((it) => {
                     const tint = it.bg?.[0] ?? '#3B5BDB';
                     if (main.cardKind === 'show') {
                       return (
@@ -1667,22 +1781,22 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
 
           {kind === 'people' && (
             <View style={styles.drawerList}>
-              {extras.people.items.filter((p) => cat === 'all' || p.cat === cat).map((p) => (
-                <View key={p.id} style={[styles.drawerRow, { backgroundColor: th.surface, borderColor: th.border }]}>
+              {applySort(extras.people.items.filter((p) => cat === 'all' || p.cat === cat), sort).map((p) => (
+                <Pressable key={p.id} onPress={() => { haptic.select(); onOpenPerson?.(p, title); }} style={({ pressed }) => [styles.drawerRow, { backgroundColor: th.surface, borderColor: th.border }, pressed && { opacity: 0.85 }]}>
                   <View style={[styles.drawerAv, { backgroundColor: th.surface2 }]}><Text style={{ fontSize: 24 }}>{p.emoji}</Text></View>
                   <View style={styles.flex}>
                     <Text style={[styles.projName, { color: th.text }]} numberOfLines={1}>{p.name}</Text>
                     <Text style={[styles.projSub, { color: th.muted }]} numberOfLines={1}>{p.meta}</Text>
                   </View>
                   <Text style={[styles.sectionArrow, { color: th.muted }]}>›</Text>
-                </View>
+                </Pressable>
               ))}
             </View>
           )}
 
           {kind === 'events' && (
             <View style={styles.drawerList}>
-              {extras.events.items.map((e) => (
+              {applySort(extras.events.items.filter((e) => cat === 'all' || e.cat === cat), sort).map((e) => (
                 <LinearGradient key={e.id} colors={e.bg ?? [`${th.glow}CC`, th.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.drawerEventCard}>
                   {e.live && <View style={styles.liveBadge}><View style={styles.liveDot} /><Text style={styles.liveTxt}>LIVE</Text></View>}
                   <Text style={{ fontSize: 34 }}>{e.emoji}</Text>
@@ -1711,7 +1825,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
                 <Text style={[styles.statFeedTitle, { color: th.muted }]}>{extras.feed.label}</Text>
               </View>
               <View style={styles.drawerList}>
-                {extras.feed.lines.map((l, i) => (
+                {extras.feed.lines.slice(0, cat === 'today' ? 3 : cat === '7d' ? 5 : extras.feed.lines.length).map((l, i) => (
                   <View key={l.id} style={[styles.feedPill, { backgroundColor: th.surface, borderColor: th.border }]}>
                     <View style={[styles.feedDot, i > 0 && { backgroundColor: th.muted, opacity: 0.4 }]} />
                     <Text style={{ fontSize: 15 }}>{l.emoji}</Text>
@@ -1739,11 +1853,16 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
           )}
         </View>
       </ScrollView>
+
+      {/* bottom filter bar — an already-open quick-sort panel on a transparent gradient dock */}
+      {sorts.length > 0 && (
+        <DrawerFilterBar th={th} lang={lang} sorts={sorts} sort={sort} setSort={setSort} bottomInset={insets.bottom} wide={wide} bodyW={bodyW} />
+      )}
     </View>
   );
 }
 
-function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearch, lang }: { th: ShellTheme; wide: boolean; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; topInset: number; onBack: () => void; onSearch?: () => void; lang: Lang }) {
+function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearch, onOpenPerson, lang }: { th: ShellTheme; wide: boolean; kind: DrawerKind; extras: HomeExtras; main?: MainDrawer; topInset: number; onBack: () => void; onSearch?: () => void; onOpenPerson?: (chip: PersonChip, role: string) => void; lang: Lang }) {
   const { height: winH } = useWindowDimensions();
   const sheetTop = topInset; // open up to the clock bar, like profile/wallet
   const sheetH = winH - sheetTop;
@@ -1801,7 +1920,7 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearc
   if (wide) {
     return (
       <View style={[StyleSheet.absoluteFill, { backgroundColor: th.bg, paddingTop: topInset + DESKTOP_NAV_H }]}>
-        <DrawerContent th={th} wide kind={kind} extras={extras} main={main} topPad={20} onBack={onBack} onSearch={onSearch} lang={lang} />
+        <DrawerContent th={th} wide kind={kind} extras={extras} main={main} topPad={20} onBack={onBack} onSearch={onSearch} onOpenPerson={onOpenPerson} lang={lang} />
       </View>
     );
   }
@@ -1817,7 +1936,7 @@ function DrawerOverlay({ th, wide, kind, extras, main, topInset, onBack, onSearc
       </Pressable>
       <Animated.View {...pan.panHandlers} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} style={[styles.detailSheet, { top: sheetTop, height: sheetH, backgroundColor: th.bg, transform: [{ translateY: ty }] }]}>
         <View style={styles.detailDrag}><View style={[styles.detailGrab, { backgroundColor: th.border }]} /></View>
-        <DrawerContent th={th} kind={kind} extras={extras} main={main} onBack={close} onScroll={onDrawerScroll} onSearch={onSearch} lang={lang} />
+        <DrawerContent th={th} kind={kind} extras={extras} main={main} onBack={close} onScroll={onDrawerScroll} onSearch={onSearch} onOpenPerson={onOpenPerson} lang={lang} />
       </Animated.View>
     </View>
   );
@@ -3039,7 +3158,7 @@ const styles = StyleSheet.create({
   artMetric: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   artDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#4ade80' },
   artMetricTxt: { fontSize: 12, fontWeight: '700', color: 'rgba(255,255,255,0.85)' },
-  liveBadge: { position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 7, paddingHorizontal: 7, paddingVertical: 3 },
+  liveBadge: { position: 'absolute', top: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 7, paddingHorizontal: 7, paddingVertical: 3, zIndex: 2 },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#22c55e' },
   liveTxt: { fontSize: 11, fontWeight: '800', color: '#fff' },
 
@@ -3098,6 +3217,19 @@ const styles = StyleSheet.create({
   drawerCatOuter: { flexDirection: 'row', alignItems: 'center' },
   drawerCatSearch: { marginLeft: 18, marginRight: 8 },
   drawerCatScroll: { gap: 8, paddingRight: 14, alignItems: 'center' },
+  // bottom filter bar (quick-sort dock)
+  drawerFilterWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 26 },
+  drawerFilterRow: { gap: 8, paddingHorizontal: 18, alignItems: 'center' },
+  filterChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: StyleSheet.hairlineWidth, borderRadius: 999, paddingHorizontal: 14, height: 36 },
+  filterChipTxt: { fontSize: 13.5, fontWeight: '700' },
+  // person profile sheet
+  personAvatar: { width: 96, height: 96, borderRadius: 30, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
+  personStats: { flexDirection: 'row', borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, marginTop: 20 },
+  personStat: { flex: 1, alignItems: 'center', paddingVertical: 14, gap: 3 },
+  personStatV: { fontSize: 17, fontWeight: '800' },
+  personStatL: { fontSize: 11.5, fontWeight: '600' },
+  personBtn: { flex: 1, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  personBtnTxt: { fontSize: 15, fontWeight: '800' },
   drawerGameCard: { width: '100%', height: 180, borderRadius: 18, overflow: 'hidden', justifyContent: 'flex-end', padding: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.06)' },
   drawerGameArt: { position: 'absolute', top: 14, left: 0, right: 0, textAlign: 'center', fontSize: 76, transform: [{ rotate: '-10deg' }], textShadowColor: 'rgba(0,0,0,0.3)', textShadowOffset: { width: 0, height: 8 }, textShadowRadius: 15 },
   drawerShowCard: { width: '100%', height: 150, borderRadius: 18, overflow: 'hidden', justifyContent: 'flex-end', padding: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.06)' },

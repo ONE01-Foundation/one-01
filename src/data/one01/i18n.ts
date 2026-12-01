@@ -15,6 +15,10 @@ const HE: Record<string, string> = {
   Builders: 'בונים', Creators: 'יוצרים', Agents: 'סוכנים', Orgs: 'ארגונים',
   Government: 'רשויות', Auto: 'רכב', Repairs: 'תיקונים', Health: 'בריאות',
   Top: 'מובילים', Rivals: 'יריבים', Leading: 'בהובלה', Rising: 'עולים', Wildcard: 'מפתיעים',
+  Cups: 'גביעים', Duels: 'דו-קרבות', Brackets: 'בראקטים', Upcoming: 'בקרוב',
+  // bottom filter-bar sorts + stat ranges
+  Featured: 'מומלצים', Hot: 'חם', Suggested: 'מוצעים', Active: 'פעילים',
+  Today: 'היום', '7d': '7 ימים', '30d': '30 ימים', Message: 'הודעה', 'is active on': 'פעיל ב-', Rating: 'דירוג',
   Launches: 'השקות', Tournaments: 'טורנירים', 'Airing now': 'משודר עכשיו', 'Coming up': 'בקרוב',
   'Platform stats': 'נתוני פלטפורמה', 'Winzi stats': 'נתוני Winzi', 'Show stats': 'נתוני התוכנית', 'Your ONE': 'ה-ONE שלך',
   'Across ONE01': 'ברחבי ONE01', 'Live on Winzi': 'חי ב-Winzi', 'Live on MixStar': 'חי ב-MixStar', Live: 'חי',
