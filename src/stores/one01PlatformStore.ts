@@ -267,6 +267,10 @@ interface One01PlatformState {
   invest: (id: string, shares: number, price: number, label: string) => boolean;
   /** Sell `shares` of a project at `price` each; false if not enough held. */
   divest: (id: string, shares: number, price: number, label: string) => boolean;
+  /** Buy `qty` tokens of `id` at `price`, paid from app `appId`'s wallet (Xit); false if too low. */
+  buyToken: (appId: string, id: string, qty: number, price: number, label: string) => boolean;
+  /** Sell `qty` tokens of `id` at `price`, proceeds to app `appId`'s wallet (Xit); false if not held. */
+  sellToken: (appId: string, id: string, qty: number, price: number, label: string) => boolean;
   /** Publish a creation from Creator (starts earning). */
   publishCreation: (input: { title: string; emoji: string; kind: string; surface: string; rarity?: string; editions?: number; rateMult?: number }) => void;
   /** Collect a creation's pending earnings into the balance; returns the amount. */
@@ -488,6 +492,45 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
             positions,
             transactions: [{ id: rid(), label, amount: proceeds, ts: Date.now() }, ...s.transactions].slice(0, 40),
           };
+        });
+        return true;
+      },
+
+      buyToken: (appId, id, qty, price, label) => {
+        const cost = Math.round(qty * price);
+        const cur = appId === 'one01' ? get().balance : (get().appBalances?.[appId] ?? APP_SEED_BALANCES[appId] ?? 0);
+        if (qty <= 0 || cur < cost) return false;
+        set((s) => {
+          const prev = s.positions[id] ?? { shares: 0, avgCost: 0 };
+          const total = prev.shares + qty;
+          const avgCost = total > 0 ? (prev.avgCost * prev.shares + cost) / total : 0;
+          const positions = { ...s.positions, [id]: { shares: total, avgCost } };
+          const tx = { id: rid(), label, amount: -cost, ts: Date.now(), app: appId };
+          const transactions = [tx, ...s.transactions].slice(0, 40);
+          if (appId === 'one01') return { balance: s.balance - cost, positions, transactions };
+          const base = s.appBalances ?? { ...APP_SEED_BALANCES };
+          const c = base[appId] ?? APP_SEED_BALANCES[appId] ?? 0;
+          return { appBalances: { ...base, [appId]: c - cost }, positions, transactions };
+        });
+        return true;
+      },
+
+      sellToken: (appId, id, qty, price, label) => {
+        const pos = get().positions[id];
+        if (!pos || qty <= 0 || pos.shares < qty) return false;
+        const proceeds = Math.round(qty * price);
+        set((s) => {
+          const prev = s.positions[id]!;
+          const remaining = prev.shares - qty;
+          const positions = { ...s.positions };
+          if (remaining <= 0) delete positions[id];
+          else positions[id] = { shares: remaining, avgCost: prev.avgCost };
+          const tx = { id: rid(), label, amount: proceeds, ts: Date.now(), app: appId };
+          const transactions = [tx, ...s.transactions].slice(0, 40);
+          if (appId === 'one01') return { balance: s.balance + proceeds, positions, transactions };
+          const base = s.appBalances ?? { ...APP_SEED_BALANCES };
+          const c = base[appId] ?? APP_SEED_BALANCES[appId] ?? 0;
+          return { appBalances: { ...base, [appId]: c + proceeds }, positions, transactions };
         });
         return true;
       },

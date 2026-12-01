@@ -19,7 +19,7 @@ import {
   One01Mark, OneMark, WinziMark, MixStarMark, XitMark, SodexMark, DargWinMark, ExitIcon,
 } from './brand';
 import { PRODUCTS, type ShellTheme, type MarkId, type HomeItem, type ProductId } from '../../data/one01/platform';
-import { useOne01PlatformStore, livePrice, priceSeries, dayChangePct } from '../../stores/one01PlatformStore';
+import { useOne01PlatformStore, livePrice, priceSeries, dayChangePct, APP_SEED_BALANCES } from '../../stores/one01PlatformStore';
 import { haptic } from '../../utils/haptics';
 
 export type DetailKind = 'project' | 'game' | 'show' | 'process' | 'market' | 'knowledge';
@@ -66,6 +66,39 @@ function MiniChart({ series, color, h = 58 }: { series: number[]; color: string;
       <Path d={line} stroke={color} strokeWidth={2.2} fill="none" strokeLinejoin="round" strokeLinecap="round" />
     </Svg>
   );
+}
+
+/* ─────────────────────────── token market helpers (Xit) ─────────────────────────── */
+
+/** Parse a market-cap label like "$614K" / "$1.0M" into a number. */
+function parseMcap(label?: string): number {
+  if (!label) return 0;
+  const m = label.replace(/[$,\s]/g, '').match(/^([\d.]+)([KMB]?)$/i);
+  if (!m) return parseFloat(label.replace(/[^0-9.]/g, '')) || 0;
+  const n = parseFloat(m[1]) || 0;
+  const u = m[2].toUpperCase();
+  return n * (u === 'B' ? 1e9 : u === 'M' ? 1e6 : u === 'K' ? 1e3 : 1);
+}
+
+/** Compact USD, e.g. 614000 → "$614K", 1_000_000 → "$1.0M". */
+function fmtUsd(n: number): string {
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)}B`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`;
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K`;
+  return `$${Math.round(n)}`;
+}
+
+/** Compact count, e.g. 9200 → "9.2K". */
+function fmtCount(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+  return `${Math.round(n)}`;
+}
+
+function hashId(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
 }
 
 /* ─────────────────────────── invest panel (project) ─────────────────────────── */
@@ -168,6 +201,158 @@ function InvestPanel({ th, item, accent, onToast }: { th: ShellTheme; item: Home
   );
 }
 
+/* ─────────────────────────── token trade panel (Xit meme-coins) ───────────────────────────
+ * A proper news-driven meme-coin terminal (axiom-style): headline market cap, a live
+ * price chart, 24h volume / liquidity / holders, and a Buy/Sell desk that trades by a
+ * credit AMOUNT (with quick chips) instead of whole "shares". Backed by the same
+ * positions store as InvestPanel, so a bag + P/L carry across the app. */
+function TokenTradePanel({ th, item, accent, accentFg, onToast }: { th: ShellTheme; item: HomeItem; accent: string; accentFg: string; onToast?: (m: string) => void }) {
+  const positions = useOne01PlatformStore((s) => s.positions);
+  const mainBal = useOne01PlatformStore((s) => s.balance);
+  const appBalances = useOne01PlatformStore((s) => s.appBalances);
+  const buyToken = useOne01PlatformStore((s) => s.buyToken);
+  const sellToken = useOne01PlatformStore((s) => s.sellToken);
+  // the token desk spends the shell's own wallet (e.g. the Xit wallet shown in the header)
+  const walletId = th.homeId;
+  const balance = walletId === 'one01' ? mainBal : (appBalances?.[walletId] ?? APP_SEED_BALANCES[walletId] ?? 0);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 2500);
+    return () => clearInterval(t);
+  }, []);
+  const price = livePrice(item.id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const series = useMemo(() => priceSeries(item.id), [item.id, tick]);
+  const chg = dayChangePct(item.id);
+  const up = chg >= 0;
+  const chartColor = up ? '#22c55e' : '#ef4444';
+
+  // headline market data — anchored on the real news figure, the rest derived deterministically
+  const h = hashId(item.id);
+  const mcap = parseMcap(item.metric) || 50000;
+  const vol = mcap * (0.18 + (h % 45) / 100);
+  const liq = mcap * (0.06 + (h % 14) / 100);
+  const holders = 180 + (h % 9200);
+
+  const pos = positions[item.id];
+  const tokens = pos?.shares ?? 0;
+  const value = Math.round(tokens * price);
+  const plPct = pos && pos.avgCost > 0 ? ((price - pos.avgCost) / pos.avgCost) * 100 : 0;
+
+  const [side, setSide] = useState<'buy' | 'sell'>('buy');
+  const [amount, setAmount] = useState(50);
+  const amtCapped = side === 'buy' ? Math.min(amount, balance) : Math.min(amount, value);
+  const qty = Math.max(1, Math.floor(amtCapped / price));
+  const cost = qty * price;
+  const sellQty = Math.min(tokens, qty);
+
+  const buyChips: { label: string; amt: number }[] = [
+    { label: '⟡10', amt: 10 }, { label: '⟡50', amt: 50 }, { label: '⟡100', amt: 100 }, { label: 'Max', amt: balance },
+  ];
+  const sellChips: { label: string; amt: number }[] = [
+    { label: '25%', amt: Math.round(value * 0.25) }, { label: '50%', amt: Math.round(value * 0.5) }, { label: '100%', amt: value },
+  ];
+  const chips = side === 'buy' ? buyChips : sellChips;
+
+  const trade = () => {
+    if (side === 'buy') {
+      if (buyToken(walletId, item.id, qty, price, `Bought · ${item.title}`)) { haptic.success(); onToast?.(`Bought ${qty} ${item.title} · −⟡${cost.toLocaleString()}`); }
+      else { haptic.warning(); onToast?.('Not enough credits'); }
+    } else {
+      if (sellQty > 0 && sellToken(walletId, item.id, sellQty, price, `Sold · ${item.title}`)) { haptic.success(); onToast?.(`Sold ${sellQty} ${item.title} · +⟡${Math.round(sellQty * price).toLocaleString()}`); }
+      else { haptic.warning(); onToast?.('No tokens to sell'); }
+    }
+  };
+
+  const sideColor = side === 'buy' ? accent : '#ef4444';
+  const sideFg = side === 'buy' ? accentFg : '#fff';
+  const canTrade = side === 'buy' ? cost <= balance : sellQty > 0;
+
+  return (
+    <>
+      <View style={styles.secRow}>
+        <Text style={[styles.secTitle, { color: th.text, marginTop: 0, paddingHorizontal: 0 }]}>Trade</Text>
+        <View style={styles.flex} />
+        <View style={styles.liveTag}><View style={styles.liveTagDot} /><Text style={[styles.liveTagTxt, { color: th.muted }]}>LIVE</Text></View>
+      </View>
+      <View style={[styles.investCard, { backgroundColor: th.surface, borderColor: th.border }]}>
+        {/* headline: market cap + 24h */}
+        <View style={styles.investTop}>
+          <View>
+            <Text style={[styles.priceSub, { color: th.muted }]}>Market cap</Text>
+            <Text style={[styles.mcapBig, { color: th.text }]}>{fmtUsd(mcap)}</Text>
+          </View>
+          <View style={styles.flex} />
+          <View style={[styles.chgPill, { backgroundColor: up ? 'rgba(34,197,94,0.14)' : 'rgba(239,68,68,0.14)' }]}>
+            <Text style={[styles.chgTxt, { color: chartColor }]}>{up ? '▲' : '▼'} {Math.abs(chg).toFixed(2)}%</Text>
+          </View>
+        </View>
+
+        <View style={{ marginTop: 10, marginHorizontal: -4 }}><MiniChart series={series} color={chartColor} h={64} /></View>
+        <Text style={[styles.tokPriceLine, { color: th.muted }]}>⟡{price.toLocaleString()} <Text style={{ color: th.muted }}>per token</Text></Text>
+
+        {/* market metrics */}
+        <View style={[styles.metricsRow, { borderColor: th.border }]}>
+          {[{ l: '24h Vol', v: fmtUsd(vol) }, { l: 'Liquidity', v: fmtUsd(liq) }, { l: 'Holders', v: fmtCount(holders) }].map((m, i) => (
+            <View key={m.l} style={[styles.metricCell, i < 2 && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: th.border }]}>
+              <Text style={[styles.metricV, { color: th.text }]}>{m.v}</Text>
+              <Text style={[styles.metricL, { color: th.muted }]}>{m.l}</Text>
+            </View>
+          ))}
+        </View>
+
+        {/* bag */}
+        <View style={[styles.posRow, { borderColor: th.border }]}>
+          {tokens > 0 ? (
+            <>
+              <View>
+                <Text style={[styles.posLbl, { color: th.muted }]}>Your bag</Text>
+                <Text style={[styles.posVal, { color: th.text }]}>{tokens.toLocaleString()} {item.title} · ⟡{value.toLocaleString()}</Text>
+              </View>
+              <View style={styles.flex} />
+              <Text style={[styles.posPl, { color: plPct >= 0 ? '#22c55e' : '#ef4444' }]}>{plPct >= 0 ? '+' : ''}{plPct.toFixed(1)}%</Text>
+            </>
+          ) : (
+            <Text style={[styles.posEmpty, { color: th.muted }]}>No {item.title} yet — buy the dip (or the hype).</Text>
+          )}
+        </View>
+
+        {/* buy / sell desk */}
+        <View style={[styles.segRow, { backgroundColor: th.surface2, borderColor: th.border }]}>
+          <Pressable onPress={() => { haptic.select(); setSide('buy'); }} style={[styles.segBtn, side === 'buy' && { backgroundColor: accent }]}>
+            <Text style={[styles.segTxt, { color: side === 'buy' ? accentFg : th.muted }]}>Buy</Text>
+          </Pressable>
+          <Pressable onPress={() => { haptic.select(); setSide('sell'); }} style={[styles.segBtn, side === 'sell' && { backgroundColor: '#ef4444' }]}>
+            <Text style={[styles.segTxt, { color: side === 'sell' ? '#fff' : th.muted }]}>Sell</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.chipRow}>
+          {chips.map((c) => {
+            const on = amount === c.amt && c.amt > 0;
+            return (
+              <Pressable key={c.label} onPress={() => { haptic.select(); setAmount(c.amt); }} style={[styles.chip, { borderColor: th.border }, on && { backgroundColor: th.surface2, borderColor: sideColor }]}>
+                <Text style={[styles.chipTxt, { color: on ? th.text : th.muted }]}>{c.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.tradeMetaRow}>
+          <Text style={[styles.balHint, { color: th.muted }]}>{side === 'buy' ? `Spend ⟡${amtCapped.toLocaleString()}` : `Sell ⟡${amtCapped.toLocaleString()}`}</Text>
+          <View style={styles.flex} />
+          <Text style={[styles.balHint, { color: th.muted }]}>≈ {side === 'buy' ? qty.toLocaleString() : sellQty.toLocaleString()} {item.title}</Text>
+        </View>
+
+        <Pressable onPress={trade} disabled={!canTrade} style={({ pressed }) => [styles.tradeBtn, styles.tradeFull, { backgroundColor: sideColor }, !canTrade && { opacity: 0.4 }, pressed && canTrade && { opacity: 0.85 }]}>
+          <Text style={[styles.tradeTxt, { color: sideFg }]}>{side === 'buy' ? `Buy · ⟡${cost.toLocaleString()}` : sellQty > 0 ? `Sell · ⟡${Math.round(sellQty * price).toLocaleString()}` : 'Sell'}</Text>
+        </Pressable>
+        <Text style={[styles.tokDisc, { color: th.muted }]}>Hedged pool · virtual credits · capped downside</Text>
+      </View>
+    </>
+  );
+}
+
 /* ── preview shot — an App-Store-style screenshot that feathers into the page.
  *    On web we mask the tile edges to transparent (top/bottom + sides) so it melts
  *    into the sheet like the hero banner on the App Store, instead of a hard rect. */
@@ -200,6 +385,8 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
   const accent = item.product ? PRODUCTS[item.product].accent : th.accent;
   const accentFg = accent === '#F9D800' ? '#000' : '#fff';
   const rating = ratingFor(item.id);
+  // a "token" is a main-section card opened INSIDE the Xit shell (not the Xit app's own detail page from ONE01)
+  const isToken = kind === 'project' && th.homeId === 'xit';
   const grad: [string, string] = item.bg ?? [`${th.glow}CC`, th.surface];
   const priceN = item.priceLabel ? parseInt(item.priceLabel.replace(/[^0-9]/g, ''), 10) || 0 : 0;
   // games + shows use the App-Store "big hero" layout: a full-bleed scene at the
@@ -208,22 +395,27 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
   const heroTagline = item.subtitle ?? (kind === 'game' ? 'Play Games, Win Money' : 'Live interactive TV');
 
   const primaryLabel =
-    kind === 'project' ? (item.cta ?? 'Open')
+    isToken ? 'Trade'
+      : kind === 'project' ? (item.cta ?? 'Open')
       : kind === 'market' ? (priceN > 0 ? `Get · ⟡${priceN}` : 'Get')
       : kind === 'game' ? 'Play'
       : kind === 'show' ? 'Watch'
       : kind === 'knowledge' ? 'Learn'
       : 'Continue';
   const developer =
-    kind === 'project' ? `${item.title} · on ONE01`
+    isToken ? `${item.subtitle ?? 'Trending'} · on Xit`
+      : kind === 'project' ? `${item.title} · on ONE01`
       : kind === 'market' ? 'On ONE01 · Market'
       : kind === 'game' ? 'Winzi Studio'
       : kind === 'show' ? 'MixStar Originals'
       : kind === 'knowledge' ? `${item.subtitle ?? 'Knowledge'} · on Sodex`
       : 'ONE';
 
+  const tokenChg = isToken ? dayChangePct(item.id) : 0;
   const stats =
-    kind === 'game'
+    isToken
+      ? [{ v: item.metric ?? '—', l: 'MKT CAP' }, { v: `${tokenChg >= 0 ? '+' : ''}${tokenChg.toFixed(1)}%`, l: '24H' }, { v: fmtCount(180 + (hashId(item.id) % 9200)), l: 'HOLDERS' }, { v: item.cat ? item.cat[0].toUpperCase() + item.cat.slice(1) : 'Trending', l: 'TOPIC' }]
+      : kind === 'game'
       ? [{ v: rating.toFixed(1), l: 'RATING', stars: true }, { v: `${item.metric ?? '—'}`, l: 'ONLINE' }, { v: 'Action', l: 'GENRE' }, { v: '4+', l: 'AGE' }]
       : kind === 'show'
       ? [{ v: rating.toFixed(1), l: 'RATING', stars: true }, { v: `${item.metric ?? '—'}`, l: 'VIEWERS' }, { v: 'S1', l: 'SEASON' }, { v: 'Reality', l: 'GENRE' }]
@@ -355,10 +547,12 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
           </View>
         )}
 
-        {/* invest panel (ONE01 projects behave like shares) */}
+        {/* trade / invest panel — Xit tokens get a meme-coin desk, other projects a share invest panel */}
         {kind === 'project' && (
           <View style={styles.sectionPad}>
-            <InvestPanel th={th} item={item} accent={accent} onToast={onToast} />
+            {isToken
+              ? <TokenTradePanel th={th} item={item} accent={accent} accentFg={accentFg} onToast={onToast} />
+              : <InvestPanel th={th} item={item} accent={accent} onToast={onToast} />}
           </View>
         )}
 
@@ -526,6 +720,23 @@ const styles = StyleSheet.create({
   tradeBtn: { flex: 1, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
   sellBtn: { flex: 0.6, borderWidth: StyleSheet.hairlineWidth, backgroundColor: 'transparent' },
   tradeTxt: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  tradeFull: { flex: 0, width: '100%', marginTop: 12 },
+
+  /* token trade desk (Xit) */
+  mcapBig: { fontSize: 28, fontWeight: '800', fontVariant: ['tabular-nums'], marginTop: 1 },
+  tokPriceLine: { fontSize: 12.5, fontWeight: '700', marginTop: 8, fontVariant: ['tabular-nums'] },
+  metricsRow: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, marginTop: 12, paddingVertical: 11 },
+  metricCell: { flex: 1, alignItems: 'center', gap: 3, paddingHorizontal: 4 },
+  metricV: { fontSize: 14.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  metricL: { fontSize: 10, fontWeight: '700', letterSpacing: 0.4 },
+  segRow: { flexDirection: 'row', borderRadius: 13, borderWidth: StyleSheet.hairlineWidth, padding: 3, gap: 3, marginTop: 14 },
+  segBtn: { flex: 1, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
+  segTxt: { fontSize: 14.5, fontWeight: '800' },
+  chipRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  chip: { flex: 1, borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 10, alignItems: 'center' },
+  chipTxt: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  tradeMetaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 13 },
+  tokDisc: { fontSize: 11, fontWeight: '600', textAlign: 'center', marginTop: 10 },
 
   shotCol: { width: 260 },
   shot: { width: 260, height: 190, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
