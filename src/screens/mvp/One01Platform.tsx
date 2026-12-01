@@ -73,6 +73,7 @@ import { ProfileSetup, type AuthPrefill } from '../../components/one01/ProfileSe
 import { supabaseService, type AuthedUser } from '../../services/supabaseService';
 import { DetailPage, type DetailKind } from '../../components/one01/DetailPage';
 import { LivingOrb } from '../../components/one01/LivingOrb';
+import { OneChat } from '../../components/one01/OneChat';
 import { ManageSheet } from '../../components/one01/ManageSheet';
 import { SheetWindow, ProfilePage, WalletPage, SettingsPage, NetworkPage, RewardsPage } from '../../components/one01/Panels';
 import { CommandOverlay, type Command } from '../../components/one01/CommandOverlay';
@@ -273,7 +274,8 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const [sheet, setSheet] = useState<null | 'wallet' | 'profile' | 'switch' | 'settings' | 'network' | 'rewards'>(null);
   const [profileTab, setProfileTab] = useState<ProfileTab>('posts');
   const [externalApp, setExternalApp] = useState<EcosystemApp | null>(null);
-  const [detail, setDetail] = useState<{ kind: DetailKind; item: HomeItem } | null>(null);
+  const [detail, setDetail] = useState<{ kind: DetailKind; item: HomeItem; themeId?: HomeId } | null>(null);
+  const [oneChatOpen, setOneChatOpen] = useState(false);
   const [play, setPlay] = useState<{ kind: PlayKind; item: HomeItem } | null>(null);
   const [drawer, setDrawer] = useState<{ kind: DrawerKind } | null>(null);
   const [ventureId, setVentureId] = useState<string | null>(null);
@@ -519,7 +521,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     if (debit(n, `Market · ${title}`)) { haptic.success(); showToast(`Got “${title}”  ·  −⟡${n}`); return true; }
     haptic.warning(); showToast('Not enough credits'); return false;
   };
-  const openDetail = (kind: DetailKind, item: HomeItem) => { haptic.select(); setDetail({ kind, item }); };
+  const openDetail = (kind: DetailKind, item: HomeItem, themeId?: HomeId) => { haptic.select(); setDetail({ kind, item, themeId }); };
+  // ONE pulled an item from a product in chat — open it in that product's own theme
+  const openPull = (kind: DetailKind, item: HomeItem, themeId: ProductId) => { setOneChatOpen(false); openDetail(kind, item, themeId); };
   const openMarketDetail = (p: SurfacePillar) => {
     haptic.select();
     setDetail({ kind: 'market', item: { id: `mk_${p.id}`, title: p.title, subtitle: p.tagline, emoji: p.emoji, priceLabel: p.price, blurb: p.detail } });
@@ -695,7 +699,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       {/* ONE's living presence — floats ABOVE the home surface as a draggable chat-bubble,
           wearing the current shell's colour. Off by default; enabled in Settings. Mounted
           here so open drawers/sheets/detail (rendered after) stack over it; never pushes layout. */}
-      {showOrb && <FloatingOrb color={th.accent} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} />}
+      {showOrb && <FloatingOrb color={th.accent} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} onTap={() => setOneChatOpen(true)} />}
 
       {/* a focused drawer: desktop = a page BELOW the top nav, mobile = bottom sheet. Rendered
           BEFORE the detail so a card opened from a drawer item stacks ON TOP (and closing it
@@ -704,9 +708,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} onOpenPerson={(chip, role) => setPerson({ chip, role })} lang={lang} />
       )}
 
-      {/* detail opens as a card sheet (mobile) / a page below the nav (desktop), above the drawer */}
+      {/* detail opens as a card sheet (mobile) / a page below the nav (desktop), above the drawer.
+          A chat-pulled item carries a themeId so it renders in its SOURCE product's theme. */}
       {detail && (
-        <DetailOverlay th={th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onManage={(pid) => setManageId(pid)} onToast={showToast} />
+        <DetailOverlay th={detail.themeId ? shellTheme(detail.themeId, appearance) : th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onManage={(pid) => setManageId(pid)} onToast={showToast} />
       )}
 
       {/* desktop: keep the product's top nav floating ABOVE the open drawer/detail page (those
@@ -763,6 +768,10 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       </SheetWindow>
       <SheetWindow visible={sheet === 'settings'} wide={wide} th={th} onClose={() => setSheet(null)}>
         {(close, onScroll) => <SettingsPage th={th} close={close} onScroll={onScroll} lang={lang} />}
+      </SheetWindow>
+      {/* the ONE gateway — tap the living figure to ask ONE for anything; it pulls from any product */}
+      <SheetWindow visible={oneChatOpen} wide={wide} tall th={th} onClose={() => setOneChatOpen(false)}>
+        {(close, onScroll) => <OneChat th={th} close={close} onScroll={onScroll} onPull={openPull} />}
       </SheetWindow>
       <SheetWindow visible={!!bannerSlide} wide={wide} th={th} onClose={() => setBannerSlide(null)}>
         {(close, onScroll) => (bannerSlide ? <BannerPage th={th} slide={bannerSlide} close={close} onScroll={onScroll} onCta={() => { setBannerSlide(null); setTab('market'); }} /> : null)}
@@ -1028,13 +1037,14 @@ function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, onVoice, onScroll
 /** FloatingOrb — ONE's living presence as a draggable chat-bubble that floats ABOVE the
  *  UI (never pushes layout). Drag it anywhere; on release it springs to the nearest side
  *  edge (chat-head style) and clamps within the screen. Wears the current shell's colour. */
-function FloatingOrb({ color, width, height, topInset, bottomInset }: { color: string; width: number; height: number; topInset: number; bottomInset: number }) {
+function FloatingOrb({ color, width, height, topInset, bottomInset, onTap }: { color: string; width: number; height: number; topInset: number; bottomInset: number; onTap?: () => void }) {
   const SIZE = 70;
   const M = 14;
   const startX = width - SIZE - M;
   const startY = topInset + 150;
   const pan = useRef(new Animated.ValueXY({ x: startX, y: startY })).current;
   const posRef = useRef({ x: startX, y: startY });
+  const onTapRef = useRef(onTap); onTapRef.current = onTap;
   useEffect(() => {
     const id = pan.addListener((v) => { posRef.current = v; });
     return () => pan.removeListener(id);
@@ -1051,8 +1061,10 @@ function FloatingOrb({ color, width, height, topInset, bottomInset }: { color: s
         pan.setValue({ x: 0, y: 0 });
       },
       onPanResponderMove: Animated.event([null, { dx: pan.x, dy: pan.y }], { useNativeDriver: false }),
-      onPanResponderRelease: () => {
+      onPanResponderRelease: (_, g) => {
         pan.flattenOffset();
+        // a tap (barely moved) opens the ONE chat; a drag snaps to the nearest edge
+        if (Math.abs(g.dx) < 6 && Math.abs(g.dy) < 6) { haptic.press(); onTapRef.current?.(); }
         const curX = posRef.current.x;
         const curY = posRef.current.y;
         const snapX = curX + SIZE / 2 < width / 2 ? M : width - SIZE - M;
