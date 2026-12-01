@@ -27,6 +27,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  Dimensions,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -1691,19 +1692,31 @@ function DrawerNews({ th, kind, onOpen }: { th: ShellTheme; kind: DrawerKind; on
   const lines = drawerNewsLines(kind, th.homeId);
   const [i, setI] = useState(0);
   const op = useRef(new Animated.Value(1)).current;
+  const ref = useRef<React.ComponentRef<typeof View>>(null);
   useEffect(() => {
     if (lines.length < 2) return;
-    const t = setInterval(() => {
-      Animated.timing(op, { toValue: 0, duration: 260, useNativeDriver: true }).start(() => {
-        setI((x) => (x + 1) % lines.length);
-        Animated.timing(op, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+    let alive = true;
+    // only the drawer currently near the CENTRE of the screen advances its line — so the
+    // whole home isn't flickering at once; the one you're looking at is the one that updates
+    const tick = () => {
+      if (!alive) return;
+      const node = ref.current as unknown as { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void } | null;
+      node?.measureInWindow?.((_x, y) => {
+        const H = Dimensions.get('window').height;
+        if (y > H * 0.28 && y < H * 0.62) {
+          Animated.timing(op, { toValue: 0, duration: 260, useNativeDriver: true }).start(() => {
+            setI((x) => (x + 1) % lines.length);
+            Animated.timing(op, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+          });
+        }
       });
-    }, 5200);
-    return () => clearInterval(t);
+    };
+    const t = setInterval(tick, 3200);
+    return () => { alive = false; clearInterval(t); };
   }, [lines.length, op]);
   if (!lines.length) return null;
   return (
-    <Pressable onPress={() => { haptic.select(); onOpen?.(); }} style={({ pressed }) => [styles.drawerNews, pressed && { opacity: 0.6 }]}>
+    <Pressable ref={ref} onPress={() => { haptic.select(); onOpen?.(); }} style={({ pressed }) => [styles.drawerNews, pressed && { opacity: 0.6 }]}>
       <Animated.Text style={[styles.drawerNewsTxt, { color: th.muted, opacity: op }]} numberOfLines={1}>{lines[i]}</Animated.Text>
     </Pressable>
   );
