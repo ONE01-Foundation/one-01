@@ -708,7 +708,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
           BEFORE the detail so a card opened from a drawer item stacks ON TOP (and closing it
           returns to the drawer, not home). */}
       {drawer && tab === 'home' && (
-        <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} onOpenPerson={(chip, role) => setPerson({ chip, role })} onOpenShop={(it) => { setDrawer(null); openDetail('market', it, homeId); }} lang={lang} />
+        <DrawerOverlay th={th} wide={wide} kind={drawer.kind} extras={HOME_EXTRAS[homeId]} main={drawerMain} topInset={insets.top} onBack={() => setDrawer(null)} onSearch={() => { setDrawer(null); setSearchOpen(true); }} onOpenPerson={(chip, role) => setPerson({ chip, role })} onOpenShop={(it) => openDetail('market', it, homeId)} lang={lang} />
       )}
 
       {/* detail opens as a card sheet (mobile) / a page below the nav (desktop), above the drawer.
@@ -1412,6 +1412,25 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   const [cat, setCat] = useState('all');
   // the home no longer remounts on an app swipe (no key) — reset the filter on switch
   useEffect(() => { setCat('all'); }, [th.homeId]);
+  // keep the active category pill in focus (scroll it into view) + fade the row's edges,
+  // just like the pill box inside a drawer page
+  const catScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const catPillX = useRef<Record<string, number>>({});
+  useEffect(() => {
+    const x = catPillX.current[cat];
+    if (x != null) catScrollRef.current?.scrollTo({ x: Math.max(0, x - 44), animated: true });
+  }, [cat]);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    try {
+      const node = (catScrollRef.current as unknown as { getScrollableNode?: () => { style?: Record<string, string> } } | null)?.getScrollableNode?.();
+      if (node?.style) {
+        const m = 'linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 44px), transparent 100%)';
+        node.style.maskImage = m;
+        (node.style as Record<string, string>).WebkitMaskImage = m;
+      }
+    } catch { /* non-web */ }
+  }, []);
   const ventures = useOne01PlatformStore((s) => s.ventures);
   const baseItems = cat === 'all' ? home.items : home.items.filter((it) => it.cat === cat);
   // only graduated ventures ("unicorns" — reached the final stage) join the home Projects;
@@ -1506,11 +1525,11 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
         {/* categories */}
         <View style={styles.catRow}>
           <Pressable onPress={onOpenSearch} style={[styles.catIcon, { backgroundColor: th.surface }]}><SearchIcon size={16} color={th.muted} /></Pressable>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={styles.flex}>
+          <ScrollView ref={catScrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 36 }} style={styles.flex}>
             {home.categories.map((c) => {
               const on = c.id === cat;
               return (
-                <Pressable key={c.id} onPress={() => { haptic.select(); setCat(c.id); }} style={[styles.pill, { backgroundColor: on ? th.accent : 'transparent', borderColor: on ? 'transparent' : th.border }]}>
+                <Pressable key={c.id} onLayout={(e) => { catPillX.current[c.id] = e.nativeEvent.layout.x; }} onPress={() => { haptic.select(); setCat(c.id); }} style={[styles.pill, { backgroundColor: on ? th.accent : 'transparent', borderColor: on ? 'transparent' : th.border }]}>
                   {c.emoji ? <Text style={{ fontSize: 14 }}>{c.emoji}</Text> : null}
                   <Text style={[styles.pillTxt, { color: on ? (th.accent === '#F9D800' ? '#000' : '#fff') : th.muted }]}>{tr(lang, c.label)}</Text>
                 </Pressable>
@@ -1611,7 +1630,7 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
         )}
 
         {/* per-product drawers: store · people · events · stats · live feed */}
-        {extras && <HomeDrawers th={th} extras={extras} wide={wide} onOpenDrawer={onOpenDrawer} onOpenShop={(it) => onOpen('market', it)} lang={lang} />}
+        {extras && <HomeDrawers th={th} extras={extras} cat={cat} wide={wide} onOpenDrawer={onOpenDrawer} onOpenShop={(it) => onOpen('market', it)} lang={lang} />}
       </View>
     </ScrollView>
   );
@@ -1624,7 +1643,7 @@ function drawerIcon(kind: DrawerKind, color: string, size = 23) {
     case 'people': return <UserIcon size={size} color={color} />;
     case 'events': return <EventIcon size={size - 1} color={color} />;
     case 'stats': return <StatsIcon size={size} color={color} />;
-    case 'shop': return <Text style={{ fontSize: size - 2 }}>🛍️</Text>;
+    case 'shop': return <ShopIcon size={size - 1} color={color} />;
     case 'feed': default: return <BoltIcon size={size} color={color} />;
   }
 }
@@ -1641,16 +1660,35 @@ function DrawerHead({ th, kind, title, count, onOpen }: { th: ShellTheme; kind: 
   );
 }
 
-function HomeDrawers({ th, extras, wide, onOpenDrawer, onOpenShop, lang }: { th: ShellTheme; extras: HomeExtras; wide: boolean; onOpenDrawer: (k: DrawerKind) => void; onOpenShop?: (item: HomeItem) => void; lang: Lang }) {
+// scale a stat value deterministically for a category (so Stats "changes data" per category)
+function scaleStat(value: string, cat: string): string {
+  if (cat === 'all') return value;
+  const m = value.match(/^([^\d]*)([\d.,]+)([kKmMbB%+]*)(.*)$/);
+  if (!m) return value;
+  const [, pre, num, suf, rest] = m;
+  const n = parseFloat(num.replace(/,/g, ''));
+  if (!isFinite(n)) return value;
+  const f = 0.3 + (hashScore(cat + value) % 60) / 100; // 0.30–0.89
+  const scaled = n * f;
+  const out = scaled >= 100 ? Math.round(scaled).toLocaleString() : scaled >= 10 ? scaled.toFixed(0) : scaled.toFixed(1);
+  return `${pre}${out}${suf}${rest}`;
+}
+
+function HomeDrawers({ th, extras, cat, wide, onOpenDrawer, onOpenShop, lang }: { th: ShellTheme; extras: HomeExtras; cat: string; wide: boolean; onOpenDrawer: (k: DrawerKind) => void; onOpenShop?: (item: HomeItem) => void; lang: Lang }) {
   const shop = SHOPS[th.homeId];
+  // the home category pills filter every shelf; a shelf with no match for the category hides
+  const byCat = <T extends { cat?: string }>(arr: T[]) => (cat === 'all' ? arr : arr.filter((x) => x.cat === cat));
+  const shopItems = shop ? byCat(shop.items) : [];
+  const people = byCat(extras.people.items);
+  const events = byCat(extras.events.items);
   return (
     <>
       {/* store — per-product items (skins / templates / marketplace …) */}
-      {shop && (
+      {shop && shopItems.length > 0 && (
         <>
-          <DrawerHead th={th} kind="shop" title={tr(lang, shop.label)} count={shop.items.length} onOpen={() => onOpenDrawer('shop')} />
+          <DrawerHead th={th} kind="shop" title={tr(lang, shop.label)} count={shopItems.length} onOpen={() => onOpenDrawer('shop')} />
           <Shelf th={th} gap={12}>
-            {shop.items.map((it) => (
+            {shopItems.map((it) => (
               <Pressable key={it.id} onPress={() => onOpenShop?.(it)} style={styles.shopCardWrap}>
                 <LinearGradient colors={it.bg ?? [DARK_TILE, '#0B0B0D']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.shopCard}>
                   <Text style={styles.shopEmoji} allowFontScaling={false}>{it.emoji}</Text>
@@ -1665,9 +1703,11 @@ function HomeDrawers({ th, extras, wide, onOpenDrawer, onOpenShop, lang }: { th:
       )}
 
       {/* people */}
-      <DrawerHead th={th} kind="people" title={tr(lang, extras.people.label)} count={extras.people.items.length} onOpen={() => onOpenDrawer('people')} />
+      {people.length > 0 && (
+      <>
+      <DrawerHead th={th} kind="people" title={tr(lang, extras.people.label)} count={people.length} onOpen={() => onOpenDrawer('people')} />
       <Shelf th={th} gap={10}>
-        {extras.people.items.map((p) => (
+        {people.map((p) => (
           <View key={p.id} style={[styles.personCard, { backgroundColor: th.surface, borderColor: th.border }]}>
             <View style={[styles.personAv, { backgroundColor: th.surface2 }]}><Text style={{ fontSize: 26 }}>{p.emoji}</Text></View>
             <Text style={[styles.personName, { color: th.text }]} numberOfLines={1}>{p.name}</Text>
@@ -1675,11 +1715,15 @@ function HomeDrawers({ th, extras, wide, onOpenDrawer, onOpenShop, lang }: { th:
           </View>
         ))}
       </Shelf>
+      </>
+      )}
 
       {/* events */}
-      <DrawerHead th={th} kind="events" title={tr(lang, extras.events.label)} count={extras.events.items.length} onOpen={() => onOpenDrawer('events')} />
+      {events.length > 0 && (
+      <>
+      <DrawerHead th={th} kind="events" title={tr(lang, extras.events.label)} count={events.length} onOpen={() => onOpenDrawer('events')} />
       <Shelf th={th} gap={12}>
-        {extras.events.items.map((e) => (
+        {events.map((e) => (
           <LinearGradient key={e.id} colors={e.bg ?? [`${th.glow}CC`, th.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.eventCard}>
             {e.live && <View style={styles.liveBadge}><View style={styles.liveDot} /><Text style={styles.liveTxt}>LIVE</Text></View>}
             <Text style={styles.eventEmoji}>{e.emoji}</Text>
@@ -1690,13 +1734,15 @@ function HomeDrawers({ th, extras, wide, onOpenDrawer, onOpenShop, lang }: { th:
           </LinearGradient>
         ))}
       </Shelf>
+      </>
+      )}
 
-      {/* stats + live feed combined (the separate Live drawer was folded in here) */}
+      {/* stats + live feed combined — values shift with the selected category */}
       <DrawerHead th={th} kind="stats" title={tr(lang, extras.stats.label)} onOpen={() => onOpenDrawer('stats')} />
       <View style={styles.statGrid}>
         {extras.stats.tiles.map((t) => (
           <View key={t.k} style={[styles.statTile, wide && styles.statTileWide, { backgroundColor: th.surface, borderColor: th.border }]}>
-            <Text style={[styles.statBig, { color: th.text }]} numberOfLines={1}>{t.value}</Text>
+            <Text style={[styles.statBig, { color: th.text }]} numberOfLines={1}>{scaleStat(t.value, cat)}</Text>
             <Text style={[styles.statLabel, { color: th.muted }]} numberOfLines={1}>{t.label}</Text>
             {t.delta ? <Text style={[styles.statDelta, { color: t.delta.startsWith('-') ? '#ef4444' : '#22c55e' }]}>{t.delta}</Text> : null}
           </View>
