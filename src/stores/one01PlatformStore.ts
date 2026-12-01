@@ -211,6 +211,8 @@ interface One01PlatformState {
   ventureKits: Record<string, string[]>;
   /** Per-product news-banner overrides edited via the News Banner add-on (productId → slides). */
   bannerSlides: Record<string, ShellHero[]>;
+  /** User-contributed chidushim on Sodex knowledge cards (topicId → notes, newest first). */
+  contributions: Record<string, { by: string; text: string; ts: number }[]>;
   /** Add-ons installed per product/venture (entityId → addon ids). */
   productAddons: Record<string, string[]>;
   /** ONE01 shell appearance (products keep their own dark theme). */
@@ -283,6 +285,8 @@ interface One01PlatformState {
   buyVentureKit: (ventureId: string, kitId: string, boost: number, price: number) => void;
   /** Replace a product's news-banner slides (News Banner add-on). Empty array clears the override. */
   setBannerSlides: (productId: string, slides: ShellHero[]) => void;
+  /** Add a chidush (novel insight) to a Sodex knowledge card — the "teach" side. */
+  addChidush: (topicId: string, text: string) => void;
   /** Install an add-on onto a product/venture. */
   installAddon: (entityId: string, addonId: string) => void;
   /** Remove an add-on from a product/venture. */
@@ -367,6 +371,7 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
       ventures: [],
       ventureKits: {},
       bannerSlides: {},
+      contributions: {},
       productAddons: {},
       appearance: 'light',
       lang: 'en',
@@ -607,6 +612,15 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
           return { bannerSlides: next };
         }),
 
+      addChidush: (topicId, text) =>
+        set((s) => {
+          const t = text.trim();
+          if (!t) return {};
+          const by = s.displayName || (s.handle ? `@${s.handle}` : 'you');
+          const prev = s.contributions[topicId] ?? [];
+          return { contributions: { ...s.contributions, [topicId]: [{ by, text: t, ts: Date.now() }, ...prev].slice(0, 20) } };
+        }),
+
       installAddon: (entityId, addonId) =>
         set((s) => {
           const owned = s.productAddons[entityId] ?? [];
@@ -621,7 +635,7 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
           return { productAddons: { ...s.productAddons, [entityId]: owned.filter((a) => a !== addonId) } };
         }),
 
-      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, appBalances: { ...APP_SEED_BALANCES }, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, bannerSlides: {}, productAddons: {}, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
+      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, appBalances: { ...APP_SEED_BALANCES }, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, bannerSlides: {}, contributions: {}, productAddons: {}, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
     }),
     { name: 'one01_platform_v1', version: 1, storage: createJSONStorage(() => platStorage) },
   ),

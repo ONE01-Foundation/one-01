@@ -11,14 +11,14 @@
  * paragraph, and a kind-specific section + ratings. Themed by the current shell.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Platform, type NativeSyntheticEvent, type NativeScrollEvent } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, TextInput, Platform, type NativeSyntheticEvent, type NativeScrollEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import {
   One01Mark, OneMark, WinziMark, MixStarMark, XitMark, SodexMark, DargWinMark, ExitIcon,
 } from './brand';
-import { PRODUCTS, type ShellTheme, type MarkId, type HomeItem, type ProductId } from '../../data/one01/platform';
+import { PRODUCTS, KNOWLEDGE, type ShellTheme, type MarkId, type HomeItem, type ProductId } from '../../data/one01/platform';
 import { useOne01PlatformStore, livePrice, priceSeries, dayChangePct, APP_SEED_BALANCES } from '../../stores/one01PlatformStore';
 import { haptic } from '../../utils/haptics';
 
@@ -380,6 +380,100 @@ function PreviewShot({ grad, emoji, mark }: { grad: [string, string]; emoji?: st
   );
 }
 
+/* ─────────────────────────── knowledge card (Sodex topics) ───────────────────────────
+ * The real body of a Sodex Topic: Interpretation, Chidushim (seed + community
+ * contributions), and Sources, with an inline composer so you can teach — add your
+ * own chidush, which persists per topic in the store. */
+function KnowledgeCardView({ th, accent, accentFg, topicId, onToast }: { th: ShellTheme; accent: string; accentFg: string; topicId: string; onToast?: (m: string) => void }) {
+  const card = KNOWLEDGE[topicId];
+  const contributions = useOne01PlatformStore((s) => s.contributions[topicId]);
+  const addChidush = useOne01PlatformStore((s) => s.addChidush);
+  const [composing, setComposing] = useState(false);
+  const [draft, setDraft] = useState('');
+  if (!card) return null;
+
+  const userNotes = contributions ?? [];
+  const post = () => {
+    const t = draft.trim();
+    if (!t) return;
+    addChidush(topicId, t);
+    setDraft(''); setComposing(false);
+    haptic.success(); onToast?.('Your chidush was added · +12 ⟡ when reviewed');
+  };
+
+  return (
+    <>
+      <Text style={[styles.secTitle, { color: th.text }]}>Interpretation</Text>
+      <View style={styles.list}>
+        {card.interpretations.map((n, i) => (
+          <View key={i} style={[styles.kNote, { backgroundColor: th.surface, borderColor: th.border }]}>
+            <Text style={[styles.kBy, { color: accent }]}>{n.by}</Text>
+            <Text style={[styles.kText, { color: th.text }]}>{n.text}</Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.secRowPad}>
+        <Text style={[styles.secTitle, { color: th.text, paddingHorizontal: 0, marginTop: 0 }]}>Chidushim</Text>
+        <View style={styles.flex} />
+        <Pressable onPress={() => { haptic.select(); setComposing((v) => !v); }} style={[styles.addChip, { borderColor: accent }]}>
+          <Text style={[styles.addChipTxt, { color: accent }]}>{composing ? 'Close' : '+ Add'}</Text>
+        </Pressable>
+      </View>
+
+      {composing && (
+        <View style={styles.sectionPadT}>
+          <View style={[styles.composer, { backgroundColor: th.surface, borderColor: th.border }]}>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Share a novel insight — what did you notice that others miss?"
+              placeholderTextColor={th.muted}
+              multiline
+              style={[styles.composerInput, { color: th.text }]}
+            />
+            <View style={styles.composerRow}>
+              <Text style={[styles.composerHint, { color: th.muted }]}>Teaching · reviewed by the community</Text>
+              <View style={styles.flex} />
+              <Pressable onPress={post} disabled={!draft.trim()} style={[styles.postBtn, { backgroundColor: accent }, !draft.trim() && { opacity: 0.4 }]}>
+                <Text style={[styles.postTxt, { color: accentFg }]}>Post</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      )}
+
+      <View style={[styles.list, { marginTop: composing ? 12 : 0 }]}>
+        {userNotes.map((n, i) => (
+          <View key={`u${i}`} style={[styles.kNote, { backgroundColor: th.surface, borderColor: accent }]}>
+            <Text style={[styles.kBy, { color: accent }]}>{n.by} · you</Text>
+            <Text style={[styles.kText, { color: th.text }]}>{n.text}</Text>
+          </View>
+        ))}
+        {card.chidushim.map((n, i) => (
+          <View key={`s${i}`} style={[styles.kNote, { backgroundColor: th.surface, borderColor: th.border }]}>
+            <Text style={[styles.kBy, { color: th.muted }]}>{n.by}</Text>
+            <Text style={[styles.kText, { color: th.text }]}>{n.text}</Text>
+          </View>
+        ))}
+      </View>
+
+      <Text style={[styles.secTitle, { color: th.text }]}>Sources</Text>
+      <View style={styles.list}>
+        {card.sources.map((sc, i) => (
+          <View key={i} style={[styles.listRow, { backgroundColor: th.surface, borderColor: th.border }]}>
+            <View style={[styles.listEmoji, { backgroundColor: th.surface2 }]}><Text style={{ fontSize: 16 }}>📜</Text></View>
+            <View style={styles.flex}>
+              <Text style={[styles.listA, { color: th.text }]}>{sc.title}</Text>
+              <Text style={[styles.listB, { color: th.muted }]}>{sc.ref}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    </>
+  );
+}
+
 export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide = false, topPad = 0, onScroll, onToast }: { th: ShellTheme; kind: DetailKind; item: HomeItem; onBack: () => void; onPrimary: () => void; onManage?: (productId: ProductId) => void; wide?: boolean; topPad?: number; onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void; onToast?: (m: string) => void }) {
   const insets = useSafeAreaInsets();
   const accent = item.product ? PRODUCTS[item.product].accent : th.accent;
@@ -428,7 +522,9 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
       : [{ v: rating.toFixed(1), l: 'RATING', stars: true }, { v: '12K', l: 'USERS' }, { v: 'Verified', l: 'STATUS' }, { v: '4+', l: 'AGE' }];
 
   const about =
-    kind === 'game'
+    kind === 'knowledge'
+      ? (KNOWLEDGE[item.id]?.overview ?? item.blurb ?? `${item.title} is a living knowledge card on Sodex.`)
+      : kind === 'game'
       ? `${item.title} is a skill-based game on Winzi. Queue into matches, climb the ranks, and cash out to your wallet — same ONE01 rails as the rest of the ecosystem.`
       : kind === 'show'
       ? `${item.title} is an interactive MixStar season. Follow the contestants, place your calls, and watch the odds move live as each episode airs.`
@@ -576,20 +672,26 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, wide =
         <Text style={[styles.secTitle, { color: th.text }]}>About</Text>
         <Text style={[styles.about, { color: th.muted }]}>{about}</Text>
 
-        {/* kind section */}
-        <Text style={[styles.secTitle, { color: th.text }]}>{section.title}</Text>
-        <View style={styles.list}>
-          {section.rows.map((r) => (
-            <View key={r.k} style={[styles.listRow, { backgroundColor: th.surface, borderColor: th.border }]}>
-              <View style={[styles.listEmoji, { backgroundColor: th.surface2 }]}><Text style={{ fontSize: 18 }}>{r.emoji}</Text></View>
-              <View style={styles.flex}>
-                <Text style={[styles.listA, { color: th.text }]}>{r.a}</Text>
-                {r.b ? <Text style={[styles.listB, { color: th.muted }]}>{r.b}</Text> : null}
-              </View>
-              <Text style={[styles.chev, { color: th.muted, fontSize: 22 }]}>›</Text>
+        {/* kind section — Sodex topics get the real living card, everything else the generic list */}
+        {kind === 'knowledge' && KNOWLEDGE[item.id] ? (
+          <KnowledgeCardView th={th} accent={accent} accentFg={accentFg} topicId={item.id} onToast={onToast} />
+        ) : (
+          <>
+            <Text style={[styles.secTitle, { color: th.text }]}>{section.title}</Text>
+            <View style={styles.list}>
+              {section.rows.map((r) => (
+                <View key={r.k} style={[styles.listRow, { backgroundColor: th.surface, borderColor: th.border }]}>
+                  <View style={[styles.listEmoji, { backgroundColor: th.surface2 }]}><Text style={{ fontSize: 18 }}>{r.emoji}</Text></View>
+                  <View style={styles.flex}>
+                    <Text style={[styles.listA, { color: th.text }]}>{r.a}</Text>
+                    {r.b ? <Text style={[styles.listB, { color: th.muted }]}>{r.b}</Text> : null}
+                  </View>
+                  <Text style={[styles.chev, { color: th.muted, fontSize: 22 }]}>›</Text>
+                </View>
+              ))}
             </View>
-          ))}
-        </View>
+          </>
+        )}
 
         {/* leaderboard (games) */}
         {leaderboard && (
@@ -737,6 +839,21 @@ const styles = StyleSheet.create({
   chipTxt: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
   tradeMetaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 13 },
   tokDisc: { fontSize: 11, fontWeight: '600', textAlign: 'center', marginTop: 10 },
+
+  /* knowledge card (Sodex) */
+  secRowPad: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, marginTop: 26, marginBottom: 12 },
+  addChip: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 6 },
+  addChipTxt: { fontSize: 13, fontWeight: '800' },
+  sectionPadT: { paddingHorizontal: 18 },
+  composer: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 12 },
+  composerInput: { fontSize: 14.5, lineHeight: 20, minHeight: 64, textAlignVertical: 'top' },
+  composerRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10 },
+  composerHint: { fontSize: 11.5, fontWeight: '600', flexShrink: 1 },
+  postBtn: { borderRadius: 999, paddingHorizontal: 20, paddingVertical: 8 },
+  postTxt: { fontSize: 14, fontWeight: '800' },
+  kNote: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 13, gap: 5 },
+  kBy: { fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
+  kText: { fontSize: 14, lineHeight: 20 },
 
   shotCol: { width: 260 },
   shot: { width: 260, height: 190, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },

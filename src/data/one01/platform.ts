@@ -755,6 +755,136 @@ export const HOME: Record<'one01' | ProductId, HomeConfig> = {
   },
 };
 
+/* ───────────────────────────── Sodex knowledge cards ─────────────────────────────
+ * The real content behind a Sodex Topic detail: a living card with an overview, how
+ * different traditions/fields read it (Interpretation), novel insights open to debate
+ * (Chidushim), and primary Sources. Keyed by the home item id. Users add their own
+ * chidushim on top of these seeds (store.contributions), which is the "teach" side. */
+
+export interface KnowledgeNote { by: string; text: string; }
+export interface KnowledgeSource { title: string; ref: string; }
+export interface KnowledgeCard {
+  overview: string;
+  interpretations: KnowledgeNote[];
+  chidushim: KnowledgeNote[];
+  sources: KnowledgeSource[];
+}
+
+export const KNOWLEDGE: Record<string, KnowledgeCard> = {
+  abraham: {
+    overview: 'Abraham (Avraham) is remembered as the first to seek one God and to leave the world he was born into on the strength of an idea. His story opens the shared lineage of Judaism, Christianity, and Islam.',
+    interpretations: [
+      { by: 'Jewish tradition', text: 'The first to recognize the Creator through reason, then refined through ten trials — the model of covenant and chesed (loving-kindness).' },
+      { by: 'Islamic tradition', text: 'Ibrahim, a hanif and friend of God (Khalil Allah), who rebuilds the Kaaba and submits completely.' },
+    ],
+    chidushim: [
+      { by: 'community', text: 'The “ten trials” read less as obedience tests than as a curriculum: each one teaches Abraham to hold certainty and doubt at once.' },
+    ],
+    sources: [
+      { title: 'Genesis 12–25', ref: 'Primary narrative' },
+      { title: 'Bereshit Rabbah', ref: 'Classical midrash' },
+    ],
+  },
+  einstein: {
+    overview: 'Einstein reshaped physics twice — special and then general relativity — largely by imagining: riding a beam of light, falling in an elevator. His gift was turning a vivid thought experiment into exact mathematics.',
+    interpretations: [
+      { by: 'Physics', text: 'Relativity ties space and time into one fabric that mass and energy bend; gravity is geometry, not a force.' },
+      { by: 'Method', text: 'He trusted principles — the speed of light is constant — over intuition, and followed them to strange but true conclusions.' },
+    ],
+    chidushim: [
+      { by: 'teacher · mira', text: 'His “happiest thought” — a falling person feels no gravity — is the whole of general relativity in one sentence. Teach it first.' },
+    ],
+    sources: [
+      { title: 'On the Electrodynamics of Moving Bodies', ref: '1905 · special relativity' },
+      { title: 'Relativity: The Special and General Theory', ref: 'Einstein, for general readers' },
+    ],
+  },
+  renaissance: {
+    overview: 'A 14th–17th century rebirth in Europe where art, science, and commerce reignited each other. Rediscovered classical texts met new money and new tools, and the result was a new confidence in human capability.',
+    interpretations: [
+      { by: 'Art', text: 'Perspective, anatomy, and realism — the artist as observer and engineer, not only craftsman.' },
+      { by: 'Economy', text: 'Banking and trade in Florence and Venice funded patronage; wealth bought ideas as much as paintings.' },
+    ],
+    chidushim: [
+      { by: 'community', text: 'The “rebirth” framing can mislead — much continued from the medieval world. What changed most was who got to think in public.' },
+    ],
+    sources: [
+      { title: 'Vasari — Lives of the Artists', ref: 'Contemporary account' },
+      { title: 'Burckhardt — Civilization of the Renaissance in Italy', ref: 'Classic study' },
+    ],
+  },
+  socrates: {
+    overview: 'Socrates wrote nothing, yet founded a way of thinking. Through relentless questioning he exposed what people only thought they knew, insisting that “the unexamined life is not worth living.”',
+    interpretations: [
+      { by: 'Philosophy', text: 'The Socratic method: truth is approached by dialogue and refutation, not lecture.' },
+      { by: 'Politics', text: 'His trial and death pose the still-open question of the thinker versus the city.' },
+    ],
+    chidushim: [
+      { by: 'community', text: 'Claiming to “know nothing” is not humility theatre — it is the only honest starting point for inquiry.' },
+    ],
+    sources: [
+      { title: 'Plato — Apology', ref: 'The trial' },
+      { title: 'Plato — Euthyphro, Meno', ref: 'Method in action' },
+    ],
+  },
+  davinci: {
+    overview: 'Leonardo treated art and science as one practice. He dissected bodies to paint them, studied water and flight, and left thousands of notebook pages where observation becomes drawing becomes idea.',
+    interpretations: [
+      { by: 'Art', text: 'Sfumato and anatomy give his figures a living softness no one had matched.' },
+      { by: 'Science', text: 'His notebooks anticipate flight, hydraulics, and geology — curiosity without a discipline’s walls.' },
+    ],
+    chidushim: [
+      { by: 'community', text: 'He finished few works because understanding a thing mattered to him more than shipping it. A warning and an ideal at once.' },
+    ],
+    sources: [
+      { title: 'Codex Leicester / Codex Atlanticus', ref: 'Notebooks' },
+      { title: 'Mona Lisa, The Last Supper', ref: 'Works' },
+    ],
+  },
+  maimonides: {
+    overview: 'Moses Maimonides (the Rambam) was philosopher, physician, and legal codifier. He organized all of Jewish law in the Mishneh Torah and reconciled faith with Aristotelian reason in the Guide for the Perplexed.',
+    interpretations: [
+      { by: 'Law', text: 'The Mishneh Torah aimed to make the whole of halakha clear and reachable, without thickets of citation.' },
+      { by: 'Philosophy', text: 'The Guide argues reason and revelation need not conflict — for those ready to be perplexed.' },
+    ],
+    chidushim: [
+      { by: 'community', text: 'His negative theology — we can say what God is not, never what God is — is as bracing today as in the 12th century.' },
+    ],
+    sources: [
+      { title: 'Mishneh Torah', ref: 'Legal code' },
+      { title: 'Guide for the Perplexed', ref: 'Philosophy' },
+    ],
+  },
+  curie: {
+    overview: 'Marie Curie discovered polonium and radium, coined “radioactivity,” and remains the only person to win Nobel Prizes in two sciences. She built her results by hand, refining tons of ore to isolate grams.',
+    interpretations: [
+      { by: 'Science', text: 'Radioactivity showed the atom was not indivisible — matter has an inside, and it changes.' },
+      { by: 'Story', text: 'She worked against the exclusions of her time and still set the standard of method.' },
+    ],
+    chidushim: [
+      { by: 'community', text: 'Her refusal to patent radium — so anyone could research it — is a lesson about what knowledge is for.' },
+    ],
+    sources: [
+      { title: 'Curie — Recherches sur les substances radioactives', ref: 'Doctoral thesis' },
+      { title: 'Nobel Lectures, 1903 & 1911', ref: 'In her words' },
+    ],
+  },
+  enlightenment: {
+    overview: 'The 17th–18th century age of reason, when thinkers argued that observation, liberty, and government by consent — not inherited authority — should order human life. It set the terms for modern science and democracy.',
+    interpretations: [
+      { by: 'Ideas', text: 'Reason and evidence over tradition; rights that precede the state.' },
+      { by: 'Legacy', text: 'Its ideals inspired revolutions — and later critiques of whom “universal” reason left out.' },
+    ],
+    chidushim: [
+      { by: 'community', text: 'The Enlightenment’s best idea may be self-correction: a reason willing to turn on its own blind spots.' },
+    ],
+    sources: [
+      { title: 'Kant — What Is Enlightenment?', ref: '1784 essay' },
+      { title: 'Encyclopédie (Diderot & d’Alembert)', ref: 'The project' },
+    ],
+  },
+};
+
 /* ───────────────────────────── Home drawers (per product shelves) ─────────────────────────────
  * Below the main section each home shows extra "drawers": People, Events, Stats, and a
  * live-cycling Feed — content tuned to how each product is used. */
