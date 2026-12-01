@@ -11,9 +11,25 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming, Easing, type SharedValue } from 'react-native-reanimated';
 import { HOME, PRODUCTS, type ShellTheme, type HomeItem, type ProductId } from '../../data/one01/platform';
 import { dayChangePct } from '../../stores/one01PlatformStore';
+import { invokeAiChat } from '../../services/aiChat';
 import type { DetailKind } from './DetailPage';
 import { LivingOrb } from './LivingOrb';
 import { haptic } from '../../utils/haptics';
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** ONE's spoken hand-off line for a pulled item — real AI voice, canned fallback on failure. */
+async function aiHandoffLine(text: string, pull: Pull): Promise<string> {
+  try {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), 4500);
+    const sys = 'You are ONE — a living gateway inside the ONE01 app. The user asks for something and you have already found it inside one of its products (Winzi games, Xit tokens, Sodex knowledge, MixStar shows, ONE processes). Reply in ONE short, warm, confident sentence (max 16 words) that hands the item over. No preamble, no explanation, no emojis, no quotes.';
+    const user = `User said: "${text}". You're pulling "${pull.item.title}"${pull.item.subtitle ? ` (${pull.item.subtitle})` : ''} from ${PRODUCTS[pull.productId].name}. Hand it over in one sentence.`;
+    const out = await invokeAiChat([{ role: 'system', content: sys }, { role: 'user', content: user }], { maxTokens: 60, temperature: 0.85, signal: ctrl.signal });
+    clearTimeout(to);
+    return out?.trim() || pull.line;
+  } catch { return pull.line; }
+}
 
 type ScrollHandler = (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
 
@@ -111,7 +127,7 @@ export function OneChat({ th, close, onScroll, onPull }: {
     return () => clearTimeout(t);
   }, []);
 
-  const send = (text: string) => {
+  const send = async (text: string) => {
     const t = text.trim();
     if (!t || speaking) return;
     const pull = pullForRequest(t);
@@ -121,11 +137,11 @@ export function OneChat({ th, close, onScroll, onPull }: {
     haptic.tap();
     setSpeaking(true);
     scrollEnd();
-    setTimeout(() => {
-      setMsgs((m) => [...m, { id: `o${n}`, role: 'one', text: pull.line, pull }]);
-      setSpeaking(false);
-      scrollEnd();
-    }, 750 + Math.random() * 500);
+    // ONE really answers (AI voice), with a minimum typing beat so it never feels instant
+    const [line] = await Promise.all([aiHandoffLine(t, pull), sleep(650)]);
+    setMsgs((m) => [...m, { id: `o${n}`, role: 'one', text: line, pull }]);
+    setSpeaking(false);
+    scrollEnd();
   };
 
   return (

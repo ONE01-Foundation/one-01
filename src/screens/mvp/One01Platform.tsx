@@ -78,7 +78,7 @@ import { ManageSheet } from '../../components/one01/ManageSheet';
 import { SheetWindow, ProfilePage, WalletPage, SettingsPage, NetworkPage, RewardsPage } from '../../components/one01/Panels';
 import { CommandOverlay, type Command } from '../../components/one01/CommandOverlay';
 import { MiniPlayer, type PlayKind } from '../../components/one01/MiniPlay';
-import { useOne01PlatformStore, pendingEarnings, buildNotifs, rewardsAvailable, VENTURE_LADDER, APP_SEED_BALANCES, type UserCreation, type Venture, type NotifNav } from '../../stores/one01PlatformStore';
+import { useOne01PlatformStore, pendingEarnings, buildNotifs, rewardsAvailable, VENTURE_LADDER, APP_SEED_BALANCES, dayChangePct, type UserCreation, type Venture, type NotifNav } from '../../stores/one01PlatformStore';
 import { onboardingFor } from '../../data/one01/onboarding';
 import { tr, type Lang } from '../../data/one01/i18n';
 import {
@@ -699,7 +699,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       {/* ONE's living presence — floats ABOVE the home surface as a draggable chat-bubble,
           wearing the current shell's colour. Off by default; enabled in Settings. Mounted
           here so open drawers/sheets/detail (rendered after) stack over it; never pushes layout. */}
-      {showOrb && <FloatingOrb color={th.accent} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} onTap={() => setOneChatOpen(true)} />}
+      {showOrb && <FloatingOrb th={th} color={th.accent} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} wide={wide} onTap={() => setOneChatOpen(true)} />}
 
       {/* a focused drawer: desktop = a page BELOW the top nav, mobile = bottom sheet. Rendered
           BEFORE the detail so a card opened from a drawer item stacks ON TOP (and closing it
@@ -1034,21 +1034,50 @@ function FloatingLogo({ th, isHome, onHome, onSwitch, onFlick, onVoice, onScroll
   );
 }
 
+/** A short in-voice nudge ONE surfaces on its own — drawn from live data across products. */
+const XIT_ITEMS = HOME.xit?.items ?? [];
+function nextOrbNudge(): string {
+  const picks: string[] = [];
+  if (XIT_ITEMS.length) {
+    let b = XIT_ITEMS[0]; let ba = Math.abs(dayChangePct(b.id));
+    for (const t of XIT_ITEMS) { const a = Math.abs(dayChangePct(t.id)); if (a > ba) { b = t; ba = a; } }
+    const c = dayChangePct(b.id);
+    picks.push(`${b.title} just moved ${c >= 0 ? '+' : ''}${c.toFixed(1)}% on Xit`);
+  }
+  picks.push('Your Winzi rank is climbing — want a match?');
+  picks.push('New sessions are live on Sodex right now');
+  picks.push('Tap me — I can pull anything from any product');
+  return picks[Math.floor(Math.random() * picks.length)];
+}
+
 /** FloatingOrb — ONE's living presence as a draggable chat-bubble that floats ABOVE the
  *  UI (never pushes layout). Drag it anywhere; on release it springs to the nearest side
- *  edge (chat-head style) and clamps within the screen. Wears the current shell's colour. */
-function FloatingOrb({ color, width, height, topInset, bottomInset, onTap }: { color: string; width: number; height: number; topInset: number; bottomInset: number; onTap?: () => void }) {
+ *  edge (chat-head style) and clamps within the screen. Wears the current shell's colour,
+ *  and now and then speaks a proactive nudge beside it. */
+function FloatingOrb({ th, color, width, height, topInset, bottomInset, wide, onTap }: { th: ShellTheme; color: string; width: number; height: number; topInset: number; bottomInset: number; wide: boolean; onTap?: () => void }) {
   const SIZE = 70;
-  const M = 14;
+  const M = wide ? 24 : 14;
+  // a sensible, comfortable default per device: desktop = bottom-right corner (support-widget
+  // spot); mobile = right edge, lower third (thumb-reachable, clear of the bottom nav/logo)
   const startX = width - SIZE - M;
-  const startY = topInset + 150;
+  const startY = wide ? height - SIZE - bottomInset - 28 : Math.min(Math.round(height * 0.6), height - SIZE - bottomInset - 150);
   const pan = useRef(new Animated.ValueXY({ x: startX, y: startY })).current;
   const posRef = useRef({ x: startX, y: startY });
   const onTapRef = useRef(onTap); onTapRef.current = onTap;
+  const [side, setSide] = useState<'left' | 'right'>(startX + SIZE / 2 < width / 2 ? 'left' : 'right');
+  const [nudge, setNudge] = useState<string | null>(null);
   useEffect(() => {
     const id = pan.addListener((v) => { posRef.current = v; });
     return () => pan.removeListener(id);
   }, [pan]);
+  // proactive presence: ONE occasionally speaks a nudge, then it fades
+  useEffect(() => {
+    let live = true; let hideT: ReturnType<typeof setTimeout>;
+    const show = () => { if (!live) return; setNudge(nextOrbNudge()); hideT = setTimeout(() => setNudge(null), 6000); };
+    const first = setTimeout(show, 7000);
+    const loop = setInterval(show, 27000);
+    return () => { live = false; clearTimeout(first); clearTimeout(hideT); clearInterval(loop); };
+  }, []);
   const responder = useRef(
     PanResponder.create({
       // claim on press (so web can't start a text-selection) and hold the gesture
@@ -1064,10 +1093,12 @@ function FloatingOrb({ color, width, height, topInset, bottomInset, onTap }: { c
       onPanResponderRelease: (_, g) => {
         pan.flattenOffset();
         // a tap (barely moved) opens the ONE chat; a drag snaps to the nearest edge
-        if (Math.abs(g.dx) < 6 && Math.abs(g.dy) < 6) { haptic.press(); onTapRef.current?.(); }
+        if (Math.abs(g.dx) < 6 && Math.abs(g.dy) < 6) { haptic.press(); setNudge(null); onTapRef.current?.(); }
         const curX = posRef.current.x;
         const curY = posRef.current.y;
-        const snapX = curX + SIZE / 2 < width / 2 ? M : width - SIZE - M;
+        const onRight = curX + SIZE / 2 >= width / 2;
+        setSide(onRight ? 'right' : 'left');
+        const snapX = onRight ? width - SIZE - M : M;
         const clampedY = Math.max(topInset + 8, Math.min(height - SIZE - bottomInset - 8, curY));
         Animated.spring(pan, { toValue: { x: snapX, y: clampedY }, useNativeDriver: false, friction: 7, tension: 70 }).start();
       },
@@ -1075,11 +1106,15 @@ function FloatingOrb({ color, width, height, topInset, bottomInset, onTap }: { c
   ).current;
 
   return (
-    <Animated.View
-      {...responder.panHandlers}
-      style={[styles.floatOrb, { width: SIZE, height: SIZE, transform: pan.getTranslateTransform() }, Platform.OS === 'web' ? ({ userSelect: 'none', cursor: 'grab' } as object) : null]}
-    >
-      <LivingOrb size={SIZE} color={color} />
+    <Animated.View style={[styles.floatOrb, { width: SIZE, height: SIZE, transform: pan.getTranslateTransform() }, Platform.OS === 'web' ? ({ userSelect: 'none' } as object) : null]}>
+      {nudge ? (
+        <View pointerEvents="none" style={[styles.orbNudge, { backgroundColor: th.surface, borderColor: th.border }, side === 'right' ? { right: SIZE + 8 } : { left: SIZE + 8 }]}>
+          <Text style={[styles.orbNudgeTxt, { color: th.text }]} numberOfLines={2}>{nudge}</Text>
+        </View>
+      ) : null}
+      <View {...responder.panHandlers} style={[{ width: SIZE, height: SIZE }, Platform.OS === 'web' ? ({ cursor: 'grab' } as object) : null]}>
+        <LivingOrb size={SIZE} color={color} />
+      </View>
     </Animated.View>
   );
 }
@@ -3143,6 +3178,8 @@ const styles = StyleSheet.create({
 
   /* banner */
   floatOrb: { position: 'absolute', top: 0, left: 0 },
+  orbNudge: { position: 'absolute', top: 0, width: 180, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 9, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4 },
+  orbNudgeTxt: { fontSize: 12.5, fontWeight: '700', lineHeight: 17 },
   banner: { height: 186, borderRadius: 22, padding: 20, marginRight: 12, justifyContent: 'space-between', overflow: 'hidden' },
   bannerArt: { position: 'absolute', right: 14, top: 6, fontSize: 82, lineHeight: 96, opacity: 0.97, transform: [{ rotate: '-7deg' }], textShadowColor: 'rgba(0,0,0,0.33)', textShadowOffset: { width: 0, height: 7 }, textShadowRadius: 16 },
   bannerBadge: { alignSelf: 'flex-start', backgroundColor: '#33E17A', borderRadius: 7, paddingHorizontal: 9, paddingVertical: 3 },
