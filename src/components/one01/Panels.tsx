@@ -385,6 +385,18 @@ function PanelHead({ th, title, onClose, right, back }: { th: ShellTheme; title:
   );
 }
 
+/* Home-style shelves for the profile — your ONE identity reaches across every app. */
+const PROFILE_COLLECTION: { emoji: string; name: string; sub: string; bg: [string, string] }[] = [
+  { emoji: '🤖', name: 'Cyber Boy', sub: 'Winzi skin', bg: ['#1E3A8A', '#0F1F4D'] },
+  { emoji: '🌐', name: 'Landing Kit', sub: 'ONE01 template', bg: ['#4C1D95', '#2A1065'] },
+  { emoji: '🎟️', name: 'Season Pass', sub: 'MixStar', bg: ['#6D28D9', '#2E1065'] },
+  { emoji: '🧥', name: 'JACKET', sub: 'Xit token', bg: ['#14532D', '#0A2A17'] },
+  { emoji: '🎓', name: 'Relativity 101', sub: 'Sodex course', bg: ['#1E40AF', '#0F1F4D'] },
+];
+const PROFILE_FOLLOWING: { emoji: string; name: string }[] = [
+  { emoji: '🦊', name: 'nova' }, { emoji: '🐼', name: 'ace_27' }, { emoji: '🐺', name: 'k1ng' }, { emoji: '🦉', name: 'mira' }, { emoji: '⚡', name: 'bolt' },
+];
+
 /* ─────────────────────────────── ProfilePage ─────────────────────────────── */
 
 export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, onScroll, lang, initialTab = 'posts', onNavigate, onOpenNetwork, wide, onSwitchApp }: { th: ShellTheme; close: () => void; onExit: () => void; onCreate: () => void; onOne01?: () => void; onSettings: () => void; onScroll?: ScrollHandler; lang: Lang; initialTab?: 'posts' | 'notifs' | 'about'; onNavigate?: (nav: NotifNav) => void; onOpenNetwork?: () => void; wide?: boolean; onSwitchApp?: (dir: 1 | -1) => void }) {
@@ -533,7 +545,29 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
 
           {tab === 'about' && (
             <>
-              <Text style={[styles.about, { color: th.muted }]}>One ONE01 identity across every app. Your representative shares only what you allow.</Text>
+              {/* home-style shelves — your ONE reaches across every product */}
+              <View style={styles.pSecHead}><Text style={[styles.pSecTitle, { color: th.text }]}>Your collection</Text><Text style={[styles.pSecArrow, { color: th.muted }]}>›</Text></View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 8 }}>
+                {PROFILE_COLLECTION.map((it) => (
+                  <View key={it.name} style={styles.pCollWrap}>
+                    <LinearGradient colors={it.bg} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.pCollTile}><Text style={{ fontSize: 40 }} allowFontScaling={false}>{it.emoji}</Text></LinearGradient>
+                    <Text style={[styles.pCollName, { color: th.text }]} numberOfLines={1}>{it.name}</Text>
+                    <Text style={[styles.pCollSub, { color: th.muted }]} numberOfLines={1}>{it.sub}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+
+              <View style={[styles.pSecHead, { marginTop: 22 }]}><Text style={[styles.pSecTitle, { color: th.text }]}>Following</Text><Text style={[styles.pSecArrow, { color: th.muted }]}>›</Text></View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingRight: 8 }}>
+                {PROFILE_FOLLOWING.map((p) => (
+                  <View key={p.name} style={[styles.pPerson, { backgroundColor: th.surface, borderColor: th.border }]}>
+                    <View style={[styles.pPersonAv, { backgroundColor: th.surface2 }]}><Text style={{ fontSize: 24 }}>{p.emoji}</Text></View>
+                    <Text style={[styles.pPersonName, { color: th.text }]} numberOfLines={1}>{p.name}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+
+              <Text style={[styles.about, { color: th.muted, marginTop: 22 }]}>One ONE01 identity across every app. Your representative shares only what you allow.</Text>
               <View style={{ marginTop: 18, gap: 8 }}>
                 <Pressable onPress={onCreate} style={[styles.actionRow, { backgroundColor: th.surface, borderColor: th.border }]}>
                   <CreateIcon size={18} color={th.text} />
@@ -1266,6 +1300,16 @@ const styles = StyleSheet.create({
   statV: { fontSize: 16, fontWeight: '800' },
   statL: { fontSize: 11, fontWeight: '600' },
   about: { fontSize: 14, lineHeight: 20, marginTop: 16 },
+  pSecHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 20, marginBottom: 12 },
+  pSecTitle: { fontSize: 16, fontWeight: '800' },
+  pSecArrow: { fontSize: 18, fontWeight: '600' },
+  pCollWrap: { width: 108 },
+  pCollTile: { width: 108, height: 108, borderRadius: 16, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  pCollName: { fontSize: 13, fontWeight: '800', marginTop: 7 },
+  pCollSub: { fontSize: 11.5, marginTop: 1 },
+  pPerson: { width: 92, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, alignItems: 'center', paddingVertical: 12, gap: 7 },
+  pPersonAv: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  pPersonName: { fontSize: 12.5, fontWeight: '700' },
   actionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 13, paddingVertical: 14, paddingHorizontal: 15 },
   actionTxt: { fontSize: 15, fontWeight: '700' },
 
