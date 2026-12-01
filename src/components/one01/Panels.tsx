@@ -818,6 +818,8 @@ export function SettingsPage({ th, close, onScroll, lang }: { th: ShellTheme; cl
   const resetDemo = useOne01PlatformStore((s) => s.resetDemo);
   const appearance = useOne01PlatformStore((s) => s.appearance);
   const setAppearance = useOne01PlatformStore((s) => s.setAppearance);
+  const showOrb = useOne01PlatformStore((s) => s.showOrb);
+  const setShowOrb = useOne01PlatformStore((s) => s.setShowOrb);
   const setLang = useOne01PlatformStore((s) => s.setLang);
   const t = (en: string) => tr(lang, en);
   const [notif, setNotif] = useState(true);
@@ -854,6 +856,13 @@ export function SettingsPage({ th, close, onScroll, lang }: { th: ShellTheme; cl
 
         <Text style={[styles.secTitle, { color: th.text }]}>{t('Preferences')}</Text>
         <View style={{ gap: 10 }}>
+          <View style={[styles.setRow, { backgroundColor: th.surface, borderColor: th.border }]}>
+            <View style={styles.flex}>
+              <Text style={[styles.setLabel, { color: th.text }]}>{t('ONE presence')}</Text>
+              <Text style={[styles.setHint, { color: th.muted }]}>{t('A living figure that floats across every product')}</Text>
+            </View>
+            <Switch value={showOrb} onValueChange={(v) => { haptic.select(); setShowOrb(v); }} trackColor={{ true: th.accent, false: th.border }} thumbColor="#fff" />
+          </View>
           {toggles.map((tg) => (
             <View key={tg.k} style={[styles.setRow, { backgroundColor: th.surface, borderColor: th.border }]}>
               <View style={styles.flex}>

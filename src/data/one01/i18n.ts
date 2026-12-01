@@ -47,6 +47,7 @@ const HE: Record<string, string> = {
   Settings: 'הגדרות', Preferences: 'העדפות', Account: 'חשבון',
   Notifications: 'התראות', 'Face ID': 'זיהוי פנים', 'Sounds & haptics': 'צלילים ורטט',
   Appearance: 'מראה', Light: 'בהיר', Dark: 'כהה', Language: 'שפה',
+  'ONE presence': 'נוכחות ONE', 'A living figure that floats across every product': 'דמות חיה שמרחפת בכל המוצרים',
   'Privacy & disclosure': 'פרטיות וחשיפה', 'Connected accounts': 'חשבונות מקושרים', Legal: 'משפטי', Support: 'תמיכה',
   'Reset demo': 'אפס דמו',
   // misc copy

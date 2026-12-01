@@ -215,6 +215,8 @@ interface One01PlatformState {
   contributions: Record<string, { by: string; text: string; ts: number }[]>;
   /** Add-ons installed per product/venture (entityId → addon ids). */
   productAddons: Record<string, string[]>;
+  /** Show ONE's living figure (the draggable floating orb) across the shells. Off by default. */
+  showOrb: boolean;
   /** ONE01 shell appearance (products keep their own dark theme). */
   appearance: 'light' | 'dark';
   /** UI language. */
@@ -250,6 +252,8 @@ interface One01PlatformState {
   /** Claim a completed quest's reward once; false if already claimed. */
   claimQuest: (id: string, amount: number) => boolean;
   setAppearance: (v: 'light' | 'dark') => void;
+  /** Toggle ONE's living figure on/off. */
+  setShowOrb: (v: boolean) => void;
   setLang: (v: 'en' | 'he') => void;
   markNotifsSeen: () => void;
   /** Follow or unfollow a person by id. */
@@ -373,6 +377,7 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
       bannerSlides: {},
       contributions: {},
       productAddons: {},
+      showOrb: false,
       appearance: 'light',
       lang: 'en',
       notifsSeenAt: 0,
@@ -421,6 +426,7 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
         return true;
       },
       setAppearance: (v) => set({ appearance: v }),
+      setShowOrb: (v) => set({ showOrb: v }),
       setLang: (v) => set({ lang: v }),
       markNotifsSeen: () => set({ notifsSeenAt: Date.now() }),
       setFollow: (id, following) => set((s) => ({ follows: { ...s.follows, [id]: following } })),
@@ -635,7 +641,7 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
           return { productAddons: { ...s.productAddons, [entityId]: owned.filter((a) => a !== addonId) } };
         }),
 
-      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, appBalances: { ...APP_SEED_BALANCES }, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, bannerSlides: {}, contributions: {}, productAddons: {}, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
+      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, appBalances: { ...APP_SEED_BALANCES }, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, bannerSlides: {}, contributions: {}, productAddons: {}, showOrb: false, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
     }),
     { name: 'one01_platform_v1', version: 1, storage: createJSONStorage(() => platStorage) },
   ),

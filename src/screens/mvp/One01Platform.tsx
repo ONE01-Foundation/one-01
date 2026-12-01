@@ -249,6 +249,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // persisted platform state — onboard once, one live credit balance
   const appearance = useOne01PlatformStore((s) => s.appearance);
   const lang = useOne01PlatformStore((s) => s.lang);
+  const showOrb = useOne01PlatformStore((s) => s.showOrb);
   const entered = useOne01PlatformStore((s) => s.entered);
   const setEntered = useOne01PlatformStore((s) => s.setEntered);
   const displayName = useOne01PlatformStore((s) => s.displayName);
@@ -692,9 +693,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       )}
 
       {/* ONE's living presence — floats ABOVE the home surface as a draggable chat-bubble,
-          wearing the current shell's colour. Mounted here so open drawers/sheets/detail
-          (rendered after) stack over it; it never pushes layout. */}
-      <FloatingOrb color={th.accent} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} />
+          wearing the current shell's colour. Off by default; enabled in Settings. Mounted
+          here so open drawers/sheets/detail (rendered after) stack over it; never pushes layout. */}
+      {showOrb && <FloatingOrb color={th.accent} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} />}
 
       {/* a focused drawer: desktop = a page BELOW the top nav, mobile = bottom sheet. Rendered
           BEFORE the detail so a card opened from a drawer item stacks ON TOP (and closing it
