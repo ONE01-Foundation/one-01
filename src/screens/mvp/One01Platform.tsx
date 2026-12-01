@@ -1513,8 +1513,11 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
           </View>
         )}
 
-        {/* categories — the shared modular pill row (home / drawers / wallet / profile) */}
-        {catPills}
+        {/* categories — the shared modular pill row; on web it STICKS just under the top bar
+            when you scroll past it (position:sticky avoids any top-bar overlap) */}
+        {Platform.OS === 'web'
+          ? <View style={[{ position: 'sticky', top: Math.max(0, topPad - 42), zIndex: 5, backgroundColor: th.bg, paddingBottom: 4 } as object]}>{catPills}</View>
+          : catPills}
 
         {/* section header — opens the main section as a focused drawer page */}
         <Pressable onPress={() => onOpenDrawer('main')} style={({ pressed }) => [styles.sectionHead, pressed && { opacity: 0.6 }]}>
