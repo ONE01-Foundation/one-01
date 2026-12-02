@@ -4,8 +4,8 @@
 //   pages built from the web, and claiming them: web.ts
 // Owner calls carry a secret management key; only its hash is stored.
 import {
-  type Answer, chatPrompt, cleanFacts, cleanList, clip, compose, composeWeb, DRAFT_PROMPT, dropPhones, findPhone, hold, isSupported,
-  judge, leadText, makeSlug, normalizePhone, type Profile, trouble, type Turn, verifyPrompt, webTrouble,
+  type Answer, chatPrompt, cleanFacts, cleanList, clip, compose, composeWeb, dayList, DRAFT_PROMPT, dropPhones, findPhone, hold, isSupported, type Item,
+  itemFacts, judge, leadText, makeSlug, normalizePhone, type Profile, trouble, type Turn, verifyPrompt, webTrouble,
 } from './core.ts'
 import { ask, DAY, db, Fail, limit, must, secret, sha } from './base.ts'
 import { WEB_ACTIONS, webRoute, webView } from './web.ts'
@@ -75,6 +75,11 @@ async function say(b: Record<string, unknown>, ip: string) {
   await limit(`say:${ip}`, 3600, 60)
   const p = await bySlug(b.slug)
   if (!active(p)) throw new Fail('inactive', 403)
+  const items: Item[] = p.mode && p.status !== 'web'
+    ? await must(db.from('rep_items').select('id, section, name, about, price, minutes, options, state').eq('profile_id', p.id).neq('state', 'off').order('id').limit(150))
+    : []
+  if (items.length > 0) p.facts = [...p.facts, ...itemFacts(items)]
+  else p.mode = null
   await limit(`rep:${p.id}`, DAY, p.status === 'live' ? 600 : 80)
 
   let token = clip(b.token, 80)
@@ -105,7 +110,7 @@ async function say(b: Record<string, unknown>, ip: string) {
   let reply: string
   try {
     const out = await ask([
-      { role: 'system', content: chatPrompt(p, now) },
+      { role: 'system', content: chatPrompt(p, now, dayList(new Date())) },
       ...turns.map((t) => ({
         role: t.role === 'customer' ? 'user' : 'assistant',
         content: t.role === 'owner' ? `[תשובה מהבעלים] ${t.body}` : t.body,
@@ -156,10 +161,15 @@ async function say(b: Record<string, unknown>, ip: string) {
     status: conv.status === 'done' ? 'done' : a.ready || phone || conv.status === 'lead' ? 'lead' : 'open',
   }
   await must(db.from('rep_conversations').update(next).eq('id', conv.id))
-  const offer = next.status === 'lead' && next.need && p.phone && !demo
+  const offer = next.status === 'lead' && next.need && p.phone && !demo && !a.want
     ? `https://wa.me/${p.phone}?text=${encodeURIComponent(leadText(p, next))}`
     : null
-  return { token, id: mine.id, reply, offer }
+  // what the answer is about, with the price the catalog has now
+  const about = new Set([...a.cited, ...(a.want?.items ?? []).map((x) => `i${x.id}`)])
+  return {
+    token, id: mine.id, reply, offer, want: a.want ?? null, mode: p.mode ?? null, known: !!a.text || !!a.want,
+    priced: items.filter((x) => about.has(`i${x.id}`)).slice(0, 6).map(({ id, name, price, minutes }) => ({ id, name, price, minutes })),
+  }
 }
 
 async function answer(b: Record<string, unknown>, ip: string) {
@@ -197,7 +207,7 @@ async function route(b: Record<string, unknown>, ip: string): Promise<unknown> {
       const p = await bySlug(b.slug)
       return {
         name: p.name, tagline: p.tagline, greeting: p.greeting, accent: p.accent, suggestions: p.suggestions,
-        kind: p.kind, demo: p.status === 'demo', active: active(p), verified: p.verified ?? null, removed: !!p.removed_at,
+        kind: p.kind, mode: p.mode ?? null, demo: p.status === 'demo', active: active(p), verified: p.verified ?? null, removed: !!p.removed_at,
         site: p.verified === 'site' && p.sources?.[0] ? new URL(p.sources[0].url).hostname.replace(/^www\./, '') : null,
         ...(p.status === 'web' ? webView(p) : {}),
       }

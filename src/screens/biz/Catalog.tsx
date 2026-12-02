@@ -1,0 +1,246 @@
+/** Catalog — what the business sells: services with a calendar, or products and food with a basket. */
+import React, { useState } from 'react';
+import { Image, Linking, Pressable, View } from 'react-native';
+import { haptic } from '../../utils/haptics';
+import { pickPicture, pickShot } from '../../utils/pickShot';
+import { call, isArt, repLink, type RepProfile } from '../../services/rep';
+import { agorot, money, readChoices, readHours, shop, STARTERS, writeChoices, writeHours, type ItemOption, type ShopBoard, type ShopItem, type ShopMode, type ShopRules } from '../../services/shop';
+import type { ManagedRep } from '../../stores/bizStore';
+import { T } from '../now/ui';
+import { Action, B, Choice, Field, H, Oops, Panel, Small, Tick } from './kit';
+
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+type Draft = Omit<ShopItem, 'id' | 'photo'> & { id?: number; photo?: string | null };
+interface Props { p: RepProfile; me: ManagedRep; board: ShopBoard; load: () => Promise<void> }
+
+export function Catalog({ p, me, board, load }: Props) {
+  const { mode } = board;
+  const [open, setOpen] = useState<number | 'new' | null>(null);
+  const [view, setView] = useState<'items' | 'rules' | 'import'>('items');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [left, setLeft] = useState<number | null>(null);
+  const run = async (job: () => Promise<unknown>) => {
+    setBusy(true); setErr(null);
+    try { await job(); haptic.success(); await load(); } catch (e) { haptic.warning(); setErr(said(e)); }
+    setBusy(false);
+  };
+  /** Pictures come a few at a time; each round shows up as soon as it's ready. */
+  const fill = () => run(async () => {
+    setLeft(board.items.filter((x) => x.state !== 'off' && !x.photo).length);
+    try {
+      for (let i = 0; i < 12; i++) {
+        const r = await call<{ done: number; left: number }>('studio', { action: 'fill', slug: me.slug, key: me.key });
+        setLeft(r.left);
+        await load();
+        if (r.left === 0 || r.done === 0) break;
+      }
+    } finally { setLeft(null); }
+  });
+  if (!mode) {
+    return (
+      <View style={{ gap: 12 }}>
+        <H size={20}>איך לקוחות קונים ממך?</H>
+        <Small>אחרי הבחירה אפשר לקבוע או להזמין מתוך השיחה, עם המחירים והשעות שלך.</Small>
+        {([['service', 'נותני שירות', 'ספרים, מטפלים, קוסמטיקה, מורים, מוסכים. שירותים עם מחיר ומשך, ויומן תורים.'], ['shop', 'חנות או אוכל', 'פיצריות, בתי קפה, בגדים, מתנות. תפריט או מוצרים, עגלה, איסוף ומשלוח.']] as const).map(([m, t, d]) => (
+          <Pressable key={m} accessibilityRole="button" disabled={busy} onPress={() => { void run(() => shop({ action: 'setup', slug: me.slug, key: me.key, mode: m, shop: { ...board.shop, hours: Object.fromEntries([0, 1, 2, 3, 4].map((x) => [x, [['09:00', '19:00']]])) } })); }}>
+            <Panel style={{ gap: 4, borderWidth: 1, borderColor: B.line }}><H size={18}>{t}</H><Small>{d}</Small></Panel>
+          </Pressable>
+        ))}
+        <Oops text={err} />
+      </View>
+    );
+  }
+  const words = mode === 'service' ? 'שירות' : 'פריט';
+  const bare = board.items.filter((x) => x.state !== 'off' && !x.photo).length;
+  const unpriced = board.items.filter((x) => x.state === 'off' && x.price === null).length;
+  const groups = [...new Set(board.items.map((x) => x.section))];
+  const put = (d: Draft) => run(async () => { await shop({ action: 'item', slug: me.slug, key: me.key, item: d }); setOpen(null); });
+  return (
+    <View style={{ gap: 12 }}>
+      <Choice value={view} onChange={setView} options={[{ v: 'items', label: mode === 'service' ? 'שירותים' : 'פריטים' }, { v: 'rules', label: 'שעות וכללים' }, { v: 'import', label: 'לייבא' }]} />
+      <Oops text={err} />
+      {view === 'rules' ? <Rules key={JSON.stringify(board.shop)} mode={mode} rules={board.shop} me={me} run={run} busy={busy} />
+        : view === 'import' ? <Import mode={mode} me={me} run={run} busy={busy} onDone={() => setView('items')} />
+          : (
+            <>
+              {board.items.length === 0 && (
+                <Panel style={{ gap: 10 }}>
+                  <H size={18}>להתחיל מהר</H>
+                  <Small>שמות מוכנים בלי מחירים. כל {words} מופיע ללקוחות רק אחרי שכותבים לו מחיר.</Small>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {STARTERS[mode].map((s) => (
+                      <Action key={s.label} kind="side" label={s.label} disabled={busy} onPress={() => { void run(() => shop({ action: 'items', slug: me.slug, key: me.key, items: s.items.map(([section, name, minutes]) => ({ section, name, minutes, price: null, state: 'off' })) })); }} />
+                    ))}
+                  </View>
+                </Panel>
+              )}
+              {unpriced > 0 && <Panel style={{ borderWidth: 1, borderColor: '#EBCF8E' }}><T w="500" style={{ color: B.amber, fontSize: 16 }}>{unpriced === 1 ? 'פריט אחד מחכה למחיר ולא מוצג' : `${unpriced} פריטים מחכים למחיר ולא מוצגים`}</T></Panel>}
+              {bare > 0 && (
+                <Panel style={{ gap: 10 }}>
+                  <H size={18}>{bare === 1 ? `${words} אחד בלי תמונה` : `${bare} ${mode === 'service' ? 'שירותים' : 'פריטים'} בלי תמונה`}</H>
+                  <Small>ONE תשלים תמונות נקיות בסגנון אחיד. הן נוצרות ב-AI, והלקוחות רואים שהן להמחשה. תמונה אמיתית שלך תמיד עדיפה, ומחליפה אותן בלחיצה על ה{words}.</Small>
+                  <Action label={left !== null ? (left > 0 ? `מכין תמונות, נשארו ${left}…` : 'מכין תמונות…') : 'להשלים תמונות'} disabled={busy} onPress={() => { void fill(); }} style={{ alignSelf: 'flex-start' }} />
+                </Panel>
+              )}
+              {groups.map((g) => (
+                <View key={g} style={{ gap: 8 }}>
+                  {!!g && <H size={17}>{g}</H>}
+                  {board.items.filter((x) => x.section === g).map((x) => (open === x.id
+                    ? <Edit key={x.id} mode={mode} me={me} from={x} busy={busy} onSave={put} onClose={() => setOpen(null)} run={run} />
+                    : (
+                      <Pressable key={x.id} accessibilityRole="button" onPress={() => { haptic.select(); setOpen(x.id); }}>
+                        <Panel style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12 }}>
+                          <View style={{ flex: 1 }}>
+                            <T w="500" style={{ color: x.state === 'off' ? B.soft : B.ink }}>{x.name}</T>
+                            <Small color={x.price === null && x.state === 'off' ? B.amber : B.soft}>{[x.price !== null ? money(x.price) : x.state === 'off' ? 'חסר מחיר' : 'המחיר בתיאום', x.minutes ? `${x.minutes} דק׳` : '', x.options.length ? x.options.map((o) => o.name).join(', ') : '', x.state === 'out' ? 'אזל' : x.state === 'off' && x.price !== null ? 'מוסתר' : ''].filter(Boolean).join(' · ')}</Small>
+                          </View>
+                          {!!x.photo && <Image source={{ uri: x.photo }} style={{ width: 52, height: 52, borderRadius: 10, backgroundColor: B.ground }} />}
+                        </Panel>
+                      </Pressable>
+                    )))}
+                </View>
+              ))}
+              {open === 'new' ? <Edit mode={mode} me={me} busy={busy} onSave={put} onClose={() => setOpen(null)} run={run} />
+                : <Action label={`להוסיף ${words}`} onPress={() => setOpen('new')} />}
+              {board.items.some((x) => x.state !== 'off') && <Action kind="side" label="לראות כמו לקוח" onPress={() => { void Linking.openURL(`${repLink(p.slug)}&cat`); }} />}
+            </>
+          )}
+    </View>
+  );
+}
+
+function Edit({ mode, me, from, busy, onSave, onClose, run }: { mode: ShopMode; me: ManagedRep; from?: ShopItem; busy: boolean; onSave: (d: Draft) => void; onClose: () => void; run: (j: () => Promise<unknown>) => Promise<void> }) {
+  const [d, setD] = useState<Draft>(from ?? { kind: mode === 'service' ? 'service' : 'product', section: '', name: '', about: '', price: null, minutes: mode === 'service' ? 30 : null, options: [], state: 'on' });
+  const [price, setPrice] = useState(from && from.price !== null ? String(from.price / 100) : '');
+  const [free, setFree] = useState(!!from && from.price === null && from.state !== 'off');
+  const [opts, setOpts] = useState((from?.options ?? []).map((o) => ({ ...o, text: writeChoices(o) })));
+  const [sure, setSure] = useState(false);
+  const set = (x: Partial<Draft>) => setD({ ...d, ...x });
+  const amount = agorot(price);
+  const setOpt = (i: number, x: Partial<ItemOption & { text: string }>) => setOpts(opts.map((o, n) => (n === i ? { ...o, ...x } : o)));
+  const ready = d.name.trim() && (free || (amount !== undefined && amount !== null)) && opts.every((o) => o.name.trim() && o.text.trim());
+  const save = () => onSave({
+    ...d, price: free ? null : amount ?? null,
+    // it was hidden only because it had no price
+    state: from && from.state === 'off' && from.price === null ? 'on' : d.state,
+    options: opts.map(({ text, ...o }) => { const choices = readChoices(text); return { ...o, choices, max: Math.min(o.max, choices.length) }; }),
+  });
+  return (
+    <Panel style={{ gap: 12, borderWidth: 1, borderColor: B.green }}>
+      <Field label="שם" value={d.name} onChangeText={(name) => set({ name })} maxLength={80} placeholder={mode === 'service' ? 'תספורת וזקן' : 'פיצה מרגריטה'} />
+      <Field label="קטגוריה" value={d.section} onChangeText={(section) => set({ section })} maxLength={40} placeholder={mode === 'service' ? 'שיער' : 'פיצות'} />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        {!free && <View style={{ flex: 1 }}><Field label="מחיר בשקלים" value={price} onChangeText={setPrice} keyboardType="decimal-pad" placeholder="59.90" /></View>}
+        {d.kind === 'service' && <View style={{ flex: 1 }}><Field label="משך בדקות" value={String(d.minutes ?? '')} onChangeText={(v) => set({ minutes: Number(v.replace(/\D/g, '')) || null })} keyboardType="number-pad" /></View>}
+      </View>
+      <Tick on={free} onChange={setFree} label="המחיר בתיאום" />
+      <Field label="תיאור קצר (לא חובה)" value={d.about} onChangeText={(about) => set({ about })} multiline maxLength={300} style={{ minHeight: 64 }} />
+      {opts.map((o, i) => (
+        <View key={i} style={{ gap: 8, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 10 }}>
+          <Field label="בחירה" value={o.name} onChangeText={(name) => setOpt(i, { name })} maxLength={60} placeholder={mode === 'service' ? 'אורך שיער' : 'גודל'} />
+          <Field label="אפשרויות, אחת בכל שורה" value={o.text} onChangeText={(text) => setOpt(i, { text })} multiline placeholder={'אישית\nמשפחתית +20'} hint="תוספת מחיר כותבים אחרי +" />
+          <Choice value={o.max === 1 ? (o.min ? 'one' : 'maybe') : 'many'} onChange={(v) => setOpt(i, v === 'one' ? { min: 1, max: 1 } : v === 'maybe' ? { min: 0, max: 1 } : { min: 0, max: 10 })}
+            options={[{ v: 'one', label: 'חובה לבחור אחת' }, { v: 'maybe', label: 'אפשר אחת' }, { v: 'many', label: 'אפשר כמה' }]} />
+          <Action kind="text" label="להסיר את הבחירה" onPress={() => setOpts(opts.filter((_, n) => n !== i))} style={{ alignSelf: 'flex-start' }} />
+        </View>
+      ))}
+      <Action kind="text" label="להוסיף בחירה (גודל, תוספות, צבע)" onPress={() => setOpts([...opts, { name: '', min: 1, max: 1, choices: [], text: '' }])} style={{ alignSelf: 'flex-start' }} />
+      {from && <Choice value={d.state} onChange={(state) => set({ state })} options={[{ v: 'on', label: 'מוצג' }, { v: 'out', label: 'אזל' }, { v: 'off', label: 'מוסתר' }]} />}
+      {from && (
+        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+          {!!from.photo && <Image source={{ uri: from.photo }} style={{ width: 64, height: 64, borderRadius: 10 }} />}
+          {isArt(from.photo) && <Small>להמחשה</Small>}
+          <Action kind="side" label={isArt(from.photo) ? 'לשים תמונה שלי' : from.photo ? 'להחליף תמונה' : 'להוסיף תמונה'} disabled={busy} onPress={() => { void run(async () => { const image = await pickPicture('avatar'); if (image) await call('media', { action: 'set', slug: me.slug, key: me.key, kind: 'item', item: from.id, image }); }); }} />
+          {!!from.photo && <Action kind="text" label="להסיר" disabled={busy} onPress={() => { void run(() => call('media', { action: 'clear', slug: me.slug, key: me.key, kind: 'item', item: from.id })); }} />}
+        </View>
+      )}
+      {!from && <Small>תמונה אפשר להוסיף אחרי השמירה.</Small>}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || !ready} onPress={save} />
+        <Action kind="side" label="סגירה" onPress={onClose} />
+        {from && <Action kind="text" label={sure ? 'למחוק? לחיצה נוספת' : 'למחוק'} disabled={busy} onPress={() => { if (sure) void run(() => shop({ action: 'drop', slug: me.slug, key: me.key, id: from.id })); else setSure(true); }} />}
+      </View>
+    </Panel>
+  );
+}
+
+const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+function Rules({ mode, rules, me, run, busy }: { mode: ShopMode; rules: ShopRules; me: ManagedRep; run: (j: () => Promise<unknown>) => Promise<void>; busy: boolean }) {
+  const [r, setR] = useState(rules);
+  const [hours, setHours] = useState(DAYS.map((_, i) => writeHours(rules.hours[i])));
+  const [fee, setFee] = useState(String(rules.fee / 100));
+  const [min, setMin] = useState(String(rules.min / 100));
+  const set = (x: Partial<ShopRules>) => setR({ ...r, ...x });
+  const parsed = hours.map(readHours);
+  const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
+  const save = (m: ShopMode | null = mode) => run(() => shop({ action: 'setup', slug: me.slug, key: me.key, mode: m, shop: { ...r, fee: agorot(fee) ?? 0, min: agorot(min) ?? 0, hours: Object.fromEntries(parsed.map((w, i) => [i, w ?? []])) } }));
+  return (
+    <View style={{ gap: 12 }}>
+      <Panel style={{ gap: 10 }}>
+        <H size={18}>שעות</H>
+        <Small>לדוגמה 9-13, 16-20. ריק = סגור. {mode === 'service' ? 'רק בשעות האלה אפשר לקבוע.' : 'מחוץ לשעות אפשר להזמין לשעה שפתוח.'}</Small>
+        {DAYS.map((d, i) => (
+          <Field key={d} label={`יום ${d}`} value={hours[i]} onChangeText={(v) => setHours(hours.map((h, n) => (n === i ? v : h)))} placeholder="סגור" hint={parsed[i] === null ? 'לא הבנתי. לדוגמה: 9:00-19:00' : undefined} />
+        ))}
+        <Action kind="text" label="להעתיק את יום ראשון עד חמישי" onPress={() => setHours(hours.map((h, i) => (i > 0 && i < 5 ? hours[0] : h)))} style={{ alignSelf: 'flex-start' }} />
+      </Panel>
+      <Panel style={{ gap: 12 }}>
+        {mode === 'service' ? (
+          <>
+            <Choice value={r.auto ? 'auto' : 'ask'} onChange={(v) => set({ auto: v === 'auto' })} options={[{ v: 'ask', label: 'באישור שלי' }, { v: 'auto', label: 'נקבע מיד' }]} />
+            <Small>{r.auto ? 'מתאים רק אם כל התורים שלך מנוהלים כאן. ONE לא רואה תורים שנקבעו במקום אחר.' : 'השעה נשמרת ללקוח עד שמאשרים או דוחים.'}</Small>
+            <Field label="כמה לקוחות אפשר לקבל במקביל" value={String(r.seats)} onChangeText={(v) => set({ seats: num(v) })} keyboardType="number-pad" hint="מספר הכיסאות, החדרים או אנשי הצוות." />
+            <Field label="תור יכול להתחיל כל כמה דקות" value={String(r.step)} onChangeText={(v) => set({ step: num(v) })} keyboardType="number-pad" />
+          </>
+        ) : (
+          <>
+            <Tick on={r.pickup} onChange={(pickup) => set({ pickup })} label="איסוף עצמי" />
+            <Tick on={r.delivery} onChange={(delivery) => set({ delivery })} label="משלוחים" />
+            {r.delivery && (
+              <>
+                <Field label="דמי משלוח בשקלים" value={fee} onChangeText={setFee} keyboardType="decimal-pad" />
+                <Field label="מינימום למשלוח בשקלים" value={min} onChangeText={setMin} keyboardType="decimal-pad" />
+                <Field label="לאן שולחים" value={r.area} onChangeText={(area) => set({ area })} maxLength={120} placeholder="חיפה והקריות" />
+              </>
+            )}
+          </>
+        )}
+        <Field label="כתובת העסק" value={r.address} onChangeText={(address) => set({ address })} maxLength={120} />
+        <Field label={mode === 'service' ? 'כמה דקות מראש צריך לקבוע' : 'כמה דקות לוקח להכין הזמנה לשעה מסוימת'} value={String(r.notice)} onChangeText={(v) => set({ notice: num(v) })} keyboardType="number-pad" />
+        <Field label="כמה ימים קדימה אפשר" value={String(r.ahead)} onChangeText={(v) => set({ ahead: num(v) })} keyboardType="number-pad" />
+        <Small>התשלום הוא מול העסק. ONE לא גובה ולא שומרת כרטיסים.</Small>
+      </Panel>
+      <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || parsed.some((x) => x === null) || agorot(fee) === undefined || agorot(min) === undefined} onPress={() => { void save(); }} />
+      <Action kind="text" label="לכבות הזמנות ותורים ולהשאיר רק שיחה" disabled={busy} onPress={() => { void save(null); }} style={{ alignSelf: 'flex-start' }} />
+    </View>
+  );
+}
+
+function Import({ mode, me, run, busy, onDone }: { mode: ShopMode; me: ManagedRep; run: (j: () => Promise<unknown>) => Promise<void>; busy: boolean; onDone: () => void }) {
+  const [text, setText] = useState('');
+  const [list, setList] = useState<(Draft & { take: boolean })[] | null>(null);
+  if (list) {
+    const on = list.filter((x) => x.take);
+    return (
+      <View style={{ gap: 10 }}>
+        <H size={18}>{list.length === 1 ? 'נמצא פריט אחד' : `נמצאו ${list.length} פריטים`}. לבדוק מחירים.</H>
+        {list.some((x) => x.about) && <Small>גם התיאורים הועתקו. אם כתובים בהם רכיבים או אלרגנים, כדאי לקרוא אותם פעם אחת לפני שלקוחות רואים.</Small>}
+        {list.map((x, i) => (
+          <Tick key={i} on={x.take} onChange={(take) => setList(list.map((y, n) => (n === i ? { ...y, take } : y)))} label={[x.name, x.price === null ? 'חסר מחיר, יישמר מוסתר' : money(x.price), x.price !== null && x.state === 'off' ? 'השם לא ברור, יישמר מוסתר' : '', x.section].filter(Boolean).join(' · ')} />
+        ))}
+        <Action label={busy ? 'שומר…' : `להוסיף ${on.length}`} disabled={busy || on.length === 0} onPress={() => { void run(async () => { await shop({ action: 'items', slug: me.slug, key: me.key, items: on }); onDone(); }); }} />
+        <Action kind="text" label="חזרה" onPress={() => setList(null)} style={{ alignSelf: 'flex-start' }} />
+      </View>
+    );
+  }
+  return (
+    <Panel style={{ gap: 12 }}>
+      <H size={18}>{mode === 'service' ? 'להביא מחירון קיים' : 'להביא תפריט קיים'}</H>
+      <Small>מצלמים את {mode === 'service' ? 'המחירון' : 'התפריט'} שלך מכל מקום שהוא כבר נמצא בו, או מדביקים טקסט. כל צילום נקרא פעמיים, ומחיר נכנס רק אם שתי הקריאות זהות.</Small>
+      <Action label={busy ? 'קורא…' : 'לצרף צילום'} disabled={busy} onPress={() => { void run(async () => { const images = await pickShot(); if (images) { const r = await call<{ items: Draft[] }>('studio', { action: 'menu', slug: me.slug, key: me.key, images }); setList(r.items.map((x) => ({ ...x, take: true }))); } }); }} style={{ alignSelf: 'flex-start' }} />
+      <Field label="או טקסט" value={text} onChangeText={setText} multiline maxLength={12000} style={{ minHeight: 160 }} placeholder={mode === 'service' ? 'תספורת 90\nזקן 50' : 'פיצה מרגריטה 59 ₪'} />
+      <Action kind="side" label={busy ? 'קורא…' : 'להפוך לרשימה'} disabled={busy || text.trim().length < 6} onPress={() => { void run(async () => { const r = await shop<{ items: Draft[] }>({ action: 'parse', slug: me.slug, key: me.key, text }); setList(r.items.map((x) => ({ ...x, take: true }))); }); }} />
+    </Panel>
+  );
+}

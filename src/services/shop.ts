@@ -1,0 +1,78 @@
+/** shop — client for the `shop` edge function: catalog, calendar, requests. Prices are in agorot. */
+import { call } from './rep';
+
+export type ShopMode = 'service' | 'shop';
+export interface ItemOption { name: string; min: number; max: number; choices: { name: string; add: number }[] }
+export interface ShopItem {
+  id: number; kind: 'service' | 'product'; section: string; name: string; about: string; price: number | null; minutes: number | null;
+  options: ItemOption[]; state: 'on' | 'out' | 'off'; photo?: string | null;
+}
+export interface ShopRules {
+  hours: Record<string, [string, string][]>; step: number; notice: number; ahead: number; seats: number; auto: boolean;
+  pickup: boolean; delivery: boolean; fee: number; min: number; area: string; address: string;
+}
+export interface ShopOrder {
+  id: number; kind: 'booking' | 'order' | 'block'; lines: { name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
+  starts_at: string | null; ends_at: string | null; seat: number; how: 'pickup' | 'delivery' | null; address: string; name: string; phone: string | null;
+  note: string; reply: string; status: 'new' | 'confirmed' | 'declined' | 'cancelled' | 'done'; created_at: string;
+}
+export interface ShopBoard { mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string }
+
+export const shop = <T>(body: Record<string, unknown>) => call<T>('shop', body);
+export const money = (a: number) => `${(a / 100).toFixed(a % 100 === 0 ? 0 : 2)} ₪`;
+/** "59.90" → 5990; empty → null ("by arrangement"); nonsense → undefined */
+export function agorot(v: string): number | null | undefined {
+  const t = v.replace(/[₪,\s]/g, '');
+  if (!t) return null;
+  return /^\d{1,7}(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : undefined;
+}
+
+const TZ = 'Asia/Jerusalem';
+export const dateOf = (iso: string | Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(iso));
+export const timeOf = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+export function dayLabel(date: string): string {
+  const today = dateOf(new Date());
+  const next = dateOf(new Date(Date.now() + 864e5));
+  const t = new Date(`${date}T12:00:00Z`);
+  const name = date === today ? 'היום' : date === next ? 'מחר' : new Intl.DateTimeFormat('he-IL', { weekday: 'long', timeZone: 'UTC' }).format(t);
+  return `${name} ${t.getUTCDate()}.${t.getUTCMonth() + 1}`;
+}
+
+/* ── hours as people write them: "9-13, 16:00-20:00" ── */
+const clock = (v: string) => { const m = v.trim().match(/^(\d{1,2})(?::(\d{2}))?$/); return m && Number(m[1]) <= 24 && Number(m[2] ?? 0) < 60 ? `${m[1].padStart(2, '0')}:${m[2] ?? '00'}` : null; };
+export const writeHours = (w: [string, string][] = []) => w.map(([a, b]) => `${a}-${b}`).join(', ');
+/** null = not understood */
+export function readHours(v: string): [string, string][] | null {
+  if (!v.trim() || v.trim() === 'סגור') return [];
+  const out: [string, string][] = [];
+  for (const part of v.split(',')) {
+    const [a, b] = part.split(/[-–]/).map(clock);
+    if (!a || !b || a >= b) return null;
+    out.push([a, b]);
+  }
+  return out;
+}
+
+/* ── choices, one in a line: "משפחתית +20" ── */
+export const writeChoices = (o: ItemOption) => o.choices.map((c) => c.name + (c.add ? ` +${c.add / 100}` : '')).join('\n');
+export const readChoices = (v: string) => v.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+  const m = l.match(/^(.*?)\s*\+\s*(\d+(?:\.\d{1,2})?)\s*₪?$/);
+  return m && m[1] ? { name: m[1], add: Math.round(Number(m[2]) * 100) } : { name: l, add: 0 };
+});
+
+/** Names to start from. No prices: those are the owner's to write, and an item without one stays hidden. */
+export const STARTERS: Record<ShopMode, { label: string; items: [string, string, number?][] }[]> = {
+  service: [
+    { label: 'ספרות', items: [['שיער', 'תספורת גבר', 30], ['שיער', 'תספורת ילד', 20], ['זקן', 'עיצוב זקן', 15], ['שיער', 'תספורת וזקן', 45]] },
+    { label: 'יופי', items: [['ציפורניים', 'מניקור', 45], ['ציפורניים', 'לק ג׳ל', 60], ['פנים', 'טיפול פנים', 60], ['גבות', 'סידור גבות', 20]] },
+    { label: 'טיפול', items: [['טיפולים', 'פגישת היכרות', 30], ['טיפולים', 'פגישה', 50], ['טיפולים', 'עיסוי', 60]] },
+    { label: 'שיעורים', items: [['שיעורים', 'שיעור ניסיון', 45], ['שיעורים', 'שיעור פרטי', 60]] },
+    { label: 'רכב ובית', items: [['שירותים', 'בדיקה', 30], ['שירותים', 'טיפול', 90], ['שירותים', 'ביקור בבית', 60]] },
+  ],
+  shop: [
+    { label: 'פיצרייה', items: [['פיצות', 'מרגריטה'], ['פיצות', 'פיצה בהרכבה'], ['מאפים', 'לחם שום'], ['שתייה', 'שתייה גדולה']] },
+    { label: 'בית קפה', items: [['שתייה חמה', 'הפוך'], ['מאפים', 'קרואסון'], ['ארוחות', 'ארוחת בוקר']] },
+    { label: 'בגדים', items: [['חולצות', 'חולצה'], ['מכנסיים', 'ג׳ינס'], ['שמלות', 'שמלה']] },
+    { label: 'מתנות ופרחים', items: [['זרים', 'זר קטן'], ['זרים', 'זר גדול'], ['מתנות', 'מארז מתנה']] },
+  ],
+};

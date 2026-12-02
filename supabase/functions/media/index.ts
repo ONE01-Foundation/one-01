@@ -1,7 +1,7 @@
 // media — the profile picture and banner of a digital representative.
 //   public:   info            (for a list of slugs)
 //             pull            (a page built from a site gets that site's own preview pictures, once)
-//   owner:    set · clear · pull with a key (once live, also the large picture on the home page)
+//   owner:    set · clear (avatar, banner, or the picture of one item) · pull with a key (once live, also the large picture on the home page)
 //   database: gone            (x-hook-secret; a deleted row takes its file along)
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import { bare, candidates, fits, privateIp, safeUrl, sizeOf } from './pull.ts'
@@ -12,8 +12,8 @@ const CORS = {
 }
 const UA = 'ONE-PageReader/1.0 (+https://app.one01.io/privacy/)'
 const BUCKET = 'rep-media'
-const MAX = { avatar: 600_000, banner: 1_600_000 }
-type Kind = keyof typeof MAX
+const MAX = { avatar: 600_000, banner: 1_600_000, item: 600_000 }
+type Kind = 'avatar' | 'banner'
 type Body = Record<string, unknown>
 
 class Fail extends Error {
@@ -74,16 +74,21 @@ async function decent(image: string) {
   if (d.results[0].flagged) throw new Fail('not_allowed')
 }
 
-/** `src` is the page a pulled picture came from; null when a person uploaded it. */
-async function keep(id: number, kind: Kind, pic: { bytes: Uint8Array; type: string }, src: string | null) {
-  const old = await must(db.from('rep_media').select('path').eq('profile_id', id).eq('kind', kind).maybeSingle())
-  // a fresh name each time, so nobody is shown a cached old picture
+/** A fresh name each time, so nobody is shown a cached old picture. */
+async function put(id: number, kind: string, pic: { bytes: Uint8Array; type: string }): Promise<string> {
   const path = `${id}/${kind}-${crypto.randomUUID()}.${pic.type.slice(6).replace('jpeg', 'jpg')}`
   const up = await db.storage.from(BUCKET).upload(path, pic.bytes, { contentType: pic.type, cacheControl: '31536000' })
   if (up.error) {
     console.error('[media] upload', up.error.message)
     throw new Fail('server', 500)
   }
+  return path
+}
+
+/** `src` is the page a pulled picture came from; null when a person uploaded it. */
+async function keep(id: number, kind: Kind, pic: { bytes: Uint8Array; type: string }, src: string | null) {
+  const old = await must(db.from('rep_media').select('path').eq('profile_id', id).eq('kind', kind).maybeSingle())
+  const path = await put(id, kind, pic)
   await must(db.from('rep_media').upsert({ profile_id: id, kind, path, src }, { onConflict: 'profile_id,kind' }))
   if (old) await db.storage.from(BUCKET).remove([old.path])
   return link(path)
@@ -185,19 +190,32 @@ async function route(b: Body, ip: string, req: Request): Promise<unknown> {
     case 'set':
     case 'clear': {
       const p = await owned(b, ip)
-      const kind = String(b.kind) as Kind
+      const kind = String(b.kind) as keyof typeof MAX
       if (!(kind in MAX)) throw new Fail('image')
+      const item = kind === 'item' ? await must(db.from('rep_items').select('id, photo').eq('id', Number(b.item) || 0).eq('profile_id', p.id).maybeSingle()) : null
+      if (kind === 'item' && !item) throw new Fail('not_found', 404)
       if (b.action === 'clear') {
+        if (kind === 'item') {
+          await must(db.from('rep_items').update({ photo: null }).eq('id', item.id))
+          if (item.photo) await db.storage.from(BUCKET).remove([item.photo])
+          return { url: null }
+        }
         await must(db.from('rep_media').delete().eq('profile_id', p.id).eq('kind', kind)) // the trigger removes the file
         return { url: null }
       }
-      await limit(`pic:${p.id}`, 86400, 40)
+      await limit(`pic:${p.id}`, 86400, 150)
       const m = String(b.image ?? '').match(/^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+=*)$/)
       if (!m) throw new Fail('image')
       const pic = bare(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0)))
       if (!pic) throw new Fail('image')
       if (pic.bytes.length > MAX[kind]) throw new Fail('too_long', 413)
       await decent(String(b.image))
+      if (kind === 'item') {
+        const path = await put(p.id, 'item', pic)
+        await must(db.from('rep_items').update({ photo: path }).eq('id', item.id))
+        if (item.photo) await db.storage.from(BUCKET).remove([item.photo])
+        return { url: link(path) }
+      }
       return { url: await keep(p.id, kind, pic, null) }
     }
     case 'gone': {

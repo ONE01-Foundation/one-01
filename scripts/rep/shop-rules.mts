@@ -1,0 +1,41 @@
+// Rule checks for the catalog, prices and calendar (no network).
+// node --experimental-strip-types scripts/rep/shop-rules.mts
+const r = await import(new URL('../../supabase/functions/shop/rules.ts', import.meta.url).href);
+const ok = (n: string, v: boolean, x?: unknown) => console.log((v ? 'ok   ' : 'FAIL ') + n + (v || x === undefined ? '' : ' :: ' + JSON.stringify(x)));
+const item = (o: object) => ({ id: 1, kind: 'product', section: '', name: 'פיצה', about: '', price: 5900, minutes: null, options: [], state: 'on', ...o });
+const size = { name: 'גודל', min: 1, max: 1, choices: [{ name: 'אישית', add: 0 }, { name: 'משפחתית', add: 2000 }] };
+const tops = { name: 'תוספות', min: 0, max: 2, choices: [{ name: 'זיתים', add: 500 }, { name: 'תירס', add: 500 }, { name: 'בצל', add: 300 }] };
+const pizza = item({ options: [size, tops] });
+
+const p = r.priceLines([{ id: 1, qty: 2, picks: [[1], [0, 2]] }], [pizza]);
+ok('price: base + size + toppings, times quantity', p[0].each === 8700 && p[0].sum === 17400 && p[0].picks.join() === 'משפחתית,זיתים,בצל' && r.total(p).sum === 17400, p);
+ok('a price sent by the customer is ignored', r.priceLines([{ id: 1, qty: 1, picks: [[0], []], price: 1, each: 1, sum: 1 }], [pizza])[0].sum === 5900);
+ok('required option missing, too many toppings, unknown choice', r.priceLines([{ id: 1, qty: 1, picks: [[], []] }], [pizza]) === 'options' && r.priceLines([{ id: 1, picks: [[0], [0, 1, 2]] }], [pizza]) === 'options' && r.priceLines([{ id: 1, picks: [[9]] }], [pizza]) === 'options');
+ok('the same topping twice counts once', r.priceLines([{ id: 1, qty: 1, picks: [[0], [0, 0]] }], [pizza])[0].sum === 6400);
+ok('hidden, sold out, unknown, empty', r.priceLines([{ id: 1 }], [item({ state: 'off' })]) === 'item_gone' && r.priceLines([{ id: 1 }], [item({ state: 'out' })]) === 'item_out' && r.priceLines([{ id: 7 }], [pizza]) === 'item_gone' && r.priceLines([], [pizza]) === 'empty');
+ok('silly quantities are held', r.priceLines([{ id: 1, qty: -5 }], [item({})])[0].qty === 1 && r.priceLines([{ id: 1, qty: 9999 }], [item({})])[0].qty === 50);
+ok('no fixed price: the sum says it is not final', (() => { const t = r.total(r.priceLines([{ id: 1 }, { id: 2 }], [item({}), item({ id: 2, price: null })])); return t.sum === 5900 && t.open; })());
+ok('money: whole and half shekels', r.money(5900) === '59 ₪' && r.money(590) === '5.90 ₪');
+
+const winter = r.instant('2026-12-03', 9 * 60), summer = r.instant('2026-07-03', 9 * 60);
+ok('Israeli clock: winter +2, summer +3', winter.toISOString() === '2026-12-03T07:00:00.000Z' && summer.toISOString() === '2026-07-03T06:00:00.000Z', [winter, summer]);
+ok('the hour the clock skips does not exist', r.instant('2026-03-27', 2 * 60 + 30) === null && r.instant('2026-03-27', 3 * 60 + 30) !== null);
+ok('wall and back, every half hour of a year', (() => { for (let d = 0; d < 366; d++) { const date = r.addDays('2026-01-01', d); for (let m = 0; m < 1440; m += 30) { const t = r.instant(date, m); if (t) { const w = r.wall(t); if (w.date !== date || w.min !== m) return false; } } } return true; })());
+
+const shop = r.cleanShop({ hours: { 4: [['09:00', '12:00'], ['11:00', '13:00'], ['16:00', '17:00']], 5: [['9:00', '12:00'], ['25:00', '26:00']], 6: 'x' }, step: 30, notice: 60, seats: 1 });
+ok('hours: overlaps, bad times and junk dropped', JSON.stringify(shop.hours) === '{"4":[["09:00","12:00"],["16:00","17:00"]]}', shop.hours);
+const now = new Date('2026-12-03T07:10:00Z'); // Thursday 09:10 in Israel
+const S = (len: number, busy: object[] = [], s = shop) => r.slotsOn('2026-12-03', s, len, busy, now);
+ok('slots: notice kept, the whole length fits before closing', S(60).join() === '10:30,11:00,16:00', S(60));
+const busy = [{ starts_at: '2026-12-03T09:00:00Z', ends_at: '2026-12-03T09:30:00Z', seat: 1 }]; // 11:00-11:30
+ok('slots: a taken time blocks what touches it, not what ends as it starts', S(30, busy).join() === '10:30,11:30,16:00,16:30', S(30, busy));
+ok('two chairs: still room until both are taken', S(30, busy, { ...shop, seats: 2 }).includes('11:00') && !S(30, [...busy, { ...busy[0], seat: 2 }], { ...shop, seats: 2 }).includes('11:00'));
+ok('closed days have no slots; days list skips them', r.slotsOn('2026-12-05', shop, 30, [], now).length === 0 && r.days(shop, 30, [], now).every((d: any) => new Date(d.date + 'T12:00Z').getUTCDay() === 4));
+ok('open now', r.openNow(shop, now) && !r.openNow(shop, new Date('2026-12-03T12:00:00Z')));
+ok('items cleaned: services get a length, products do not, junk options vanish', r.cleanItem({ name: 'תספורת', price: 9000 }, 'service').minutes === 30 && r.cleanItem({ name: 'x', minutes: 20 }, 'product').minutes === null && r.cleanItem({ name: '' }, 'service') === null && r.cleanItem({ name: 'x', options: [{ name: 'a', choices: [] }, 5] }, 'product').options.length === 0);
+
+const menu = 'פיצות מיוחדות\nפיצה מרגריטה 59.00 ₪\nפיצה יוונית 69.00 ₪\nקולה זירו גדול 18.00 ₪\nלחם שום';
+const parsed = r.parsedItems(JSON.stringify({ items: [{ name: 'פיצה מרגריטה', price: 59 }, { name: 'פיצה יוונית', price: 65 }, { name: 'פיצה טונה', price: 59 }, { name: 'לחם שום', price: null }] }), menu, 'product');
+ok('menu import: invented item dropped, invented price removed and hidden until the owner writes one', parsed.items.length === 3 && parsed.items[0].price === 5900 && parsed.items[1].price === null && parsed.items[1].state === 'off' && parsed.unpriced === 2, parsed);
+const cal = r.ics('סטודיו', [{ id: 1, starts_at: '2026-12-03T07:00:00Z', ends_at: '2026-12-03T07:30:00Z', title: 'תספורת; דנה, ' + 'א'.repeat(80), text: 'א\nב' }]);
+ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261203T070000Z') && cal.includes('תספורת\\; דנה\\,') && cal.split('\r\n').every((l: string) => new TextEncoder().encode(l).length <= 75));

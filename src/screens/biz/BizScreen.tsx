@@ -29,8 +29,8 @@ import { Action, B, Face, Field, H, Oops, Panel, Small } from './kit';
 const netLink = () => `${siteOrigin()}/net/`;
 /** /biz?new=demo opens the builder for someone else's business. */
 const newDemo = () => isWeb && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('new') === 'demo';
-/** A made-up studio, so anyone can feel it before building their own. */
-const EXAMPLE = 'studio-example';
+/** Made-up businesses, so anyone can feel it before building their own. */
+const EXAMPLES = [['barber-example', 'מספרה לדוגמה: לקבוע תור'], ['pizza-example', 'פיצרייה לדוגמה: להזמין'], ['studio-example', 'סטודיו לדוגמה: לשאול']] as const;
 
 /** True when the browser is at /biz — the address a business owner is sent to. */
 export const atBizUrl = () => isWeb && typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/biz';
@@ -97,7 +97,10 @@ function Start({ reps, onBuild, onOpen, onAdmin }: { reps: ManagedRep[]; onBuild
         </View>
       )}
       <Action label={reps.length === 0 ? 'לבנות נציג, 14 יום ללא עלות' : 'לבנות נציג נוסף'} onPress={onBuild} />
-      {reps.length === 0 && <Action kind="side" label="לנסות נציג לדוגמה" onPress={() => { void Linking.openURL(repLink(EXAMPLE)); }} />}
+      <View style={{ gap: 8 }}>
+        {reps.length > 0 && <H size={18}>להראות למישהו</H>}
+        {EXAMPLES.map(([s, label]) => <Action key={s} kind="side" label={label} onPress={() => { void Linking.openURL(repLink(s)); }} />)}
+      </View>
       <Action kind="side" label="לרשת: לשאול את כולם, ורצונות של אנשים" onPress={() => { void Linking.openURL(netLink()); }} />
       <Action kind="side" label="לבנות דף לעסק אחר מהאתר שלו" onPress={() => { void Linking.openURL(`${siteOrigin()}/make/`); }} />
       {!!operator && <Action kind="side" label="ניהול ONE" onPress={onAdmin} />}

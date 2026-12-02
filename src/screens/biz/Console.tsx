@@ -5,11 +5,13 @@ import { haptic } from '../../utils/haptics';
 import { claimLink, rep, repLink, siteOrigin, prettyPhone, RepError, type RepConversation, type RepHome, type RepMessage, type RepProfile, type RepQuestion } from '../../services/rep';
 import { useBizStore, type ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
+import { Catalog } from './Catalog';
+import { Orders, Request, useShop, waiting as asked } from './Orders';
 import { Pictures, useMedia } from './Pictures';
 import { Alerts, NetworkTab, Plan, useOwnerNet } from './Network';
 import { Action, ago, B, CopyAction, Face, Facts, Field, H, Oops, Panel, Small, Tick } from './kit';
 
-type Tab = 'wait' | 'talks' | 'know' | 'net' | 'share';
+type Tab = 'wait' | 'orders' | 'items' | 'talks' | 'know' | 'net' | 'share';
 type Go = <R>(body: Record<string, unknown>) => Promise<R | null>;
 
 export const expired = (p: RepProfile) => new Date(p.plan_until).getTime() < Date.now();
@@ -31,6 +33,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
   const live = useRef(true);
   const own = useOwnerNet(me);
   const pics = useMedia(me.slug);
+  const sells = useShop(me);
 
   const load = useCallback(async () => {
     try {
@@ -71,9 +74,11 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
   }
   const p = home.profile;
   const leads = home.conversations.filter((c) => c.status === 'lead');
-  const waiting = leads.length + home.questions.length;
+  const requests = asked(sells.board);
+  const waiting = leads.length + home.questions.length + requests.length;
+  const mode = sells.board?.mode ?? null;
   const talk = home.conversations.find((c) => c.id === open);
-  const tabs: [Tab, string][] = [['wait', waiting ? `מחכה לי (${waiting})` : 'מחכה לי'], ['talks', 'שיחות'], ['know', 'ידע'], ['net', 'רשת'], ['share', 'שיתוף']];
+  const tabs: [Tab, string][] = [['wait', waiting ? `מחכה לי (${waiting})` : 'מחכה לי'], ...(mode ? [['orders', mode === 'service' ? 'יומן' : 'הזמנות'] as [Tab, string]] : []), ['items', mode === 'service' ? 'שירותים' : mode === 'shop' ? 'פריטים' : 'מכירה'], ['talks', 'שיחות'], ['know', 'ידע'], ['net', 'רשת'], ['share', 'שיתוף']];
 
   return (
     <View style={{ gap: 16 }}>
@@ -102,9 +107,13 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
         <View style={{ gap: 12 }}>
           <Alerts compact who={{ slug: me.slug, key: me.key }} count={own.data?.devices} onChange={() => { void own.load(); }} />
           {waiting === 0 && <Panel><H size={18}>אין כלום שמחכה לך</H><Small>כשלקוח ישאל משהו שהנציג לא יודע, או ירצה להתקדם, זה יופיע כאן.</Small></Panel>}
+          {requests.map((o) => <Request key={`o${o.id}`} o={o} me={me} p={p} load={sells.load} />)}
           {home.questions.map((q) => <Ask key={q.id} q={q} go={go} onOpen={q.conversation_id ? () => setOpen(q.conversation_id) : undefined} />)}
           {leads.map((c) => <Lead key={c.id} c={c} p={p} go={go} onOpen={() => setOpen(c.id)} />)}
         </View>
+      ) : tab === 'orders' || tab === 'items' ? (
+        !sells.board ? (sells.err ? <Oops text={sells.err} /> : <Small>טוען…</Small>)
+          : tab === 'orders' ? <Orders p={p} me={me} board={sells.board} load={sells.load} /> : <Catalog p={p} me={me} board={sells.board} load={sells.load} />
       ) : tab === 'talks' ? (
         <View style={{ gap: 8 }}>
           {home.conversations.length === 0 && <Panel><H size={18}>עוד לא דיברו איתו</H><Small>אפשר לפתוח את הקישור ולנסות, או לשתף אותו.</Small></Panel>}

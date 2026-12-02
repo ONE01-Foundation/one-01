@@ -47,6 +47,10 @@ const MESSAGES: Record<string, string> = {
   closed: 'האתר הזה לא מרשה קריאה אוטומטית. אפשר להדביק את הטקסט, או לצרף צילום מסך.',
   site: 'לא הצלחתי לפתוח את האתר הזה. כדאי לבדוק את הקישור.',
   wrong_place: 'באתר הזה לא מופיע המקום שכתבת. ייתכן שזה עסק אחר.',
+  taken: 'השעה הזאת כבר תפוסה.',
+  late: 'אי אפשר לשנות את הבקשה הזאת. ייתכן שהלקוח ביטל.',
+  time: 'השעות לא נראות תקינות. לדוגמה: 13:00.',
+  too_many: 'הגעת למספר הפריטים המרבי, 250.',
   thin: 'יש באתר מעט מדי מידע שאפשר לאמת. אפשר להדביק טקסט או לצרף צילום מסך.',
   image: 'לא הצלחתי להשתמש בתמונה הזאת. כדאי לנסות תמונה אחרת, ברורה וגדולה יותר.',
   too_long: 'התמונה גדולה מדי. כדאי לחתוך אותה ולנסות שוב.',
@@ -60,7 +64,7 @@ export class RepError extends Error {
 
 export const rep = <T>(body: Record<string, unknown>) => call<T>('rep', body);
 
-export async function call<T>(fn: 'rep' | 'net' | 'media', body: Record<string, unknown>): Promise<T> {
+export async function call<T>(fn: 'rep' | 'net' | 'media' | 'shop' | 'studio', body: Record<string, unknown>): Promise<T> {
   if (!supabaseService.getClient()) supabaseService.initialize();
   const cfg = supabaseService.getConfig();
   if (!cfg) throw new RepError('server');
@@ -78,6 +82,9 @@ export async function call<T>(fn: 'rep' | 'net' | 'media', body: Record<string, 
   if (!res.ok) throw new RepError(json.error ?? 'server');
   return json;
 }
+
+/** A picture ONE drew, not a photo of the business. Said to customers as "illustration". */
+export const isArt = (url?: string | null) => !!url && url.includes('/art-');
 
 export const siteOrigin = () => (Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : 'https://app.one01.io');
 /** The link customers open. */

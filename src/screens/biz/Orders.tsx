@@ -1,0 +1,151 @@
+/** Orders — what customers asked for: approve, the days ahead, reminders, time off. */
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, Linking, View } from 'react-native';
+import { haptic } from '../../utils/haptics';
+import { prettyPhone, type RepProfile } from '../../services/rep';
+import { dateOf, dayLabel, money, shop, timeOf, type ShopBoard, type ShopOrder } from '../../services/shop';
+import type { ManagedRep } from '../../stores/bizStore';
+import { T } from '../now/ui';
+import { Action, ago, B, CopyAction, Field, H, Oops, Panel, Small } from './kit';
+
+export function useShop(me: ManagedRep) {
+  const [board, setBoard] = useState<ShopBoard | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try { setBoard(await shop<ShopBoard>({ action: 'board', slug: me.slug, key: me.key })); setErr(null); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  }, [me.slug, me.key]);
+  useEffect(() => {
+    void load();
+    const i = setInterval(() => { if (AppState.currentState !== 'background') void load(); }, 20000);
+    return () => clearInterval(i);
+  }, [load]);
+  return { board, err, load };
+}
+export const waiting = (b: ShopBoard | null) => b?.recent.filter((o) => o.status === 'new') ?? [];
+
+const what = (o: ShopOrder) => o.lines.map((l) => `${l.qty > 1 ? `${l.qty} × ` : ''}${l.name}${l.picks.length ? ` (${l.picks.join(', ')})` : ''}`).join(', ');
+const when = (o: ShopOrder) => (o.starts_at ? `${dayLabel(dateOf(o.starts_at))} ב-${timeOf(o.starts_at)}` : 'כמה שיותר מהר');
+const sum = (o: ShopOrder) => `${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''}`;
+const wa = (o: ShopOrder, text: string) => { void Linking.openURL(`https://wa.me/${o.phone}?text=${encodeURIComponent(text)}`); };
+
+/** One request that waits for a yes or a no. */
+export function Request({ o, me, p, load }: { o: ShopOrder; me: ManagedRep; p: RepProfile; load: () => Promise<void> }) {
+  const [reply, setReply] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const decide = async (status: 'confirmed' | 'declined') => {
+    setBusy(true); setErr(null);
+    try { await shop({ action: 'decide', slug: me.slug, key: me.key, id: o.id, status, reply }); haptic.success(); await load(); } catch (e) { haptic.warning(); setErr(e instanceof Error ? e.message : String(e)); }
+    setBusy(false);
+  };
+  return (
+    <Panel style={{ gap: 8, borderWidth: 1, borderColor: '#EBCF8E' }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <T w="500" style={{ color: B.amber, fontSize: 14 }}>{o.kind === 'booking' ? 'בקשה לתור' : o.how === 'delivery' ? 'הזמנה למשלוח' : 'הזמנה לאיסוף'}</T>
+        <T style={{ color: B.soft, fontSize: 14 }}>{ago(o.created_at)}</T>
+      </View>
+      <H size={19}>{when(o)}</H>
+      <T style={{ color: B.ink }}>{what(o)}, {sum(o)}</T>
+      <Small>{[o.name, prettyPhone(o.phone), o.address].filter(Boolean).join(' · ')}</Small>
+      {!!o.note && <Small color={B.ink}>״{o.note}״</Small>}
+      <Field label="הודעה ללקוח (לא חובה)" value={reply} onChangeText={setReply} maxLength={300} placeholder={o.kind === 'booking' ? 'נתראה' : 'מוכן בעוד 30 דקות'} />
+      <Oops text={err} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Action label={busy ? 'שולח…' : 'לאשר'} disabled={busy} onPress={() => { void decide('confirmed'); }} />
+        <Action kind="side" label="לדחות" disabled={busy} onPress={() => { void decide('declined'); }} />
+        {!!o.phone && <Action kind="text" label="וואטסאפ" onPress={() => wa(o, `היי ${o.name}, כאן ${p.name}, לגבי ${what(o)}.`)} />}
+      </View>
+    </Panel>
+  );
+}
+
+export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; board: ShopBoard; load: () => Promise<void> }) {
+  const fresh = waiting(board);
+  const ahead = board.next.filter((o) => o.status === 'confirmed' && o.starts_at && Date.parse(o.ends_at ?? o.starts_at) > Date.now() - 36e5);
+  const now = board.recent.filter((o) => o.kind === 'order' && o.status === 'confirmed' && !o.starts_at);
+  const days = [...new Set(ahead.map((o) => dateOf(o.starts_at as string)))];
+  const tomorrow = dateOf(new Date(Date.now() + 864e5));
+  const past = board.recent.filter((o) => ['done', 'declined', 'cancelled'].includes(o.status)).slice(0, 12);
+  const act = async (body: Record<string, unknown>) => { await shop({ ...body, slug: me.slug, key: me.key }).catch(() => undefined); haptic.success(); await load(); };
+  return (
+    <View style={{ gap: 12 }}>
+      {fresh.length === 0 && ahead.length === 0 && now.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
+      {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} />)}
+      {now.length > 0 && <H size={18}>בהכנה</H>}
+      {now.map((o) => <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }} />)}
+      {days.map((d) => (
+        <View key={d} style={{ gap: 8 }}>
+          <H size={18}>{dayLabel(d)}</H>
+          {ahead.filter((o) => dateOf(o.starts_at as string) === d).map((o) => (o.kind === 'block'
+            ? (
+              <Panel key={o.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: B.ground, borderWidth: 1, borderColor: B.line, paddingVertical: 8 }}>
+                <T style={{ flex: 1, color: B.soft }}>{timeOf(o.starts_at as string)}-{timeOf(o.ends_at as string)} {o.note || 'חסום'}</T>
+                <Action kind="text" label="לפתוח" onPress={() => { void act({ action: 'unblock', id: o.id }); }} />
+              </Panel>
+            )
+            : <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
+                onRemind={d === tomorrow && o.phone ? () => wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}. אם משהו השתנה, אפשר לכתוב לי כאן.`) : undefined} />))}
+        </View>
+      ))}
+      {board.mode === 'service' && <Block me={me} load={load} />}
+      {board.mode === 'service' && (
+        <Panel style={{ gap: 8 }}>
+          <H size={17}>לראות ביומן שלך</H>
+          <Small>קישור שמוסיפים ל-Google Calendar ("יומנים אחרים", "מכתובת URL") או ליומן של אפל. התורים מופיעים שם לבד, ולפעמים מתעדכנים באיחור של כמה שעות.</Small>
+          <CopyAction value={board.cal} label="להעתיק קישור ליומן" style={{ alignSelf: 'flex-start' }} />
+          <Small>מי שיש לו את הקישור רואה את התורים, כולל שמות וטלפונים.</Small>
+        </Panel>
+      )}
+      {past.length > 0 && <H size={17}>לפני כן</H>}
+      {past.map((o) => <Small key={o.id}>{{ done: 'הסתיים', declined: 'נדחה', cancelled: 'בוטל', new: '', confirmed: '' }[o.status]}: {o.name}, {what(o)}, {o.starts_at ? when(o) : ago(o.created_at)}</Small>)}
+    </View>
+  );
+}
+
+function Row({ o, onDone, onRemind }: { o: ShopOrder; onDone: () => void; onRemind?: () => void }) {
+  return (
+    <Panel style={{ gap: 4, paddingVertical: 12 }}>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        {!!o.starts_at && <T w="600" style={{ color: B.green }}>{timeOf(o.starts_at)}</T>}
+        <T w="500" style={{ flex: 1, color: B.ink }}>{o.name}</T>
+        <T style={{ color: B.ink }}>{sum(o)}</T>
+      </View>
+      <Small>{[what(o), o.how === 'delivery' ? `משלוח: ${o.address}` : o.how === 'pickup' ? 'איסוף' : '', o.note].filter(Boolean).join(' · ')}</Small>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
+        {!!o.phone && <Action kind="text" label={prettyPhone(o.phone)} onPress={() => { void Linking.openURL(`tel:+${o.phone}`); }} />}
+        {onRemind && <Action kind="text" label="לשלוח תזכורת" onPress={onRemind} />}
+        <Action kind="text" label="הסתיים" onPress={onDone} />
+      </View>
+    </Panel>
+  );
+}
+
+function Block({ me, load }: { me: ManagedRep; load: () => Promise<void> }) {
+  const [on, setOn] = useState(false);
+  const [day, setDay] = useState(0);
+  const [from, setFrom] = useState('13:00');
+  const [to, setTo] = useState('14:00');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  if (!on) return <Action kind="side" label="לחסום שעות" onPress={() => setOn(true)} style={{ alignSelf: 'flex-start' }} />;
+  const days = Array.from({ length: 8 }, (_, i) => dateOf(new Date(Date.now() + i * 864e5)));
+  const save = async () => {
+    setErr(null);
+    try { await shop({ action: 'block', slug: me.slug, key: me.key, date: days[day], from: from.padStart(5, '0'), to: to.padStart(5, '0'), note }); haptic.success(); setOn(false); await load(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  };
+  return (
+    <Panel style={{ gap: 10 }}>
+      <H size={17}>לחסום שעות</H>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {days.map((d, i) => <Action key={d} kind={i === day ? 'main' : 'side'} label={dayLabel(d)} onPress={() => setDay(i)} style={{ paddingHorizontal: 12 }} />)}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}><Field label="משעה" value={from} onChangeText={setFrom} /></View>
+        <View style={{ flex: 1 }}><Field label="עד שעה" value={to} onChangeText={setTo} /></View>
+      </View>
+      <Field label="למה (רק בשבילך)" value={note} onChangeText={setNote} maxLength={100} />
+      <Oops text={err} />
+      <View style={{ flexDirection: 'row', gap: 8 }}><Action label="לחסום" onPress={() => { void save(); }} /><Action kind="side" label="סגירה" onPress={() => setOn(false)} /></View>
+    </Panel>
+  );
+}

@@ -54,6 +54,15 @@
   .offer a,.card a{color:var(--green);font-weight:500}
   .tag{font-size:14px;background:#FFF3D6;color:#5A4208;border-radius:8px;padding:2px 8px}
   .ok{font-size:14px;background:var(--wash);color:var(--green);border-radius:8px;padding:2px 8px}
+  .q{font-size:20px;line-height:1.4;font-weight:500;margin:0;overflow-wrap:anywhere}
+  .ans{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:12px;align-items:flex-start}
+  .ans .face{--s:40px}
+  .ans>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+  .ans p{margin:0;overflow-wrap:anywhere}
+  .ans .price{font-weight:600;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .ans .go{background:var(--green);color:#fff;text-decoration:none;border-radius:12px;padding:10px 16px;min-height:44px;display:inline-flex;align-items:center}
+  .ans .more{min-height:44px;display:inline-flex;align-items:center}
+  .low{font-size:14px;background:var(--wash);color:var(--green);border-radius:8px;padding:2px 8px}
   .err{background:#FBE9E6;color:var(--red);border-radius:12px;padding:12px;font-size:15px}
   .dots{color:var(--soft)}
   footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--line);font-size:14px;color:var(--soft);display:flex;gap:18px;flex-wrap:wrap}
@@ -177,24 +186,50 @@
     e.preventDefault();
     var q = $('q').value.trim();
     if (asking || !there.length || q.length < 3) return;
-    asking = true; ready(); $('answers').replaceChildren(); document.activeElement.blur();
-    setTimeout(function () { $('answers').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }, 60);
-    var faces = [];
-    Promise.all(there.map(function (r) {
-      var card = el('div', 'card'), top = el('div', 'row'), f = face(r.accent), body = el('p', 'dots', 'עונה…');
-      top.appendChild(f); top.appendChild(el('strong', '', r.name)); if (r.area) top.appendChild(el('span', 'quiet', r.area));
+    asking = true; ready(); document.activeElement.blur();
+    // one question, one card: every business inside it, the answers side by side
+    var card = el('article', 'card'), sumUp = el('p', 'quiet', there.length === 1 ? 'שואל עסק אחד…' : 'שואל ' + there.length + ' עסקים…'), rows = el('div'), faces = [];
+    rows.style.cssText = 'display:flex;flex-direction:column;gap:14px';
+    card.appendChild(el('p', 'q', q)); card.appendChild(sumUp); card.appendChild(rows); $('answers').prepend(card);
+    setTimeout(function () { card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }, 60);
+    var got = there.map(function (r) {
+      var row = el('div', 'ans'), f = face(r.accent), in_ = el('div'), top = el('div', 'row'), body = el('p', 'dots', 'עונה…');
+      top.appendChild(el('strong', '', r.name)); if (r.area) top.appendChild(el('span', 'quiet', r.area));
       if (r.web) top.appendChild(el('span', 'tag', 'לא רשמי, לפי ' + r.host)); else if (r.verified) top.appendChild(el('span', 'ok', 'בעלות אומתה'));
-      body.style.margin = 0; card.appendChild(top); card.appendChild(body); $('answers').appendChild(card); faces.push({ slug: r.slug, face: f });
-      var k = 'one_rep_' + r.slug, token;
+      in_.appendChild(top); in_.appendChild(body); row.appendChild(f); row.appendChild(in_); rows.appendChild(row); faces.push({ slug: r.slug, face: f });
+      return { r: r, row: row, box: in_, top: top, body: body, price: null, rank: 2 };
+    });
+    Promise.all(got.map(function (g) {
+      var k = 'one_rep_' + g.r.slug, token;
       try { token = localStorage.getItem(k) || undefined; } catch (x) { /* fine */ }
-      return call('rep', { action: 'say', slug: r.slug, token: token, text: q }).then(function (d) {
-        body.className = ''; body.textContent = d.reply;
+      return call('rep', { action: 'say', slug: g.r.slug, token: token, text: q }).then(function (d) {
         try { localStorage.setItem(k, d.token); } catch (x) { /* fine */ }
-        card.appendChild(link('/r/?' + r.slug, 'להמשיך לדבר'));
-      }).catch(function (x) { body.className = 'quiet'; body.textContent = why(x); });
-    })).then(function () { asking = false; ready(); });
+        g.body.className = ''; g.body.textContent = d.reply;
+        var p = (d.priced || []).filter(function (x) { return x.price !== null; });
+        g.rank = d.known === false || (g.r.web && !(d.sources || []).length) ? 1 : 0;
+        if (p.length && g.rank === 0) { // the first thing the answer is about, with today's price from the catalog
+          g.price = p[0].price; g.what = p[0].name;
+          var t = el('span', 'price', money(p[0].price)); t.title = p[0].name; t.style.marginInlineStart = 'auto'; g.top.appendChild(t);
+        }
+        var acts = el('div', 'row');
+        if (d.mode && (d.want || p.length)) {
+          var ids = (d.want && d.want.items.length ? d.want.items : p.slice(0, 1)).map(function (x) { return x.id; }).join(',');
+          var go = link('/r/?' + g.r.slug + '&go=' + ids + (d.want && d.want.day ? '&day=' + d.want.day : '') + (d.want && d.want.time ? '&time=' + d.want.time : ''), d.mode === 'service' ? 'לקבוע תור' : 'להזמין'); go.className = 'go'; acts.appendChild(go);
+        }
+        var m = link('/r/?' + g.r.slug, 'להמשיך לדבר'); m.className = 'more'; acts.appendChild(m); g.box.appendChild(acts);
+      }).catch(function (x) { g.body.className = 'quiet'; g.body.textContent = why(x); g.rank = 3; });
+    })).then(function () {
+      asking = false; ready();
+      // known answers first, and among them the lower price
+      got.sort(function (a, b) { return a.rank - b.rank || (a.price === null) - (b.price === null) || (a.price || 0) - (b.price || 0); }).forEach(function (g) { rows.appendChild(g.row); });
+      var know = got.filter(function (g) { return g.rank === 0; }), wait = got.filter(function (g) { return g.rank === 1; }), pr = know.filter(function (g) { return g.price !== null; });
+      sumUp.textContent = [know.length ? (know.length === 1 ? 'תשובה אחת' : know.length + ' תשובות') : '', pr.length > 1 && pr[0].price !== pr[pr.length - 1].price ? 'מ-' + money(pr[0].price) + ' עד ' + money(pr[pr.length - 1].price) : '', wait.length ? (wait.length === 1 ? 'עסק אחד' : wait.length + ' עסקים') + ' עוד בלי תשובה' : ''].filter(Boolean).join(' · ') || 'אף אחד לא ענה כרגע. כדאי לנסות שוב.';
+      // "lowest" only when it's the same thing everywhere
+      if (pr.length > 1 && pr[0].price < pr[1].price && pr.every(function (g) { return g.what === pr[0].what; })) pr[0].top.insertBefore(el('span', 'low', 'הכי זול מהתשובות'), pr[0].top.lastChild);
+    });
     dress(faces);
   };
+  function money(a) { return (a / 100).toFixed(a % 100 === 0 ? 0 : 2) + ' ₪'; }
 
   /* wants */
   function wantCard(w, mineToken) {

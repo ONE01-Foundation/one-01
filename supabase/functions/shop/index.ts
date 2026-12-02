@@ -1,0 +1,330 @@
+// shop — what a business sells, its calendar, and the requests customers send.
+//   public:  catalog · slots · place · mine · cancel
+//   owner:   board · setup · item · items · drop · parse · decide · block · unblock   (slug + management key)
+//   GET ?cal=<slug>.<secret>   the owner's calendar, for Google or Apple
+// Prices, sums and free times come from rules.ts and the database, never from
+// the AI or from what the browser sends. No card details, no online payment.
+import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
+import {
+  addDays, type Busy, cleanItem, cleanShop, days, freeSeats, ics, instant, type Item, money, openNow, PARSE_PROMPT, parsedItems,
+  priceLines, type Shop, slotsOn, total, wall,
+} from './rules.ts'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+const DAY = 86400
+type Body = Record<string, unknown>
+class Fail extends Error {
+  code: string
+  status: number
+  constructor(code: string, status = 400) {
+    super(code)
+    this.code = code
+    this.status = status
+  }
+}
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS } })
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+  auth: { persistSession: false, autoRefreshToken: false },
+})
+// deno-lint-ignore no-explicit-any
+async function must(q: PromiseLike<{ data: any; error: { message: string } | null }>): Promise<any> {
+  const { data, error } = await q
+  if (error) {
+    console.error('[shop] db', error.message)
+    throw new Fail('server', 500)
+  }
+  return data
+}
+const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.split(String.fromCharCode(0)).join('').trim().slice(0, max) : '')
+const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map((x) => x.toString(16).padStart(2, '0')).join('')
+const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
+async function limit(bucket: string, seconds: number, max: number) {
+  if (!(await must(db.rpc('rep_hit', { p_bucket: bucket, p_seconds: seconds, p_limit: max })))) throw new Fail('slow_down', 429)
+}
+const now = () => new Date().toISOString()
+function phoneOf(v: unknown): string | null {
+  const d = String(v ?? '').replace(/\D/g, '')
+  const n = d.startsWith('972') ? d : d.startsWith('0') ? '972' + d.slice(1) : ''
+  return /^972(5\d{8}|7\d{8}|[23489]\d{7})$/.test(n) ? n : null
+}
+const photo = (path: string | null) => (path ? db.storage.from('rep-media').getPublicUrl(path).data.publicUrl as string : null)
+
+interface P { id: number; slug: string; name: string; status: string; plan_until: string; key_hash: string; mode: 'service' | 'shop' | null; shop: Shop }
+async function bySlug(slug: unknown): Promise<P> {
+  const p = await must(db.from('rep_profiles').select('id, slug, name, status, plan_until, key_hash, mode, shop').eq('slug', clip(slug, 40)).maybeSingle())
+  if (!p) throw new Fail('not_found', 404)
+  return { ...p, shop: cleanShop(p.shop) }
+}
+async function selling(slug: unknown): Promise<P> {
+  const p = await bySlug(slug)
+  if (!p.mode || !['live', 'demo'].includes(p.status) || new Date(p.plan_until).getTime() < Date.now()) throw new Fail('inactive', 403)
+  return p
+}
+async function owned(b: Body, ip: string): Promise<P> {
+  await limit(`own:${ip}`, 60, 120)
+  const p = await bySlug(b.slug)
+  if (p.status === 'web' || (await sha(clip(b.key, 100))) !== p.key_hash) {
+    await limit(`bad:${ip}`, 3600, 20)
+    throw new Fail('wrong_key', 403)
+  }
+  return p
+}
+const itemsOf = async (id: number): Promise<Item[]> =>
+  (await must(db.from('rep_items').select('id, kind, section, name, about, price, minutes, options, state, photo').eq('profile_id', id).order('id').limit(300)))
+    // deno-lint-ignore no-explicit-any
+    .map((x: any) => ({ ...x, photo: photo(x.photo) }))
+const busyOf = async (p: P, from: Date, to: Date): Promise<Busy[]> =>
+  await must(
+    db.from('rep_orders').select('starts_at, ends_at, seat').eq('profile_id', p.id).in('kind', ['booking', 'block']).in('status', ['new', 'confirmed', 'done'])
+      .lt('starts_at', to.toISOString()).gt('ends_at', from.toISOString()).limit(2000),
+  )
+const span = (date: string): [Date, Date] => [new Date(Date.parse(`${date}T00:00:00Z`) - DAY * 1000), new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY * 1000)]
+const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at'
+
+async function place(b: Body, ip: string) {
+  const p = await selling(b.slug)
+  await limit(`order:${ip}`, DAY, 12)
+  await limit(`orders:${p.id}`, DAY, 300)
+  const lines = priceLines(b.lines, await itemsOf(p.id))
+  if (typeof lines === 'string') throw new Fail(lines)
+  const demo = p.status === 'demo' // a demo isn't the business, so it keeps nobody's details
+  const name = demo ? 'ניסיון' : clip(b.name, 60)
+  const phone = demo ? null : phoneOf(b.phone)
+  if (!name) throw new Fail('name')
+  if (!demo && !phone) throw new Fail('phone')
+  const length = lines.reduce((n, l) => n + l.minutes, 0)
+  const t = total(lines)
+  const at = new Date()
+  const ref = hex(crypto.getRandomValues(new Uint8Array(20)))
+  const row: Body = {
+    profile_id: p.id, ref_hash: await sha(ref), kind: length > 0 ? 'booking' : 'order', lines, total: t.sum, open_total: t.open,
+    name, phone, note: demo ? '' : clip(b.note, 300),
+  }
+  const date = clip(b.date, 10)
+  const time = clip(b.time, 5)
+  const chosen = /^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}$/.test(time) && date <= addDays(wall(at).date, p.shop.ahead)
+  const start = chosen ? instant(date, Number(time.slice(0, 2)) * 60 + Number(time.slice(3))) : null
+
+  if (length > 0) {
+    if (!start) throw new Fail('time')
+    const busy = await busyOf(p, ...span(date))
+    if (!slotsOn(date, p.shop, length, busy, at).includes(time)) throw new Fail('taken', 409)
+    const end = new Date(start.getTime() + length * 60_000)
+    Object.assign(row, { starts_at: start.toISOString(), ends_at: end.toISOString(), status: p.shop.auto ? 'confirmed' : 'new' })
+    for (const seat of freeSeats(busy, p.shop.seats, start.getTime(), end.getTime())) {
+      const { data, error } = await db.from('rep_orders').insert({ ...row, seat }).select(ORDER).single()
+      if (!error) return await told(p, b, ref, data)
+      if (error.code !== '23P01') { // anything but "somebody was faster"
+        console.error('[shop] book', error.message)
+        throw new Fail('server', 500)
+      }
+    }
+    throw new Fail('taken', 409)
+  }
+
+  const how = b.how === 'delivery' ? 'delivery' : 'pickup'
+  if ((how === 'delivery' && !p.shop.delivery) || (how === 'pickup' && !p.shop.pickup)) throw new Fail('how')
+  if (how === 'delivery') {
+    if (t.sum < p.shop.min) throw new Fail('min')
+    row.address = demo ? 'כתובת לניסיון' : clip(b.address, 160)
+    if (!row.address) throw new Fail('address')
+    row.total = t.sum + p.shop.fee
+    if (p.shop.fee > 0) row.lines = [...lines, { id: 0, name: 'משלוח', qty: 1, picks: [], each: p.shop.fee, sum: p.shop.fee, minutes: 0 }]
+  }
+  if (start) {
+    if (!slotsOn(date, p.shop, 0, [], at).includes(time)) throw new Fail('time')
+    row.starts_at = start.toISOString()
+  } else if (!openNow(p.shop, at)) throw new Fail('closed_now', 409)
+  return await told(p, b, ref, await must(db.from('rep_orders').insert({ ...row, how }).select(ORDER).single()))
+}
+
+/** Leaves a line in the conversation it came from, so the owner sees the request where it was made. */
+// deno-lint-ignore no-explicit-any
+async function told(p: P, b: Body, ref: string, o: any) {
+  const token = clip(b.token, 80)
+  if (token) {
+    const c = await must(db.from('rep_conversations').select('id').eq('token_hash', await sha(token)).eq('profile_id', p.id).maybeSingle())
+    if (c) {
+      const w = o.starts_at ? wall(new Date(o.starts_at)) : null
+      const text = `${o.kind === 'booking' ? 'נשלחה בקשה לתור' : 'נשלחה הזמנה'}: ${o.lines.map((l: { name: string; qty: number; picks: string[] }) => `${l.qty > 1 ? `${l.qty} × ` : ''}${l.name}${l.picks.length ? ` (${l.picks.join(', ')})` : ''}`).join(', ')}. ` +
+        `${w ? `${w.date.split('-').reverse().join('.')} ${w.time}. ` : ''}${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''}.`
+      await must(db.from('rep_messages').insert({ conversation_id: c.id, role: 'rep', body: text.slice(0, 1900) }))
+      if (o.phone) await must(db.from('rep_conversations').update({ customer_name: o.name, customer_phone: o.phone, last_at: now() }).eq('id', c.id))
+    }
+  }
+  return { ref, order: o, auto: p.shop.auto }
+}
+
+async function parse(p: P, b: Body) {
+  const text = clip(b.text, 12000)
+  if (text.length < 6) throw new Fail('too_short')
+  await limit(`menu:${p.id}`, DAY, 30)
+  await limit('ai:all', DAY, 4000)
+  const r = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${Deno.env.get('OPENAI_API_KEY')}` },
+    body: JSON.stringify({
+      model: 'gpt-4.1', temperature: 0, max_tokens: 7000, response_format: { type: 'json_object' },
+      messages: [{ role: 'system', content: PARSE_PROMPT }, { role: 'user', content: text }],
+    }),
+    signal: AbortSignal.timeout(80000),
+  })
+  const d = await r.json().catch(() => null)
+  if (!r.ok) {
+    console.error('[shop] openai', r.status, d?.error?.message)
+    throw new Fail('ai', 502)
+  }
+  console.log(`[shop] tokens menu in=${d.usage?.prompt_tokens} out=${d.usage?.completion_tokens}`)
+  return parsedItems(String(d.choices?.[0]?.message?.content ?? ''), text, p.mode === 'service' ? 'service' : 'product')
+}
+
+const calSecret = async (p: P) => (await sha(`cal:${p.key_hash}`)).slice(0, 32)
+
+async function route(b: Body, ip: string): Promise<unknown> {
+  switch (b.action) {
+    /* ───────── public ───────── */
+    case 'catalog': {
+      await limit(`cat:${ip}`, 60, 60)
+      const p = await bySlug(b.slug)
+      if (!p.mode || !['live', 'demo'].includes(p.status)) return { mode: null, items: [] }
+      const { hours, pickup, delivery, fee, min, area, address, auto } = p.shop
+      return { mode: p.mode, demo: p.status === 'demo', open: openNow(p.shop, new Date()), shop: { hours, pickup, delivery, fee, min, area, address, auto }, items: (await itemsOf(p.id)).filter((x) => x.state !== 'off') }
+    }
+    case 'slots': {
+      await limit(`slots:${ip}`, 60, 60)
+      const p = await selling(b.slug)
+      const lines = priceLines(b.lines, await itemsOf(p.id))
+      if (typeof lines === 'string') throw new Fail(lines)
+      const length = lines.reduce((n, l) => n + l.minutes, 0)
+      const at = new Date()
+      const busy = length > 0 ? await busyOf(p, at, new Date(at.getTime() + (p.shop.ahead + 2) * DAY * 1000)) : []
+      return { minutes: length, days: days(p.shop, length, busy, at) }
+    }
+    case 'place':
+      return await place(b, ip)
+    case 'mine': {
+      await limit(`mine:${ip}`, 60, 40)
+      const refs = (Array.isArray(b.refs) ? b.refs : []).slice(0, 20).map((r) => clip(r, 80)).filter(Boolean)
+      if (refs.length === 0) return { orders: [] }
+      const hashes = await Promise.all(refs.map(sha))
+      const rows = await must(db.from('rep_orders').select(`${ORDER}, ref_hash, rep_profiles!inner(slug, name)`).in('ref_hash', hashes))
+      // deno-lint-ignore no-explicit-any
+      return { orders: rows.map(({ ref_hash, rep_profiles, ...o }: any) => ({ ...o, ref: refs[hashes.indexOf(ref_hash)], slug: rep_profiles.slug, business: rep_profiles.name })) }
+    }
+    case 'cancel': {
+      await limit(`mine:${ip}`, 60, 40)
+      const done = await must(db.from('rep_orders').update({ status: 'cancelled', updated_at: now() }).eq('ref_hash', await sha(clip(b.ref, 80))).in('status', ['new', 'confirmed']).select('id'))
+      if (done.length === 0) throw new Fail('late', 409)
+      return { ok: true }
+    }
+
+    /* ───────── owner ───────── */
+    case 'board': {
+      const p = await owned(b, ip)
+      const since = new Date(Date.now() - DAY * 1000).toISOString()
+      const [items, next, recent] = await Promise.all([
+        itemsOf(p.id),
+        must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).gte('starts_at', since).in('status', ['new', 'confirmed', 'done']).order('starts_at').limit(300)),
+        must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).neq('kind', 'block').order('id', { ascending: false }).limit(60)),
+      ])
+      return { mode: p.mode, shop: p.shop, items, next, recent, cal: `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
+    }
+    case 'setup': {
+      const p = await owned(b, ip)
+      const mode = b.mode === 'service' || b.mode === 'shop' ? b.mode : null
+      await must(db.from('rep_profiles').update({ mode, shop: cleanShop((b.shop ?? {}) as Body), updated_at: now() }).eq('id', p.id))
+      return { ok: true }
+    }
+    case 'item':
+    case 'items': {
+      const p = await owned(b, ip)
+      const kind = p.mode === 'service' ? 'service' : 'product'
+      const given = (b.action === 'item' ? [b.item] : Array.isArray(b.items) ? b.items : []) as Body[]
+      const have: number = (await db.from('rep_items').select('id', { count: 'exact', head: true }).eq('profile_id', p.id)).count ?? 0
+      const rows = given.slice(0, 120).map((x) => ({ id: Number(x?.id) || 0, row: cleanItem(x ?? {}, (x?.kind === 'service' || x?.kind === 'product') ? x.kind : kind) })).filter((x) => x.row)
+      if (rows.length === 0) throw new Fail('name')
+      const fresh = rows.filter((x) => !x.id).map((x) => ({ ...x.row, profile_id: p.id }))
+      if (have + fresh.length > 250) throw new Fail('too_many')
+      for (const x of rows.filter((x) => x.id)) await must(db.from('rep_items').update(x.row).eq('id', x.id).eq('profile_id', p.id))
+      if (fresh.length > 0) await must(db.from('rep_items').insert(fresh))
+      return { items: await itemsOf(p.id) }
+    }
+    case 'drop': {
+      const p = await owned(b, ip)
+      await must(db.from('rep_items').delete().eq('id', Number(b.id) || 0).eq('profile_id', p.id))
+      return { items: await itemsOf(p.id) }
+    }
+    case 'parse':
+      return await parse(await owned(b, ip), b)
+    case 'decide': {
+      const p = await owned(b, ip)
+      const status = String(b.status)
+      if (!['confirmed', 'declined', 'done'].includes(status)) throw new Fail('status')
+      const { data, error } = await db.from('rep_orders').update({ status, reply: clip(b.reply, 300), updated_at: now() })
+        .eq('id', Number(b.id) || 0).eq('profile_id', p.id).neq('kind', 'block').neq('status', 'cancelled').select('id')
+      if (error?.code === '23P01') throw new Fail('taken', 409) // the time went to somebody else meanwhile
+      if (error) throw new Fail('server', 500)
+      if (data.length === 0) throw new Fail('late', 409)
+      return { ok: true }
+    }
+    case 'block': {
+      const p = await owned(b, ip)
+      const date = clip(b.date, 10)
+      const at = (t: unknown) => (/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/.test(String(t)) ? Number(String(t).slice(0, 2)) * 60 + Number(String(t).slice(3)) : -1)
+      const [from, to] = [at(b.from), at(b.to)]
+      const [start, end] = /^\d{4}-\d{2}-\d{2}$/.test(date) && from >= 0 && to > from ? [instant(date, from), instant(date, to)] : [null, null]
+      if (!start || !end) throw new Fail('time')
+      let made = 0
+      for (let seat = 1; seat <= p.shop.seats; seat++) {
+        const { error } = await db.from('rep_orders').insert({ profile_id: p.id, kind: 'block', seat, starts_at: start.toISOString(), ends_at: end.toISOString(), status: 'confirmed', note: clip(b.note, 100) })
+        if (!error) made++
+        else if (error.code !== '23P01') throw new Fail('server', 500)
+      }
+      if (made === 0) throw new Fail('taken', 409)
+      return { ok: true, made }
+    }
+    case 'unblock': {
+      const p = await owned(b, ip)
+      await must(db.from('rep_orders').delete().eq('id', Number(b.id) || 0).eq('profile_id', p.id).eq('kind', 'block'))
+      return { ok: true }
+    }
+  }
+  throw new Fail('unknown_action')
+}
+
+async function calendar(v: string, ip: string): Promise<Response> {
+  await limit(`cal:${ip}`, 3600, 60)
+  const [slug, secret] = v.split('.')
+  const p = await bySlug(slug)
+  if (!secret || secret !== await calSecret(p)) throw new Fail('wrong_key', 403)
+  const rows = await must(
+    db.from('rep_orders').select(ORDER).eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed', 'done'])
+      .gte('starts_at', new Date(Date.now() - 30 * DAY * 1000).toISOString()).order('starts_at').limit(1000),
+  )
+  // deno-lint-ignore no-explicit-any
+  const events = rows.map((o: any) => ({
+    id: o.id, starts_at: o.starts_at, ends_at: o.ends_at, title: `${o.status === 'new' ? 'מחכה לאישור: ' : ''}${o.name}, ${o.lines.map((l: { name: string }) => l.name).join(' + ')}`,
+    text: [o.phone ? `0${o.phone.slice(3)}` : '', money(o.total), o.note].filter(Boolean).join('\n'),
+  }))
+  return new Response(ics(p.name, events), { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, max-age=300' } })
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  try {
+    const from = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim()
+    const ip = (await sha('rep:' + from)).slice(0, 24)
+    if (req.method === 'GET') return await calendar(clip(new URL(req.url).searchParams.get('cal') ?? '', 100), ip)
+    const raw = await req.text()
+    if (raw.length > 120_000) throw new Fail('too_long', 413)
+    return json(await route(JSON.parse(raw || '{}') as Body, ip))
+  } catch (e) {
+    if (e instanceof Fail) return json({ error: e.code }, e.status)
+    console.error('[shop]', String(e))
+    return e instanceof SyntaxError ? json({ error: 'bad_json' }, 400) : json({ error: 'server' }, 500)
+  }
+})

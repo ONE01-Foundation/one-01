@@ -1,0 +1,350 @@
+/*
+ * shop — the catalog, the appointment and the order, inside the customer page.
+ * The server decides every price, sum and free time; what is added up here is
+ * only for showing. Loaded by /r/ when the business sells something.
+ */
+window.ONEshop = function (one) {
+  'use strict';
+  var el = one.el, slug = one.slug, accent = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#0B6B4F';
+  var API = one.API.replace('/rep?', '/shop?');
+  var cat = null, cart = [], mode = null, food = false;
+  var CK = 'one_cart_' + slug, OK = 'one_orders', WK = 'one_me';
+  function get(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
+  function set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  function call(b) { b.slug = b.slug || slug; return one.call(b, API); }
+  function money(a) { return (a / 100).toFixed(a % 100 === 0 ? 0 : 2) + ' ₪'; }
+  function button(cls, txt, fn) { var b = el('button', cls, txt); b.type = 'button'; b.onclick = fn; return b; }
+  var ERR = {
+    taken: 'השעה הזאת נתפסה בינתיים. אפשר לבחור אחרת.', phone: 'מספר הטלפון לא נראה תקין.', name: 'חסר שם.', address: 'חסרה כתובת למשלוח.', min: 'ההזמנה קטנה מהמינימום למשלוח.',
+    closed_now: 'העסק סגור עכשיו. אפשר לבחור שעה.', time: 'צריך לבחור שעה פנויה.', options: 'באחד הפריטים חסרה בחירה.', item_gone: 'אחד הפריטים כבר לא נמכר.', item_out: 'אחד הפריטים אזל.',
+    slow_down: 'נשלחו הרבה בקשות היום מהחיבור הזה.', inactive: 'אי אפשר לשלוח בקשות כרגע.', late: 'כבר אי אפשר לבטל כאן. כדאי לכתוב לעסק.', how: 'אפשרות המסירה הזאת לא זמינה.'
+  };
+  function why(e) { return ERR[e.message] || 'משהו לא עבד. כדאי לבדוק את החיבור ולנסות שוב.'; }
+
+  /* ── days as people say them ── */
+  var today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+  function plus(d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+  function dayName(d) {
+    var t = new Date(d + 'T12:00:00Z'), w = new Intl.DateTimeFormat('he-IL', { weekday: 'long', timeZone: 'UTC' }).format(t);
+    return (d === today ? 'היום' : d === plus(today, 1) ? 'מחר' : w) + ' ' + t.getUTCDate() + '.' + (t.getUTCMonth() + 1);
+  }
+  function whenOf(iso) { var t = new Date(iso), f = function (o) { return new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Jerusalem' }, o)).format(t); }; return dayName(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(t)) + ', ' + f({ hour: '2-digit', minute: '2-digit' }); }
+
+  /* ── pictures ── a file that starts with art- was drawn by ONE, and that is always said */
+  function art(u) { return !!u && u.indexOf('/art-') > -1; }
+  function img(u, cls) { var i = el('img', cls || ''); i.src = u; i.alt = ''; i.loading = 'lazy'; i.onerror = function () { i.remove(); }; return i; }
+
+  /* ── lines ── */
+  function item(id) { return cat.items.find(function (x) { return x.id === id; }); }
+  function each(l) { var it = item(l.id); return it.price === null ? null : it.options.reduce(function (n, o, i) { return n + (l.picks[i] || []).reduce(function (m, c) { return m + o.choices[c].add; }, 0); }, it.price); }
+  function picked(l) { var it = item(l.id); return it.options.map(function (o, i) { return (l.picks[i] || []).map(function (c) { return o.choices[c].name; }).join(', '); }).filter(Boolean).join(', '); }
+  function whole(l) { return item(l.id).options.every(function (o, i) { var n = (l.picks[i] || []).length; return n >= o.min && n <= o.max; }); }
+  function sum(ls) { var s = 0, open = false; ls.forEach(function (l) { var e = each(l); if (e === null) open = true; else s += e * l.qty; }); return { s: s, open: open }; }
+  function total(ls) { var t = sum(ls); return t.open ? (t.s ? money(t.s) + ' ועוד בתיאום' : 'המחיר בתיאום') : money(t.s); }
+  function minutes(ls) { return ls.reduce(function (n, l) { return n + (item(l.id).minutes || 0); }, 0); }
+  function fresh(id) { var it = item(id); return { id: id, qty: 1, picks: it.options.map(function (o) { return o.min === 1 && o.max === 1 ? [0] : []; }) }; }
+  function save() { set(CK, cart); bar(); marks(); }
+
+  /* ── sheets ── */
+  function sheet(title) {
+    var d = el('dialog', 'sheet'), head = el('div', 'sh-head'), body = el('div', 'sh-body');
+    head.appendChild(el('h2', '', title));
+    var x = button('sh-x', '✕', function () { d.close(); }); x.setAttribute('aria-label', 'סגירה'); head.appendChild(x);
+    d.appendChild(head); d.appendChild(body);
+    d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
+    d.addEventListener('close', function () { d.remove(); });
+    document.body.appendChild(d); d.showModal();
+    return { d: d, body: body };
+  }
+  function chips(list, on, pick, multi) {
+    var box = el('div', 'pills');
+    list.forEach(function (c, i) {
+      var b = button('', c, function () { pick(i, b); if (!multi) box.querySelectorAll('button').forEach(function (z) { z.setAttribute('aria-pressed', String(z === b)); }); });
+      b.setAttribute('aria-pressed', String(on(i))); box.appendChild(b);
+    });
+    return box;
+  }
+
+  /** One item: what it is, its choices, and adding it. `done` gets the line. */
+  function itemSheet(id, line, done) {
+    var it = item(id), l = line || fresh(id), s = sheet(it.name), go;
+    if (it.photo) { s.body.appendChild(img(it.photo, 'big')); if (art(it.photo)) s.body.appendChild(el('p', 'quiet', 'תמונה להמחשה, נוצרה ב-AI.')); }
+    if (it.about) s.body.appendChild(el('p', 'quiet', it.about));
+    function price() { var e = each(l); go.textContent = (line ? 'לשמור' : mode === 'service' ? 'לבחור' : 'להוסיף') + (e === null ? '' : ', ' + money(e * l.qty)); go.disabled = !whole(l); }
+    it.options.forEach(function (o, i) {
+      s.body.appendChild(el('h3', '', o.name + (o.min ? '' : ' (לא חובה)') + (o.max > 1 ? ', עד ' + o.max : '')));
+      s.body.appendChild(chips(o.choices.map(function (c) { return c.name + (c.add ? ' +' + money(c.add) : ''); }), function (c) { return l.picks[i].indexOf(c) > -1; }, function (c, b) {
+        var p = l.picks[i], at = p.indexOf(c);
+        if (o.max === 1) l.picks[i] = at > -1 && !o.min ? [] : [c];
+        else if (at > -1) p.splice(at, 1); else if (p.length < o.max) p.push(c);
+        if (o.max > 1 || !l.picks[i].length) b.setAttribute('aria-pressed', String(l.picks[i].indexOf(c) > -1));
+        price();
+      }, o.max > 1 || !o.min));
+    });
+    if (it.options.some(function (o) { return o.max === 1 && !o.min; })) { // a choice that can be taken back needs its neighbours cleared too
+      s.body.querySelectorAll('.pills').forEach(function (box, i) { var o = it.options[i]; if (o.max === 1 && !o.min) box.addEventListener('click', function () { box.querySelectorAll('button').forEach(function (z, c) { z.setAttribute('aria-pressed', String(l.picks[i].indexOf(c) > -1)); }); }); });
+    }
+    var row = el('div', 'sh-go');
+    if (it.kind === 'product') row.appendChild(stepper(l, price));
+    go = button('go', '', function () { s.d.close(); done(l); }); row.appendChild(go); s.body.appendChild(row); price();
+  }
+  function stepper(l, change) {
+    var box = el('div', 'step'), n = el('span', '', String(l.qty));
+    function to(d) { l.qty = Math.max(1, Math.min(50, l.qty + d)); n.textContent = l.qty; change(); }
+    var m = button('', '−', function () { to(-1); }), p = button('', '+', function () { to(1); });
+    m.setAttribute('aria-label', 'פחות'); p.setAttribute('aria-label', 'עוד');
+    box.appendChild(p); box.appendChild(n); box.appendChild(m); return box;
+  }
+
+  /* ── the catalog ── */
+  var panel = document.getElementById('cat'), barEl = document.getElementById('bar');
+  function draw() {
+    panel.replaceChildren();
+    var sh = cat.shop, bits = [];
+    if (Object.keys(sh.hours).length) bits.push(cat.open ? 'פתוח עכשיו' : 'סגור עכשיו');
+    if (mode === 'shop') { if (sh.pickup) bits.push('איסוף' + (sh.address ? ' מ' + sh.address : '')); if (sh.delivery) bits.push('משלוח ' + (sh.fee ? money(sh.fee) : 'בלי תוספת') + (sh.min ? ', מ-' + money(sh.min) : '') + (sh.area ? ', ' + sh.area : '')); }
+    else if (sh.address) bits.push(sh.address);
+    if (bits.length) panel.appendChild(el('p', 'quiet info', bits.join(' · ')));
+    var pics = cat.items.filter(function (x) { return x.photo; }), drawn = pics.filter(function (x) { return art(x.photo); });
+    // clothes and gifts are chosen by looking: big pictures, two in a row
+    panel.classList.toggle('grid', mode === 'shop' && !food && pics.length > 2 && pics.length >= cat.items.length * .7);
+    var groups = [];
+    cat.items.forEach(function (it) { var g = groups.find(function (x) { return x.n === it.section; }); if (!g) groups.push(g = { n: it.section, l: [] }); g.l.push(it); });
+    if (groups.length > 2) {
+      var nav = el('div', 'pills strip');
+      groups.forEach(function (g, i) { nav.appendChild(button('', g.n || 'עוד', function () { document.getElementById('sec' + i).scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); })); });
+      panel.appendChild(nav);
+    }
+    groups.forEach(function (g, i) {
+      var s = el('section'); s.id = 'sec' + i;
+      if (g.n) s.appendChild(el('h2', '', g.n));
+      g.l.forEach(function (it) {
+        var b = button('it', '', function () { tap(it); }), t = el('span', 't');
+        b.dataset.id = it.id; b.disabled = it.state === 'out';
+        t.appendChild(el('strong', '', it.name));
+        if (it.about) t.appendChild(el('span', 'quiet', it.about));
+        t.appendChild(el('span', 'pr', [it.state === 'out' ? 'אזל' : it.price === null ? 'המחיר בתיאום' : (it.options.some(function (o) { return o.choices.some(function (c) { return c.add; }); }) ? 'מ-' : '') + money(it.price), it.minutes ? it.minutes + ' דק׳' : ''].filter(Boolean).join(' · ')));
+        b.appendChild(t);
+        if (it.photo) b.appendChild(img(it.photo)); else if (pics.length) b.appendChild(el('span', 'nopic'));
+        b.appendChild(el('i', 'mark')); s.appendChild(b);
+      });
+      panel.appendChild(s);
+    });
+    if (drawn.length) panel.appendChild(el('p', 'quiet info', drawn.length === pics.length ? 'התמונות להמחשה ונוצרו ב-AI.' : 'חלק מהתמונות להמחשה ונוצרו ב-AI. כתוב על כל אחת כשפותחים אותה.'));
+    marks();
+  }
+  function tap(it) {
+    var have = cart.find(function (l) { return l.id === it.id; });
+    if (mode === 'service' && have) { cart.splice(cart.indexOf(have), 1); save(); return; }
+    if (mode === 'service' && !it.options.length) { cart.push(fresh(it.id)); save(); return; }
+    itemSheet(it.id, null, function (l) {
+      var same = cart.find(function (x) { return x.id === l.id && JSON.stringify(x.picks) === JSON.stringify(l.picks); });
+      if (same && mode === 'shop') same.qty = Math.min(50, same.qty + l.qty); else cart.push(l);
+      save();
+    });
+  }
+  function marks() {
+    panel.querySelectorAll('.it').forEach(function (b) {
+      var n = cart.filter(function (l) { return l.id === Number(b.dataset.id); }).reduce(function (a, l) { return a + l.qty; }, 0), m = b.querySelector('.mark');
+      m.textContent = n ? (mode === 'service' ? '✓' : n) : '+'; b.classList.toggle('on', n > 0);
+    });
+  }
+  function bar() {
+    barEl.hidden = !cart.length || panel.hidden;
+    if (barEl.hidden) return;
+    barEl.replaceChildren(el('span', '', total(cart) + (minutes(cart) ? ' · ' + minutes(cart) + ' דק׳' : '')), button('go', mode === 'service' ? 'לבחור שעה' : 'להזמנה', function () { checkout({ lines: cart }); }));
+  }
+
+  /* ── time ── */
+  function near(slots, time) {
+    if (!time) return slots;
+    var m = function (t) { return t.slice(0, 2) * 60 + +t.slice(3); };
+    return slots.slice().sort(function (a, b) { return Math.abs(m(a) - m(time)) - Math.abs(m(b) - m(time)); });
+  }
+  /** Days, then times of the chosen day. `st` holds date and time. */
+  function timePicker(box, days, st, change) {
+    if (!days.length) { box.replaceChildren(el('p', 'quiet', 'אין כרגע שעות פנויות. אפשר לכתוב לעסק כאן בשיחה.')); return; }
+    if (!days.some(function (d) { return d.date === st.date; })) { st.date = days[0].date; st.time = null; }
+    function times() {
+      var d = days.find(function (x) { return x.date === st.date; });
+      if (st.time && d.slots.indexOf(st.time) < 0) st.time = null;
+      var t = chips(d.slots, function (i) { return d.slots[i] === st.time; }, function (i) { st.time = d.slots[i]; change(); }); t.classList.add('times');
+      box.replaceChildren(dd, t); change();
+    }
+    var dd = chips(days.map(function (d) { return dayName(d.date); }), function (i) { return days[i].date === st.date; }, function (i) { st.date = days[i].date; times(); }); dd.classList.add('strip');
+    times();
+  }
+
+  /* ── sending ── */
+  function field(label, v, attrs, change) {
+    var w = el('label', 'fl', label), i = el(attrs.rows ? 'textarea' : 'input'); Object.keys(attrs).forEach(function (k) { i.setAttribute(k, attrs[k]); });
+    i.value = v || ''; i.oninput = function () { change(i.value); }; w.appendChild(i); return w;
+  }
+  function checkout(o) {
+    var lines = o.lines, me = get(WK, {}), booking = minutes(lines) > 0, sh = cat.shop;
+    var st = { date: o.day || null, time: o.time || null, how: sh.pickup ? 'pickup' : 'delivery', asap: !booking && cat.open && !o.time, name: me.name || '', phone: me.phone || '', address: me.address || '', note: '' };
+    var s = sheet(booking ? 'לקבוע תור' : 'ההזמנה שלך'), list = el('div', 'ls'), timeBox = el('div'), sumEl = el('p', 'sum'), err = el('p', 'oops'), go; err.hidden = true; err.setAttribute('role', 'alert');
+    function ready() {
+      var t = sum(lines), fee = !booking && st.how === 'delivery' ? sh.fee : 0, low = fee !== undefined && !booking && st.how === 'delivery' && t.s < sh.min;
+      sumEl.textContent = 'סך הכול: ' + (t.open ? total(lines) : money(t.s + fee)) + (fee ? ' (כולל משלוח ' + money(fee) + ')' : '') + (low ? '. מינימום למשלוח: ' + money(sh.min) : '');
+      go.disabled = low || !lines.length || !lines.every(whole) || !(st.asap || st.time) || (!cat.demo && (st.name.trim().length < 2 || st.phone.replace(/\D/g, '').length < 9)) || (!cat.demo && st.how === 'delivery' && !booking && !st.address.trim());
+    }
+    function drawLines() {
+      list.replaceChildren();
+      lines.forEach(function (l, i) {
+        var r = el('div', 'l'), t = el('div', 't'), e = each(l), it = item(l.id);
+        t.appendChild(el('strong', '', it.name)); if (picked(l)) t.appendChild(el('span', 'quiet', picked(l)));
+        if (!whole(l)) t.appendChild(el('span', 'need', 'חסרה בחירה'));
+        r.appendChild(t);
+        if (it.kind === 'product') r.appendChild(stepper(l, function () { drawLines(); ready(); if (lines === cart) save(); }));
+        r.appendChild(el('span', 'pr', e === null ? 'בתיאום' : money(e * l.qty)));
+        if (it.options.length) r.appendChild(button('tx', 'שינוי', function () { itemSheet(l.id, l, function () { drawLines(); ready(); if (lines === cart) save(); }); }));
+        r.appendChild(button('tx', 'הסרה', function () { lines.splice(i, 1); if (lines === cart) save(); if (!lines.length) { s.d.close(); return; } drawLines(); slots(); }));
+        list.appendChild(r);
+      });
+    }
+    function slots() {
+      if (st.asap) { timeBox.replaceChildren(); ready(); return; }
+      if (!lines.every(whole)) { timeBox.replaceChildren(el('p', 'quiet', 'קודם להשלים את הבחירות למעלה.')); ready(); return; }
+      timeBox.replaceChildren(el('p', 'quiet', 'בודק שעות פנויות…'));
+      call({ action: 'slots', lines: lines }).then(function (d) { timePicker(timeBox, d.days, st, ready); ready(); }).catch(function (e) { timeBox.replaceChildren(el('p', 'oops', why(e))); });
+    }
+    go = button('go wide', booking ? (sh.auto ? 'לקבוע את התור' : 'לשלוח בקשה לתור') : 'לשלוח את ההזמנה', function () {
+      go.disabled = true; err.hidden = true; go.textContent = 'שולח…';
+      set(WK, { name: st.name, phone: st.phone, address: st.address });
+      call({ action: 'place', lines: lines, date: st.asap ? undefined : st.date, time: st.asap ? undefined : st.time, how: booking ? undefined : st.how, name: st.name, phone: st.phone, address: st.address, note: st.note, token: one.token() || undefined }).then(function (d) {
+        set(OK, [{ ref: d.ref, slug: slug }].concat(get(OK, [])).slice(0, 20));
+        if (lines === cart) { cart = []; save(); }
+        s.d.close(); one.show('chat'); status(); one.down();
+      }).catch(function (e) {
+        err.textContent = why(e); err.hidden = false; go.textContent = 'לנסות שוב'; ready();
+        if (e.message === 'taken' || e.message === 'time') { st.time = null; slots(); }
+      });
+    });
+    s.body.appendChild(list);
+    if (!booking) {
+      var how = [].concat(sh.pickup ? ['pickup'] : [], sh.delivery ? ['delivery'] : []), addr = field('כתובת למשלוח' + (sh.area ? ' (' + sh.area + ')' : ''), st.address, { autocomplete: 'street-address', maxlength: 160 }, function (v) { st.address = v; ready(); });
+      addr.hidden = st.how !== 'delivery' || cat.demo;
+      if (how.length > 1) s.body.appendChild(chips(['איסוף', 'משלוח'], function (i) { return how[i] === st.how; }, function (i) { st.how = how[i]; addr.hidden = st.how !== 'delivery' || cat.demo; ready(); }));
+      s.body.appendChild(addr);
+      s.body.appendChild(el('h3', '', 'מתי'));
+      if (cat.open) s.body.appendChild(chips(['כמה שיותר מהר', 'בשעה אחרת'], function (i) { return (i === 0) === st.asap; }, function (i) { st.asap = i === 0; slots(); }));
+      else s.body.appendChild(el('p', 'quiet', 'סגור עכשיו. אפשר להזמין לשעה שהעסק פתוח.'));
+    } else s.body.appendChild(el('h3', '', 'מתי'));
+    s.body.appendChild(timeBox);
+    if (cat.demo) s.body.appendChild(el('p', 'quiet', 'זו הדגמה: הבקשה לא מגיעה לעסק אמיתי, ופרטים אישיים לא נשמרים.'));
+    else {
+      s.body.appendChild(field('שם', st.name, { autocomplete: 'name', maxlength: 60 }, function (v) { st.name = v; ready(); }));
+      s.body.appendChild(field('טלפון', st.phone, { type: 'tel', autocomplete: 'tel', inputmode: 'tel', dir: 'ltr', maxlength: 20 }, function (v) { st.phone = v; ready(); }));
+      s.body.appendChild(field('הערה (לא חובה)', '', { rows: 2, maxlength: 300 }, function (v) { st.note = v; }));
+    }
+    s.body.appendChild(sumEl);
+    s.body.appendChild(el('p', 'quiet', 'התשלום הוא מול העסק. כאן לא משלמים ולא מכניסים כרטיס.' + (booking && sh.auto ? '' : ' הבקשה תקפה אחרי שהעסק מאשר.')));
+    s.body.appendChild(err); s.body.appendChild(go);
+    drawLines(); slots(); ready();
+  }
+
+  /* ── what the conversation understood ── */
+  function want(w) {
+    if (!cat || !w) return;
+    var lines = w.items.map(function (x) {
+      var it = item(x.id); if (!it || it.state === 'out') return null;
+      var l = fresh(x.id); if (it.kind === 'product') l.qty = x.qty;
+      it.options.forEach(function (o, i) {
+        var f = []; o.choices.forEach(function (c, n) { if (x.picks.some(function (p) { return p === c.name || (p.length > 2 && (c.name.indexOf(p) > -1 || p.indexOf(c.name) > -1)); })) f.push(n); });
+        if (f.length) l.picks[i] = f.slice(0, o.max);
+      });
+      return l;
+    }).filter(Boolean);
+    var c = el('div', 'deal');
+    if (!lines.length) {
+      c.appendChild(el('p', '', mode === 'service' ? 'איזה שירות?' : 'מה להזמין?'));
+      var few = cat.items.filter(function (x) { return x.state === 'on'; }).slice(0, 6);
+      var tiles = chips(few.map(function (x) { return x.name + (x.price === null ? '' : ', ' + money(x.price)); }), function () { return false; }, function (i) { c.remove(); want({ items: [{ id: few[i].id, qty: 1, picks: [] }], day: w.day, time: w.time }); });
+      if (few.filter(function (x) { return x.photo; }).length > few.length / 2) {
+        tiles.classList.add('strip', 'tiles');
+        few.forEach(function (x, i) { var b = tiles.children[i]; b.replaceChildren(x.photo ? img(x.photo) : el('span', 'nopic'), el('strong', '', x.name), el('span', 'quiet', x.price === null ? 'בתיאום' : money(x.price))); });
+      }
+      c.appendChild(tiles); if (few.some(function (x) { return art(x.photo); })) c.appendChild(el('p', 'quiet', 'התמונות להמחשה.'));
+      c.appendChild(button('tx', mode === 'service' ? 'לכל השירותים' : food ? 'לתפריט' : 'לכל המוצרים', function () { one.show('cat'); }));
+      one.log.appendChild(c); one.down(); return;
+    }
+    lines.forEach(function (l) {
+      var r = el('div', 'l'), t = el('div', 't'), e = each(l), u = item(l.id).photo;
+      if (u) r.appendChild(img(u));
+      t.appendChild(el('strong', '', (l.qty > 1 ? l.qty + ' × ' : '') + item(l.id).name)); if (picked(l)) t.appendChild(el('span', 'quiet', picked(l)));
+      r.appendChild(t); r.appendChild(el('span', 'pr', e === null ? 'בתיאום' : money(e * l.qty))); c.appendChild(r);
+    });
+    if (lines.some(function (l) { return art(item(l.id).photo); })) c.appendChild(el('p', 'quiet', lines.length > 1 ? 'התמונות להמחשה.' : 'התמונה להמחשה.'));
+    if (lines.length > 1) c.appendChild(el('p', 'sum', 'ביחד: ' + total(lines) + (minutes(lines) ? ', ' + minutes(lines) + ' דק׳' : '')));
+    var box = el('div'), st = { day: w.day, time: w.time };
+    c.appendChild(box);
+    var open = function (time, day) { checkout({ lines: lines, day: day || st.day, time: time || st.time }); };
+    if (minutes(lines) && lines.every(whole)) {
+      box.appendChild(el('p', 'quiet', 'בודק שעות פנויות…'));
+      call({ action: 'slots', lines: lines }).then(function (d) {
+        box.replaceChildren();
+        if (!d.days.length) { box.appendChild(el('p', 'quiet', 'אין כרגע שעות פנויות.')); return; }
+        var day = d.days.find(function (x) { return x.date === st.day; }), first = day || d.days[0], hit = day && st.time && day.slots.indexOf(st.time) > -1;
+        box.appendChild(el('p', hit ? 'yes' : '', hit ? dayName(first.date) + ' ב-' + st.time + ' פנוי' : st.day && !day ? dayName(st.day) + ' אין מקום. הכי קרוב: ' + dayName(first.date) : st.time ? dayName(first.date) + ' ב-' + st.time + ' תפוס. הכי קרוב:' : dayName(first.date) + ':'));
+        var some = (hit ? [st.time] : []).concat(near(first.slots, st.time).filter(function (x) { return x !== st.time; }).slice(0, hit ? 3 : 5)).sort();
+        box.appendChild(chips(some, function (i) { return hit && some[i] === st.time; }, function (i) { open(some[i], first.date); }));
+        if (hit) box.appendChild(button('go wide', 'לקחת את ' + st.time, function () { open(st.time, first.date); }));
+        box.appendChild(button('tx', 'לכל השעות', function () { checkout({ lines: lines, day: first.date }); }));
+        one.down();
+      }).catch(function (e) { box.replaceChildren(el('p', 'oops', why(e))); });
+    } else box.appendChild(button('go wide', lines.every(whole) ? 'להמשיך להזמנה, ' + total(lines) : 'להשלים בחירה ולהזמין', function () { if (mode === 'shop') { cart = cart.concat(lines); save(); checkout({ lines: cart }); } else open(); c.remove(); }));
+    if (mode === 'shop') box.appendChild(button('tx', food ? 'להוסיף עוד מהתפריט' : 'להוסיף עוד', function () { cart = cart.concat(lines); save(); c.remove(); one.show('cat'); }));
+    one.log.appendChild(c); one.down();
+  }
+
+  /* ── what was sent, and what the business said ── */
+  var seen = '';
+  var SAY = { new: 'מחכה לאישור של העסק', confirmed: 'אושר', declined: 'העסק לא יכול הפעם', cancelled: 'בוטל', done: 'הסתיים' };
+  function status() {
+    var refs = get(OK, []).filter(function (x) { return x.slug === slug; }).map(function (x) { return x.ref; });
+    if (!refs.length) return;
+    call({ action: 'mine', refs: refs }).then(function (d) {
+      var cut = Date.now() - 2 * 864e5, list = d.orders.filter(function (o) { return Date.parse(o.starts_at || o.created_at) > cut && o.status !== 'cancelled'; }).sort(function (a, b) { return a.id - b.id; });
+      var now = JSON.stringify(list.map(function (o) { return [o.id, o.status, o.reply]; }));
+      if (now === seen) return;
+      var grew = seen !== ''; seen = now;
+      document.querySelectorAll('.order').forEach(function (n) { n.remove(); });
+      list.forEach(function (o) {
+        var c = el('div', 'deal order ' + o.status);
+        c.appendChild(el('p', 'st', SAY[o.status]));
+        c.appendChild(el('strong', '', o.lines.map(function (l) { return (l.qty > 1 ? l.qty + ' × ' : '') + l.name + (l.picks.length ? ' (' + l.picks.join(', ') + ')' : ''); }).join(', ')));
+        c.appendChild(el('p', 'quiet', [o.starts_at ? whenOf(o.starts_at) : o.kind === 'order' ? 'כמה שיותר מהר' : '', o.kind === 'order' ? (o.how === 'delivery' ? 'משלוח' : 'איסוף') : '', money(o.total) + (o.open_total ? ' ועוד בתיאום' : '')].filter(Boolean).join(' · ')));
+        if (o.reply) c.appendChild(el('p', '', o.business + ': ' + o.reply));
+        var acts = el('div', 'acts');
+        if (o.kind === 'booking' && (o.status === 'new' || o.status === 'confirmed')) {
+          var z = function (i) { return new Date(i).toISOString().replace(/[-:]|\.\d{3}/g, ''); }, a = el('a', 'tx', 'להוסיף ליומן');
+          a.href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(o.business + ': ' + o.lines.map(function (l) { return l.name; }).join(' + ')) + '&dates=' + z(o.starts_at) + '/' + z(o.ends_at) + (cat.shop.address ? '&location=' + encodeURIComponent(cat.shop.address) : '');
+          a.target = '_blank'; a.rel = 'noopener'; acts.appendChild(a);
+        }
+        if (o.status === 'new' || o.status === 'confirmed') {
+          var b = button('tx', 'לבטל', function () {
+            if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'לבטל? לחיצה נוספת מבטלת'; return; }
+            b.disabled = true; call({ action: 'cancel', ref: o.ref }).then(status).catch(function (e) { b.textContent = why(e); });
+          }); acts.appendChild(b);
+        }
+        c.appendChild(acts); one.log.appendChild(c);
+      });
+      if (grew || list.length) one.down();
+    }).catch(function () { /* next round */ });
+  }
+
+  call({ action: 'catalog' }).then(function (d) {
+    if (!d.mode || !d.items.length) return;
+    cat = d; mode = d.mode; food = one.category() === 'food';
+    cart = get(CK, []).filter(function (l) { var it = item(l.id); return it && it.state === 'on' && Array.isArray(l.picks) && l.picks.length === it.options.length && l.picks.every(function (p, i) { return p.every(function (c) { return it.options[i].choices[c]; }); }); });
+    one.tabs(mode === 'service' ? 'שירותים ומחירים' : food ? 'תפריט' : 'מוצרים');
+    draw(); bar(); status();
+    setInterval(function () { if (!document.hidden) status(); }, 15000);
+    var q = new URLSearchParams(location.search);
+    if (q.has('go')) want({ items: q.get('go').split(',').filter(Boolean).map(function (x) { return { id: Number(x), qty: 1, picks: [] }; }), day: q.get('day'), time: q.get('time') });
+    else if (q.has('cat')) one.show('cat');
+  }).catch(function () { /* the conversation works without it */ });
+
+  return { want: want, shown: function () { bar(); } };
+};

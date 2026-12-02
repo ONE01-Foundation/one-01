@@ -27,3 +27,15 @@ ok('a booking request is a lead and not also a question', c.judge(JSON.stringify
 const K = { text: '', missing: null, ready: false, name: null, need: null };
 ok('fixed sentences: language follows the customer', /owner/.test(c.compose({ ...K, missing: 'q' }, 'is there a shower?', {})) && /владельцу/.test(c.compose({ ...K, missing: 'q' }, 'есть душ?', {})) && /בעלים/.test(c.compose(K, '?', {})));
 ok('request: asks for the name once', c.compose({ ...K, ready: true }, 'לקבוע', { lead: false, name: false }).includes('איך קוראים') && !c.compose({ ...K, ready: true, name: 'דנה' }, 'לקבוע', { lead: false }).includes('איך קוראים'));
+
+const items = [{ id: 12, section: 'תספורות', name: 'תספורת וזקן', about: '', price: 12000, minutes: 45, state: 'on', options: [] }, { id: 13, section: 'פיצות', name: 'מרגריטה', about: 'גבינה', price: 5990, minutes: null, state: 'out', options: [{ name: 'גודל', choices: [{ name: 'גדולה', add: 1000 }] }] }];
+const shop = { ...p, mode: 'service', facts: [...p.facts, ...c.itemFacts(items)] };
+ok('catalog as facts: price, length, options, sold out', c.itemFacts(items)[0].text === 'תספורת וזקן: 120 ₪. 45 דקות' && c.itemFacts(items)[1].text === 'מרגריטה: 59.90 ₪. גבינה. גודל: גדולה (תוספת 10 ₪). אזל כרגע');
+const w = (want: object, text = '') => c.judge(JSON.stringify({ text, facts: [], ready: true, want }), shop, [{ role: 'customer', body: 'תור לתספורת וזקן מחר ב-5' }], '');
+const full = w({ items: [{ id: 'i12', qty: 1, picks: [] }, { id: 'i99', qty: 1 }, { id: '1' }], day: '2026-12-03', time: '17:00' });
+ok('want: unknown items dropped, date and time kept, no "owner will approve" next to a card', full.want.items.length === 1 && full.want.items[0].id === 12 && full.want.time === '17:00' && full.ready === false && full.missing === null);
+ok('want: nonsense date and time vanish', w({ items: [], day: 'מחר', time: '5' }).want.day === null && w({ items: [], day: 'מחר', time: '5' }).want.time === null);
+ok('want only where the business sells', c.judge(JSON.stringify({ want: { items: [] } }), p, [{ role: 'customer', body: 'x' }], '').want === null && !c.chatPrompt(p, '').includes('want') && c.chatPrompt(shop, '', 'D').includes('want'));
+ok('want: fixed sentence, and a held text does not become an owner question', c.compose(full, 'תור', { lead: false, name: false }).includes('למטה') && !c.compose(full, 'תור', { lead: false, name: false }).includes('לאישור') && c.hold(full, [{ role: 'customer', body: 'יש מקום?' }]).missing === null);
+ok('an invented price for a catalog item is still blocked', c.judge(JSON.stringify({ text: 'תספורת וזקן עולה 90 ₪', facts: ['i12'] }), shop, [{ role: 'customer', body: 'כמה?' }], '').text === '' && c.judge(JSON.stringify({ text: 'תספורת וזקן עולה 120 ₪', facts: ['i12'] }), shop, [{ role: 'customer', body: 'כמה?' }], '').text !== '');
+ok('dates are handed over, not worked out', c.dayList(new Date('2026-12-02T20:00:00Z')).startsWith('היום, יום רביעי=2026-12-02 | מחר, יום חמישי=2026-12-03'));
