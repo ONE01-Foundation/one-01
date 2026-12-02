@@ -1529,30 +1529,35 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
           <View style={styles.flex} />
         </Pressable>
 
-        {/* items (filtered by the selected category) */}
+        {/* items (filtered by the selected category) — project ROWS are thin, so they ride a
+            horizontal shelf TWO per column (like every other main section), not a long list */}
         {home.layout === 'rows' ? (
-          <View style={[styles.rowsWrap, wide && styles.rowsWrapWide]}>
-            {items.map((it) => (
-              <Pressable key={it.id} onPress={() => (it.ventureId ? onOpenVenture?.(it.ventureId) : onOpen('project', it))} style={({ pressed }) => [styles.projRow, wide && styles.projRowWide, { backgroundColor: th.surface, borderColor: th.border }, pressed && { opacity: 0.85 }]}>
-                {it.ventureId ? (
-                  <CreationArt emoji={it.emoji ?? '🚀'} seed={it.title} size={54} />
-                ) : (
-                  <LinearGradient colors={it.bg ?? [DARK_TILE, '#0B0B0D']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.projTile}>
-                    {it.mark ? <Mark mark={it.mark} size={38} accent={markAccent(it.mark)} eye={DARK_TILE} /> : <Text style={{ fontSize: 30 }}>{it.emoji}</Text>}
-                  </LinearGradient>
-                )}
-                <View style={styles.flex}>
-                  <Text style={[styles.projName, { color: th.text }]}>{it.title}</Text>
-                  <Text style={[styles.projSub, { color: th.muted }]}>{it.subtitle}</Text>
-                </View>
-                {it.status ? <View style={[styles.statusChip, { backgroundColor: th.surface2, borderColor: th.border }]}><Text style={[styles.statusChipTxt, { color: th.text }]}>{it.status}</Text></View> : (
-                  <View style={[styles.getPill, { backgroundColor: th.surface2 }]}>
-                    <Text style={[styles.getPillTxt, { color: th.accent }]}>{tr(lang, it.cta ?? 'Open')}</Text>
-                  </View>
-                )}
-              </Pressable>
+          <Shelf th={th} gap={12}>
+            {Array.from({ length: Math.ceil(items.length / 2) }, (_, ci) => items.slice(ci * 2, ci * 2 + 2)).map((pair, ci) => (
+              <View key={ci} style={[styles.projCol, wide && styles.projColWide]}>
+                {pair.map((it) => (
+                  <Pressable key={it.id} onPress={() => (it.ventureId ? onOpenVenture?.(it.ventureId) : onOpen('project', it))} style={({ pressed }) => [styles.projRowShelf, { backgroundColor: th.surface, borderColor: th.border }, pressed && { opacity: 0.85 }]}>
+                    {it.ventureId ? (
+                      <CreationArt emoji={it.emoji ?? '🚀'} seed={it.title} size={44} />
+                    ) : (
+                      <LinearGradient colors={it.bg ?? [DARK_TILE, '#0B0B0D']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.projTileSm}>
+                        {it.mark ? <Mark mark={it.mark} size={30} accent={markAccent(it.mark)} eye={DARK_TILE} /> : <Text style={{ fontSize: 24 }}>{it.emoji}</Text>}
+                      </LinearGradient>
+                    )}
+                    <View style={styles.flex}>
+                      <Text style={[styles.projName, { color: th.text }]} numberOfLines={1}>{it.title}</Text>
+                      <Text style={[styles.projSub, { color: th.muted }]} numberOfLines={1}>{it.subtitle}</Text>
+                    </View>
+                    {it.status ? <View style={[styles.statusChip, { backgroundColor: th.surface2, borderColor: th.border }]}><Text style={[styles.statusChipTxt, { color: th.text }]}>{it.status}</Text></View> : (
+                      <View style={[styles.getPill, { backgroundColor: th.surface2 }]}>
+                        <Text style={[styles.getPillTxt, { color: th.accent }]}>{tr(lang, it.cta ?? 'Open')}</Text>
+                      </View>
+                    )}
+                  </Pressable>
+                ))}
+              </View>
             ))}
-          </View>
+          </Shelf>
         ) : (
           <Shelf th={th} gap={12}>
             {items.map((it) => (
@@ -1941,7 +1946,7 @@ function DrawerContent({ th, kind, extras, main, wide = false, topPad = 0, onBac
         </View>
         {/* ONE's live update for this drawer — one rotating line, aligned under the title */}
         {newsLines.length > 0 && (
-          <View style={[{ width: '100%', paddingLeft: 36, marginTop: 5 }, wide && { width: bodyW, alignSelf: 'center' }]}>
+          <View style={[{ width: '100%', paddingLeft: 36, marginTop: 1 }, wide && { width: bodyW, alignSelf: 'center' }]}>
             <Animated.Text style={[styles.drawerUpdateTxt, { color: th.muted, opacity: newsOp }]} numberOfLines={1}>{newsLines[newsI]}</Animated.Text>
           </View>
         )}
@@ -3346,7 +3351,7 @@ const styles = StyleSheet.create({
   homePinCats: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 5 },
   drawerUpdates: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, gap: 7, marginBottom: 14 },
   drawerUpdateTxt: { fontSize: 13.5, fontWeight: '600' },
-  drawerNews: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 34, paddingRight: 18, marginTop: -8, marginBottom: 10 },
+  drawerNews: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 34, paddingRight: 18, marginTop: -16, marginBottom: 10 },
   drawerNewsDot: { width: 6, height: 6, borderRadius: 3 },
   drawerNewsTxt: { fontSize: 12.5, fontWeight: '600', flexShrink: 1 },
   shopCardWrap: { width: 118 },
@@ -3403,6 +3408,10 @@ const styles = StyleSheet.create({
   rowsWrap: { gap: 12 },
   rowsWrapWide: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
   projRow: { flexDirection: 'row', alignItems: 'center', gap: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, padding: 12 },
+  projCol: { gap: 12, width: 300 },
+  projColWide: { width: 420 },
+  projRowShelf: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 11, width: '100%' },
+  projTileSm: { width: 50, height: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   projRowWide: { width: '48.5%' },
   projTile: { width: 64, height: 64, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   projName: { fontSize: 17, fontWeight: '700' },

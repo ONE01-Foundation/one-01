@@ -678,6 +678,11 @@ export const HOME: Record<'one01' | ProductId, HomeConfig> = {
       { id: 'dungeon', title: 'Dungeon', emoji: '🗡️', bg: ['#4A044E', '#240127'], metric: '33', cat: 'action' },
       { id: 'tetro', title: 'Tetro', emoji: '🔲', bg: ['#0E7490', '#073947'], metric: '28', cat: 'puzzle' },
       { id: 'raid', title: 'Raid', emoji: '👾', bg: ['#3730A3', '#1E1B4B'], metric: '46', cat: 'arcade' },
+      { id: 'clash', title: 'Clash', emoji: '⚔️', bg: ['#7C2D12', '#3B1206'], metric: '58', cat: 'action', live: true },
+      { id: 'speedway', title: 'Speedway', emoji: '🏁', bg: ['#1E3A8A', '#0F1F4D'], metric: '44', cat: 'racing', live: true },
+      { id: 'minigolf', title: 'Mini Golf', emoji: '⛳', bg: ['#166534', '#0A2A17'], metric: '31', cat: 'sports', live: true },
+      { id: 'bricks', title: 'Bricks', emoji: '🧱', bg: ['#4C1D95', '#2A1065'], metric: '27', cat: 'puzzle', live: true },
+      { id: 'kart', title: 'Kart', emoji: '🏎️', bg: ['#B45309', '#5C2A06'], metric: '53', cat: 'racing', live: true },
     ],
   },
   mixstar: {
@@ -703,6 +708,10 @@ export const HOME: Record<'one01' | ProductId, HomeConfig> = {
       { id: 'idol', title: 'Idol', emoji: '🎵', bg: ['#6D28D9', '#2E1065'], metric: '18k', live: true, cat: 'music' },
       { id: 'arena', title: 'Arena', emoji: '🏟️', bg: ['#065F46', '#032A20'], metric: '15k', live: true, cat: 'sports' },
       { id: 'roast', title: 'Roast', emoji: '🔥', bg: ['#9A3412', '#431407'], metric: '7k', cat: 'comedy' },
+      { id: 'heist', title: 'Heist', emoji: '💰', bg: ['#374151', '#1F2937'], metric: '14k', live: true, cat: 'drama' },
+      { id: 'chefwars', title: 'Chef Wars', emoji: '👨‍🍳', bg: ['#B45309', '#5C2A06'], metric: '10k', live: true, cat: 'reality' },
+      { id: 'quiznight', title: 'Quiz Night', emoji: '❓', bg: ['#1E40AF', '#0F1F4D'], metric: '12k', live: true, cat: 'comedy' },
+      { id: 'dance', title: 'Dance Off', emoji: '💃', bg: ['#9D174D', '#4A0E27'], metric: '16k', live: true, cat: 'music' },
     ],
   },
   xit: {
