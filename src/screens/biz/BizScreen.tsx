@@ -14,17 +14,21 @@ import { StatusBar } from 'expo-status-bar';
 import { haptic } from '../../utils/haptics';
 import { applyWebHead } from '../../utils/webHead';
 import { net } from '../../services/net';
-import { rep, repLink, type RepHome } from '../../services/rep';
+import { rep, repLink, siteOrigin, type RepHome } from '../../services/rep';
 import { useBizStore, type ManagedRep } from '../../stores/bizStore';
 import { useMvpStore } from '../../stores/mvpStore';
 import { FontGate } from '../now/fonts';
 import { isWeb, rtlProps, T } from '../now/ui';
 import { Admin } from './Admin';
 import { Build } from './Build';
+import { Claim, claimInUrl, dropClaimFromUrl } from './Claim';
 import { Console, Pill } from './Console';
+import { useMedia } from './Pictures';
 import { Action, B, Face, Field, H, Oops, Panel, Small } from './kit';
 
-const netLink = () => (isWeb && typeof window !== 'undefined' ? window.location.origin : 'https://app.one01.io') + '/net/';
+const netLink = () => `${siteOrigin()}/net/`;
+/** /biz?new=demo opens the builder for someone else's business. */
+const newDemo = () => isWeb && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('new') === 'demo';
 /** A made-up studio, so anyone can feel it before building their own. */
 const EXAMPLE = 'studio-example';
 
@@ -39,7 +43,8 @@ export function BizScreen() {
 function Body() {
   const insets = useSafeAreaInsets();
   const reps = useBizStore((s) => s.reps);
-  const [building, setBuilding] = useState(false);
+  const [building, setBuilding] = useState(newDemo);
+  const [claim, setClaim] = useState(claimInUrl);
   const [slug, setSlug] = useState<string | null>(null);
   const operator = useBizStore((s) => s.operator);
   const [admin, setAdmin] = useState(false);
@@ -57,10 +62,11 @@ function Body() {
     <View {...rtlProps} style={[{ flex: 1, backgroundColor: B.ground }, isWeb ? null : { direction: 'rtl' }]}>
       <StatusBar style="dark" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <ScrollView key={admin ? 'admin' : me?.slug ?? String(building)} keyboardShouldPersistTaps="handled"
+        <ScrollView key={claim ? 'claim' : admin ? 'admin' : me?.slug ?? String(building)} keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ width: '100%', maxWidth: 680, alignSelf: 'center', paddingTop: insets.top + 20, paddingBottom: insets.bottom + 48, paddingHorizontal: 18 }}>
-          {admin && operator ? <Admin op={operator} onBack={() => setAdmin(false)} /> : me ? <Console me={me} onBack={() => setSlug(null)} />
-            : building ? <Build onDone={() => setBuilding(false)} onOpen={(s) => { setBuilding(false); setSlug(s); }} />
+          {claim ? <Claim link={claim} onBack={() => { dropClaimFromUrl(); setClaim(null); }} onDone={(s) => { dropClaimFromUrl(); setClaim(null); setSlug(s); }} />
+            : admin && operator ? <Admin op={operator} onBack={() => setAdmin(false)} /> : me ? <Console me={me} onBack={() => setSlug(null)} />
+            : building ? <Build demo={newDemo()} onDone={() => setBuilding(false)} onOpen={(s) => { setBuilding(false); setSlug(s); }} />
               : <Start reps={reps} onBuild={() => { haptic.press(); setBuilding(true); }} onOpen={setSlug} onAdmin={() => setAdmin(true)} />}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -93,6 +99,7 @@ function Start({ reps, onBuild, onOpen, onAdmin }: { reps: ManagedRep[]; onBuild
       <Action label={reps.length === 0 ? 'לבנות נציג, 14 יום ללא עלות' : 'לבנות נציג נוסף'} onPress={onBuild} />
       {reps.length === 0 && <Action kind="side" label="לנסות נציג לדוגמה" onPress={() => { void Linking.openURL(repLink(EXAMPLE)); }} />}
       <Action kind="side" label="לרשת: לשאול את כולם, ורצונות של אנשים" onPress={() => { void Linking.openURL(netLink()); }} />
+      <Action kind="side" label="לבנות דף לעסק אחר מהאתר שלו" onPress={() => { void Linking.openURL(`${siteOrigin()}/make/`); }} />
       {!!operator && <Action kind="side" label="ניהול ONE" onPress={onAdmin} />}
       <Connect onOpen={onOpen} onAdmin={onAdmin} />
       {!direct && (
@@ -107,6 +114,7 @@ function Start({ reps, onBuild, onOpen, onAdmin }: { reps: ManagedRep[]; onBuild
 
 function RepRow({ r, onOpen }: { r: ManagedRep; onOpen: () => void }) {
   const [h, setH] = useState<RepHome | null>(null);
+  const { media } = useMedia(r.slug);
   useEffect(() => {
     let on = true;
     rep<RepHome>({ action: 'home', slug: r.slug, key: r.key }).then((x) => { if (on) setH(x); }).catch(() => undefined);
@@ -116,7 +124,7 @@ function RepRow({ r, onOpen }: { r: ManagedRep; onOpen: () => void }) {
   return (
     <Pressable onPress={onOpen} accessibilityRole="button">
       <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Face color={h?.profile.accent ?? B.green} size={42} />
+        <Face color={h?.profile.accent ?? B.green} size={42} src={media.avatar} logo={media.logo} />
         <View style={{ flex: 1 }}>
           <T w="500" style={{ color: B.ink }}>{h?.profile.name ?? r.name}</T>
           <T style={{ color: waits ? B.amber : B.soft, fontSize: 15 }}>{!h ? ' ' : waits === 1 ? 'דבר אחד מחכה לך' : waits ? `${waits} דברים מחכים לך` : h.week.conversations === 1 ? 'שיחה אחת השבוע' : `${h.week.conversations} שיחות השבוע`}</T>

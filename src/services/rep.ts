@@ -6,10 +6,12 @@ import { Platform } from 'react-native';
 import { supabaseService } from './supabaseService';
 
 export type FactTier = 'open' | 'ask';
-export interface RepFact { id: string; topic: string; text: string; tier: FactTier }
+/** `src`: the public page it was read from, until a business takes the page over. */
+export interface RepFact { id: string; topic: string; text: string; tier: FactTier; src?: string }
 export interface RepProfile {
   slug: string; kind: 'business' | 'person'; status: 'demo' | 'live' | 'off'; name: string; tagline: string; greeting: string;
   phone: string | null; accent: string; facts: RepFact[]; suggestions: string[]; plan_until: string;
+  verified?: 'site' | 'operator' | null;
 }
 export interface RepConversation {
   id: number; customer_name: string | null; customer_phone: string | null; need: string | null;
@@ -42,6 +44,14 @@ const MESSAGES: Record<string, string> = {
   pending: 'כבר יש בקשה שמחכה לאישור.',
   url: 'הקישור צריך להתחיל ב-https://',
   push: 'הדפדפן הזה לא נתמך להתראות.',
+  closed: 'האתר הזה לא מרשה קריאה אוטומטית. אפשר להדביק את הטקסט, או לצרף צילום מסך.',
+  site: 'לא הצלחתי לפתוח את האתר הזה. כדאי לבדוק את הקישור.',
+  thin: 'יש באתר מעט מדי מידע שאפשר לאמת. אפשר להדביק טקסט או לצרף צילום מסך.',
+  image: 'לא הצלחתי להשתמש בתמונה הזאת. כדאי לנסות תמונה אחרת, ברורה וגדולה יותר.',
+  too_long: 'התמונה גדולה מדי. כדאי לחתוך אותה ולנסות שוב.',
+  claimed: 'הדף הזה כבר לא פתוח ללקיחה. ייתכן שכבר נלקח, שהוסר, או שהקישור פג.',
+  mark: 'הטקסט לא נמצא בדף הבית של האתר. אם הוספת אותו עכשיו, לפעמים צריך לחכות כמה דקות.',
+  removed: 'הדף הזה הוסר לבקשת העסק.',
 };
 export class RepError extends Error {
   constructor(public code: string) { super(MESSAGES[code] ?? 'משהו לא עבד. כדאי לבדוק את החיבור ולנסות שוב.'); }
@@ -49,7 +59,7 @@ export class RepError extends Error {
 
 export const rep = <T>(body: Record<string, unknown>) => call<T>('rep', body);
 
-export async function call<T>(fn: 'rep' | 'net', body: Record<string, unknown>): Promise<T> {
+export async function call<T>(fn: 'rep' | 'net' | 'media', body: Record<string, unknown>): Promise<T> {
   if (!supabaseService.getClient()) supabaseService.initialize();
   const cfg = supabaseService.getConfig();
   if (!cfg) throw new RepError('server');
@@ -68,9 +78,9 @@ export async function call<T>(fn: 'rep' | 'net', body: Record<string, unknown>):
   return json;
 }
 
+export const siteOrigin = () => (Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : 'https://app.one01.io');
 /** The link customers open. */
-export function repLink(slug: string): string {
-  const base = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : 'https://app.one01.io';
-  return `${base}/r/?${slug}`;
-}
+export const repLink = (slug: string) => `${siteOrigin()}/r/?${slug}`;
+/** The link that lets a business take a page over. Whoever opens it can. */
+export const claimLink = (slug: string, code: string) => `${siteOrigin()}/biz?claim=${slug}.${code}`;
 export const prettyPhone = (p: string | null): string => (p ? `0${p.slice(3)}`.replace(/^(05\d|07\d)(\d{3})(\d{4})$/, '$1-$2$3') : '');

@@ -176,9 +176,14 @@ async function route(b: Body, ip: string, req: Request): Promise<unknown> {
     }
     case 'list': {
       await limit(`list:${ip}`, 60, 60)
-      let q = db.from('rep_profiles').select('slug, name, tagline, category, area, accent').eq('listed', true).eq('status', 'live').gt('plan_until', now())
+      let q = db.from('rep_profiles').select('slug, name, tagline, category, area, accent, status, verified, sources').eq('listed', true).in('status', ['live', 'web']).gt('plan_until', now())
       if (b.category) q = q.eq('category', cat(b.category))
-      return { reps: await must(q.order('updated_at', { ascending: false }).limit(60)) }
+      // official representatives first ('live' sorts before 'web'); a page built from the web says where it was read
+      // deno-lint-ignore no-explicit-any
+      const reps = (await must(q.order('status').order('updated_at', { ascending: false }).limit(60))).map(({ status, sources, ...r }: any) => ({
+        ...r, web: status === 'web', host: status === 'web' ? new URL(sources[0].url).hostname.replace(/^www\./, '') : null,
+      }))
+      return { reps }
     }
     case 'wants': {
       await limit(`list:${ip}`, 60, 60)
@@ -296,7 +301,7 @@ async function route(b: Body, ip: string, req: Request): Promise<unknown> {
       await operator(b, ip)
       const since = new Date(Date.now() - 7 * DAY * 1000).toISOString()
       const [reps, payments, review, recent, plan] = await Promise.all([
-        must(db.from('rep_profiles').select('id, slug, name, kind, status, plan_until, listed, category, created_at').order('id', { ascending: false }).limit(300)),
+        must(db.from('rep_profiles').select('id, slug, name, kind, status, plan_until, listed, category, verified, created_at').neq('status', 'web').is('removed_at', null).order('id', { ascending: false }).limit(300)),
         must(db.from('rep_payments').select('id, profile_id, months, note, created_at').eq('status', 'pending').order('id')),
         must(db.from('net_wants').select(`${WANT}, reports`).eq('status', 'review').order('id')),
         must(db.from('rep_conversations').select('profile_id').gte('last_at', since).limit(5000)),
@@ -341,6 +346,7 @@ async function route(b: Body, ip: string, req: Request): Promise<unknown> {
     /* ───────── database ───────── */
     case 'hook': {
       if ((req.headers.get('x-hook-secret') ?? '') !== (await setting('hook_secret'))) throw new Fail('wrong_key', 403)
+      if (b.kind === 'claim') return { sent: (await hit('push:op', 60, 2)) ? await knock(null) : 0 }
       const id = Number(b.profile_id) || 0
       if (!id || !(await hit(`push:${id}`, 60, 2))) return { sent: 0 }
       return { sent: await knock(id) }

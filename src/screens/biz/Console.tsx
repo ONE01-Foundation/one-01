@@ -2,9 +2,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Pressable, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
-import { rep, repLink, prettyPhone, RepError, type RepConversation, type RepHome, type RepMessage, type RepProfile, type RepQuestion } from '../../services/rep';
+import { claimLink, rep, repLink, prettyPhone, RepError, type RepConversation, type RepHome, type RepMessage, type RepProfile, type RepQuestion } from '../../services/rep';
 import { useBizStore, type ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
+import { Pictures, useMedia } from './Pictures';
 import { Alerts, NetworkTab, Plan, useOwnerNet } from './Network';
 import { Action, ago, B, CopyAction, Face, Facts, Field, H, Oops, Panel, Small, Tick } from './kit';
 
@@ -29,6 +30,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
   const [err, setErr] = useState<string | null>(null);
   const live = useRef(true);
   const own = useOwnerNet(me);
+  const pics = useMedia(me.slug);
 
   const load = useCallback(async () => {
     try {
@@ -77,7 +79,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
     <View style={{ gap: 16 }}>
       <Action kind="text" label="לכל הנציגים" onPress={onBack} style={{ alignSelf: 'flex-start' }} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Face color={p.accent} />
+        <Face color={p.accent} src={pics.media.avatar} logo={pics.media.logo} />
         <View style={{ flex: 1 }}>
           <H size={22}>{p.name}</H>
           <Small>השבוע: {home.week.conversations === 1 ? 'שיחה אחת' : `${home.week.conversations} שיחות`}{home.week.leads ? `, ${home.week.leads === 1 ? 'ליד אחד' : `${home.week.leads} לידים`}` : ''}</Small>
@@ -123,7 +125,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
       ) : tab === 'net' ? (
         <NetworkTab p={p} me={me} data={own.data} err={own.err} load={own.load} />
       ) : (
-        <Share p={p} me={me} go={go} own={own} onGone={onBack} />
+        <Share p={p} me={me} go={go} own={own} pics={pics} onGone={onBack} />
       )}
     </View>
   );
@@ -228,7 +230,33 @@ function Know({ p, go }: { p: RepProfile; go: Go }) {
   );
 }
 
-function Share({ p, me, go, own, onGone }: { p: RepProfile; me: ManagedRep; go: Go; own: ReturnType<typeof useOwnerNet>; onGone: () => void }) {
+/** The maker of a demo passes it to the business. After it's taken, the maker's key is worth nothing. */
+function Handover({ p, go }: { p: RepProfile; go: Go }) {
+  const [link, setLink] = useState<string | null>(null);
+  const msg = link && `היי, הכנתי לך נציג דיגיטלי ל${p.name}, חצי מוכן: ${repLink(p.slug)}\nכאן לוקחים אותו, בודקים ומתקנים. 14 יום ללא עלות: ${link}`;
+  return (
+    <Panel style={{ gap: 10 }}>
+      <H size={17}>להעביר לבעל העסק</H>
+      {!msg ? (
+        <>
+          <Small>בעל העסק מקבל קישור, בודק ומתקן, והנציג עובר אליו. אחרי זה קוד הניהול שלך מפסיק לעבוד.</Small>
+          <Action label="להכין קישור" onPress={() => { void go<{ code: string }>({ action: 'handover' }).then((r) => { if (r) setLink(claimLink(p.slug, r.code)); }); }} style={{ alignSelf: 'flex-start' }} />
+        </>
+      ) : (
+        <>
+          <Small color={B.ink}>{msg}</Small>
+          <Small>מי שפותח את הקישור יכול לקחת את הנציג. תקף 14 יום.</Small>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Action label="לשלוח בוואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`); }} />
+            <CopyAction value={msg} label="להעתיק הודעה" />
+          </View>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+function Share({ p, me, go, own, pics, onGone }: { p: RepProfile; me: ManagedRep; go: Go; own: ReturnType<typeof useOwnerNet>; pics: ReturnType<typeof useMedia>; onGone: () => void }) {
   const drop = useBizStore((s) => s.drop);
   const link = repLink(p.slug);
   const [phone, setPhone] = useState(prettyPhone(p.phone));
@@ -245,9 +273,11 @@ function Share({ p, me, go, own, onGone }: { p: RepProfile; me: ManagedRep; go: 
           <CopyAction value={`היי, קיבלתי את ההודעה. כדי לא לחכות לי, הנציג הדיגיטלי שלנו עונה על מחירים, שעות ושאלות: ${link}`} label="להעתיק הודעה אוטומטית לוואטסאפ עסקי" />
         </View>
       </Panel>
+      <Pictures me={me} accent={p.accent} media={pics.media} load={pics.load} />
+      {p.status === 'demo' && <Handover p={p} go={go} />}
       {p.status === 'demo' && (
         <Panel style={{ gap: 10 }}>
-          <H size={17}>להפוך לרשמי</H>
+          <H size={17}>העסק שלך? להפוך לרשמי</H>
           <Small>הסימון "הדגמה" יורד, לידים נשמרים ומגיעים לוואטסאפ של העסק.</Small>
           <Field label="וואטסאפ לקבלת לידים" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="050-1234567" />
           <Tick on={ok} onChange={setOk} label="העסק שלי או שמותר לי לפעול בשמו, והפרטים נכונים." />
@@ -267,7 +297,7 @@ function Share({ p, me, go, own, onGone }: { p: RepProfile; me: ManagedRep; go: 
       <Alerts who={{ slug: me.slug, key: me.key }} count={own.data?.devices} onChange={() => { void own.load(); }} />
       <Panel style={{ gap: 10 }}>
         <H size={17}>קוד הניהול</H>
-        <Small>לפתיחת הקונסולה במכשיר נוסף, או להעברת הנציג לבעל העסק. מי שמחזיק בו מנהל הכול.</Small>
+        <Small>לפתיחת הקונסולה במכשיר נוסף. מי שמחזיק בו מנהל הכול.</Small>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <CopyAction value={`${me.slug}.${me.key}`} label="להעתיק קוד" />
           <Action kind="text" label="להסיר מהמכשיר הזה" onPress={() => { drop(me.slug); onGone(); }} />

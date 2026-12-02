@@ -1,6 +1,6 @@
 /** kit — the small set of parts ONE לעסקים is built from. Calm paper, one green, amber only for "waiting for you". */
 import React, { useState } from 'react';
-import { Pressable, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { Image, Pressable, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { haptic } from '../../utils/haptics';
 import { isWeb, rtlProps, rtlStyle, T, useFace } from '../now/ui';
@@ -97,6 +97,7 @@ export function Facts({ facts, onChange }: { facts: RepFact[]; onChange: (f: Rep
     <View style={{ gap: 10 }}>
       {facts.map((f) => (
         <Panel key={f.id} style={{ gap: 10, borderWidth: 1, borderColor: B.line }}>
+          {!!f.src && <Small>נקרא מ-{f.src.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}</Small>}
           <Field label="נושא" value={f.topic} onChangeText={(v) => set(f.id, { topic: v })} maxLength={60} placeholder="לדוגמה: מחיר שיעור" />
           <Field label={f.tier === 'open' ? 'מה לענות' : 'הערה לעצמך (לא נאמרת ללקוח)'} value={f.text} onChangeText={(v) => set(f.id, { text: v })} multiline maxLength={600} />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -110,7 +111,15 @@ export function Facts({ facts, onChange }: { facts: RepFact[]; onChange: (f: Rep
   );
 }
 
-export function Face({ color, size = 48 }: { color: string; size?: number }) {
+/** `logo`: a picture pulled from a site, shown whole on white instead of cropped to the circle. */
+export function Face({ color, size = 48, src, logo }: { color: string; size?: number; src?: string; logo?: boolean }) {
+  if (src) {
+    return (
+      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: logo ? '#fff' : B.line, borderWidth: logo ? 1 : 0, borderColor: B.line, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+        <Image source={{ uri: src }} resizeMode={logo ? 'contain' : 'cover'} style={{ width: logo ? '74%' : '100%', height: logo ? '74%' : '100%' }} />
+      </View>
+    );
+  }
   const eye = { width: size * 0.13, height: size * 0.22, borderRadius: size * 0.1, backgroundColor: '#fff' };
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: size * 0.17 }}>

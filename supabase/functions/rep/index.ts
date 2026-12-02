@@ -1,78 +1,25 @@
 // rep — the only door to the digital representative.
 //   public:  view · say · poll
-//   owner:   draft · create · home · thread · save · answer · reply · mark · forget · remove
+//   owner:   draft · create · home · thread · save · answer · reply · mark · forget · remove · handover
+//   pages built from the web, and claiming them: web.ts
 // Owner calls carry a secret management key; only its hash is stored.
-import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import {
-  type Answer, chatPrompt, cleanFacts, cleanList, clip, compose, DRAFT_PROMPT, dropPhones, findPhone, hold, isSupported,
-  judge, leadText, makeSlug, normalizePhone, type Profile, trouble, type Turn, verifyPrompt,
+  type Answer, chatPrompt, cleanFacts, cleanList, clip, compose, composeWeb, DRAFT_PROMPT, dropPhones, findPhone, hold, isSupported,
+  judge, leadText, makeSlug, normalizePhone, type Profile, trouble, type Turn, verifyPrompt, webTrouble,
 } from './core.ts'
+import { ask, DAY, db, Fail, limit, must, secret, sha } from './base.ts'
+import { WEB_ACTIONS, webRoute, webView } from './web.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
-const MODEL = 'gpt-4.1'
-const DAY = 86400
-
-class Fail extends Error {
-  code: string
-  status: number
-  constructor(code: string, status = 400) {
-    super(code)
-    this.code = code
-    this.status = status
-  }
-}
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS } })
 
-const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
-  auth: { persistSession: false, autoRefreshToken: false },
-})
-// deno-lint-ignore no-explicit-any
-async function must(q: PromiseLike<{ data: any; error: { message: string } | null }>): Promise<any> {
-  const { data, error } = await q
-  if (error) {
-    console.error('[rep] db', error.message)
-    throw new Fail('server', 500)
-  }
-  return data
-}
-
-const hex = (b: ArrayBuffer | Uint8Array) =>
-  [...new Uint8Array(b as ArrayBuffer)].map((x) => x.toString(16).padStart(2, '0')).join('')
-const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
-const secret = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)))
-
-async function limit(bucket: string, seconds: number, max: number, code = 'slow_down') {
-  const ok = await must(db.rpc('rep_hit', { p_bucket: bucket, p_seconds: seconds, p_limit: max }))
-  if (!ok) throw new Fail(code, 429)
-}
-
-async function ask(messages: { role: string; content: string }[], maxTokens: number): Promise<string> {
-  await limit('ai:all', DAY, 4000, 'busy')
-  const key = Deno.env.get('OPENAI_API_KEY')
-  if (!key) throw new Fail('server', 503)
-  const r = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      model: MODEL, messages, temperature: 0, max_tokens: maxTokens, response_format: { type: 'json_object' },
-    }),
-    signal: AbortSignal.timeout(40000),
-  })
-  const d = await r.json()
-  if (!r.ok) {
-    console.error('[rep] openai', r.status, d?.error?.message)
-    throw new Fail('ai', 502)
-  }
-  return String(d.choices?.[0]?.message?.content ?? '')
-}
-
 const active = (p: Profile) => p.status !== 'off' && new Date(p.plan_until).getTime() > Date.now()
 
-async function bySlug(slug: unknown): Promise<Profile & { key_hash: string }> {
+async function bySlug(slug: unknown): Promise<Profile & { key_hash: string; removed_at: string | null }> {
   const p = await must(db.from('rep_profiles').select('*').eq('slug', clip(slug, 40)).maybeSingle())
   if (!p) throw new Fail('not_found', 404)
   return p
@@ -89,6 +36,7 @@ async function owned(b: Record<string, unknown>, ip: string) {
 const shown = (p: Profile) => ({
   slug: p.slug, kind: p.kind, status: p.status, name: p.name, tagline: p.tagline, greeting: p.greeting,
   phone: p.phone, accent: p.accent, facts: p.facts, suggestions: p.suggestions, plan_until: p.plan_until,
+  verified: p.verified ?? null,
 })
 async function convOf(p: Profile, id: unknown) {
   const c = await must(
@@ -127,7 +75,7 @@ async function say(b: Record<string, unknown>, ip: string) {
   await limit(`say:${ip}`, 3600, 60)
   const p = await bySlug(b.slug)
   if (!active(p)) throw new Fail('inactive', 403)
-  await limit(`rep:${p.id}`, DAY, p.status === 'demo' ? 80 : 600)
+  await limit(`rep:${p.id}`, DAY, p.status === 'live' ? 600 : 80)
 
   let token = clip(b.token, 80)
   let conv = token
@@ -143,8 +91,9 @@ async function say(b: Record<string, unknown>, ip: string) {
   }
   if (conv.customer_messages >= 60) throw new Fail('slow_down', 429)
 
-  // A demo isn't an official channel of the business, so it keeps no phone numbers.
-  const demo = p.status === 'demo'
+  // A demo or a page built from the web isn't an official channel, so it keeps no phone numbers.
+  const web = p.status === 'web'
+  const demo = web || p.status === 'demo'
   const said = demo ? dropPhones(text) : text
   await must(db.from('rep_messages').insert({ conversation_id: conv.id, role: 'customer', body: said }))
   const turns = await history(conv.id)
@@ -164,20 +113,31 @@ async function say(b: Record<string, unknown>, ip: string) {
     ], 500)
     a = judge(out, p, turns, now)
     if (a.text) {
-      const check = await ask([{ role: 'system', content: verifyPrompt(p, turns, now, a.text) }], 900)
+      const check = await ask([{ role: 'system', content: verifyPrompt(p, turns, now, a.text) }], 900, 'verify')
       if (!isSupported(check, a.text)) a = hold(a, turns)
     }
-    reply = compose(a, text, { lead: conv.status !== 'open', name: !!conv.customer_name })
+    reply = web ? composeWeb(a, text, p) : compose(a, text, { lead: conv.status !== 'open', name: !!conv.customer_name })
   } catch (e) {
     if (e instanceof Fail && e.status === 429) throw e
     console.error('[rep] answer failed', String(e))
-    a = { text: '', missing: clip(said, 300), ready: false, name: null, need: null }
-    reply = trouble(text)
+    a = { text: '', cited: [], missing: web ? null : clip(said, 300), ready: false, name: null, need: null }
+    reply = web ? webTrouble(text) : trouble(text)
   }
 
   const mine = await must(
     db.from('rep_messages').insert({ conversation_id: conv.id, role: 'rep', body: reply }).select('id').single(),
   )
+  if (web) {
+    await must(db.from('rep_conversations').update({ customer_messages: conv.customer_messages + 1, last_at: new Date().toISOString() }).eq('id', conv.id))
+    // Kept without the conversation: the business sees what people ask, not who asked.
+    const question = a.missing && dropPhones(a.missing).replace(/\S+@\S+/g, '')
+    if (question) {
+      const same = await must(db.from('rep_questions').select('id').eq('profile_id', p.id).eq('question', question).limit(1))
+      if (same.length === 0) await must(db.from('rep_questions').insert({ profile_id: p.id, question }))
+    }
+    const used = [...new Set(p.facts.filter((f) => a.cited.includes(f.id) && f.src).map((f) => f.src!))]
+    return { token, id: mine.id, reply, offer: null, sources: used.slice(0, 3) }
+  }
   if (a.missing) {
     const same = await must(
       db.from('rep_questions').select('id').eq('conversation_id', conv.id).eq('question', a.missing).eq('status', 'open'),
@@ -229,6 +189,7 @@ async function answer(b: Record<string, unknown>, ip: string) {
 }
 
 async function route(b: Record<string, unknown>, ip: string): Promise<unknown> {
+  if (WEB_ACTIONS.has(String(b.action))) return await webRoute(b, ip)
   switch (b.action) {
     /* ───────── public ───────── */
     case 'view': {
@@ -236,7 +197,9 @@ async function route(b: Record<string, unknown>, ip: string): Promise<unknown> {
       const p = await bySlug(b.slug)
       return {
         name: p.name, tagline: p.tagline, greeting: p.greeting, accent: p.accent, suggestions: p.suggestions,
-        kind: p.kind, demo: p.status === 'demo', active: active(p),
+        kind: p.kind, demo: p.status === 'demo', active: active(p), verified: p.verified ?? null, removed: !!p.removed_at,
+        site: p.verified === 'site' && p.sources?.[0] ? new URL(p.sources[0].url).hostname.replace(/^www\./, '') : null,
+        ...(p.status === 'web' ? webView(p) : {}),
       }
     }
     case 'say':
@@ -262,7 +225,7 @@ async function route(b: Record<string, unknown>, ip: string): Promise<unknown> {
       const text = clip(b.text, 12000)
       if (text.length < 20) throw new Fail('too_short')
       await limit(`draft:${ip}`, DAY, 40)
-      const out = await ask([{ role: 'system', content: DRAFT_PROMPT }, { role: 'user', content: text }], 5000)
+      const out = await ask([{ role: 'system', content: DRAFT_PROMPT }, { role: 'user', content: text }], 5000, 'draft')
       const d = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)) as Record<string, unknown>
       return {
         name: clip(d.name, 80), tagline: clip(d.tagline, 160), greeting: clip(d.greeting, 300),
@@ -312,7 +275,9 @@ async function route(b: Record<string, unknown>, ip: string): Promise<unknown> {
     case 'save': {
       const p = await owned(b, ip)
       const patch = (b.patch ?? {}) as Record<string, unknown>
+      if (p.removed_at) throw new Fail('removed', 403)
       const f: Record<string, unknown> = { ...fields(patch), updated_at: new Date().toISOString() }
+      if (f.name !== undefined && f.name !== p.name) f.verified = null // what was verified is that name
       if (patch.status === 'live') {
         if (b.authorized !== true) throw new Fail('authorize')
         f.status = 'live'
@@ -339,6 +304,13 @@ async function route(b: Record<string, unknown>, ip: string): Promise<unknown> {
       await must(db.from('rep_conversations').delete().eq('id', c.id))
       return { ok: true }
     }
+    case 'handover': { // the maker of a demo passes it to the business; the maker's key stops working when it's claimed
+      const p = await owned(b, ip)
+      if (p.status !== 'demo') throw new Fail('claimed', 409)
+      const code = secret(20)
+      await must(db.from('rep_profiles').update({ claim_hash: await sha(code), claim_until: new Date(Date.now() + 14 * DAY * 1000).toISOString() }).eq('id', p.id))
+      return { code }
+    }
     case 'remove': {
       const p = await owned(b, ip)
       if (b.confirm !== p.slug) throw new Fail('confirm')
@@ -353,8 +325,9 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   try {
     const raw = await req.text()
-    if (raw.length > 80000) throw new Fail('too_long', 413)
+    if (raw.length > 3000000) throw new Fail('too_long', 413)
     const body = JSON.parse(raw || '{}') as Record<string, unknown>
+    if (raw.length > 80000 && body.action !== 'shot') throw new Fail('too_long', 413)
     const from = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim()
     const ip = (await sha('rep:' + from)).slice(0, 24)
     return json(await route(body, ip))

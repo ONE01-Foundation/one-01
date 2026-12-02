@@ -20,6 +20,8 @@
   .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px}
   .face{border-radius:50%;background:var(--c,var(--green));display:inline-flex;align-items:center;justify-content:center;gap:17%;flex:none;width:var(--s,36px);height:var(--s,36px)}
   .face::before,.face::after{content:"";width:13%;height:22%;border-radius:40%;background:#fff}
+  .face.pic{background:var(--line) center/cover no-repeat}.face.pic::before,.face.pic::after{display:none}
+  .face.logo{background-color:#fff;background-size:74%;box-shadow:inset 0 0 0 1px var(--line)}
   h1{font-size:30px;line-height:1.25;font-weight:600;margin:22px 0 0;text-wrap:balance}
   .tabs{display:flex;gap:4px;margin:20px 0 18px;border-bottom:1px solid var(--line)}
   button{font:inherit;cursor:pointer;color:inherit}
@@ -50,6 +52,8 @@
   .offer .face{--s:34px}
   .offer p{margin:0;overflow-wrap:anywhere}
   .offer a,.card a{color:var(--green);font-weight:500}
+  .tag{font-size:14px;background:#FFF3D6;color:#5A4208;border-radius:8px;padding:2px 8px}
+  .ok{font-size:14px;background:var(--wash);color:var(--green);border-radius:8px;padding:2px 8px}
   .err{background:#FBE9E6;color:var(--red);border-radius:12px;padding:12px;font-size:15px}
   .dots{color:var(--soft)}
   footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--line);font-size:14px;color:var(--soft);display:flex;gap:18px;flex-wrap:wrap}
@@ -72,10 +76,11 @@
     <form class="panel" id="ask-form">
       <div><label for="q">מה לשאול</label><textarea id="q" maxlength="300" placeholder="כמה עולה שיעור ניסיון, ומתי פתוח בשישי?"></textarea></div>
       <div><label>באיזה תחום</label><div class="chips" data-cats="ask" style="margin-top:6px"></div></div>
-      <p class="quiet" id="ask-note">השאלה נשלחת לעסקים שבתחום. כל אחד עונה רק ממה שאישר.</p>
+      <p class="quiet" id="ask-note">נציג של עסק עונה רק ממה שהעסק אישר. דף לא רשמי עונה לפי האתר של העסק, ומסומן.</p>
       <button class="main" id="ask-go" disabled>לשאול</button>
     </form>
     <div class="list" id="answers" aria-live="polite"></div>
+    <p style="margin:16px 0 0"><a href="/make/" style="color:var(--green);font-weight:500">חסר כאן עסק? לבנות לו דף מהאתר שלו</a></p>
   </section>
 
   <section id="wants" hidden>
@@ -117,6 +122,14 @@
   function why(e) { return ERR[e.message] || 'משהו לא עבד. כדאי לבדוק את החיבור ולנסות שוב.'; }
   function el(tag, cls, txt) { var n = document.createElement(tag); if (cls) n.className = cls; if (txt !== undefined) n.textContent = txt; return n; }
   function face(color) { var f = el('span', 'face'); f.setAttribute('aria-hidden', 'true'); if (color) f.style.setProperty('--c', color); return f; }
+  // faces of businesses get their own picture, asked for together
+  var pics = {};
+  function dress(list) {
+    var need = list.map(function (x) { return x.slug; }).filter(function (s, i, a) { return !(s in pics) && a.indexOf(s) === i; });
+    var put = function () { list.forEach(function (x) { if (pics[x.slug]) { x.face.classList.add('pic'); if (pics[x.slug].logo) x.face.classList.add('logo'); x.face.style.backgroundImage = 'url("' + pics[x.slug].avatar + '")'; } }); };
+    if (!need.length) return put();
+    call('media', { action: 'info', slugs: need }).then(function (d) { need.forEach(function (s) { var m = d.media[s] || {}; pics[s] = m.avatar ? m : null; }); put(); }).catch(function () { /* the drawn face stays */ });
+  }
   function link(href, txt) { var a = el('a', '', txt); a.href = href; return a; }
   function ago(iso) {
     var m = Math.floor((Date.now() - new Date(iso)) / 60000);
@@ -154,8 +167,9 @@
     call('net', { action: 'list', category: c }).then(function (d) {
       if (c !== pick.ask) return;
       there = d.reps.slice(0, 6);
+      var off = there.filter(function (r) { return r.web; }).length, on = there.length - off;
       $('ask-note').textContent = !there.length ? 'עוד אין נציגים בתחום הזה. אפשר לפרסם רצון, והעסקים הראשונים שיצטרפו יראו אותו.'
-        : (there.length === 1 ? 'נציג אחד יענה' : there.length + ' נציגים יענו') + ', כל אחד רק ממה שהעסק אישר.';
+        : [on && (on === 1 ? 'נציג אחד של עסק' : on + ' נציגים של עסקים') + ', רק ממה שאושר', off && (off === 1 ? 'דף לא רשמי אחד' : off + ' דפים לא רשמיים') + ', לפי האתר של העסק'].filter(Boolean).join('. ') + '.';
       ready();
     }).catch(function (e) { $('ask-note').textContent = why(e); });
   }
@@ -165,10 +179,12 @@
     if (asking || !there.length || q.length < 3) return;
     asking = true; ready(); $('answers').replaceChildren(); document.activeElement.blur();
     setTimeout(function () { $('answers').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }, 60);
+    var faces = [];
     Promise.all(there.map(function (r) {
       var card = el('div', 'card'), top = el('div', 'row'), f = face(r.accent), body = el('p', 'dots', 'עונה…');
       top.appendChild(f); top.appendChild(el('strong', '', r.name)); if (r.area) top.appendChild(el('span', 'quiet', r.area));
-      body.style.margin = 0; card.appendChild(top); card.appendChild(body); $('answers').appendChild(card);
+      if (r.web) top.appendChild(el('span', 'tag', 'לא רשמי, לפי ' + r.host)); else if (r.verified) top.appendChild(el('span', 'ok', 'בעלות אומתה'));
+      body.style.margin = 0; card.appendChild(top); card.appendChild(body); $('answers').appendChild(card); faces.push({ slug: r.slug, face: f });
       var k = 'one_rep_' + r.slug, token;
       try { token = localStorage.getItem(k) || undefined; } catch (x) { /* fine */ }
       return call('rep', { action: 'say', slug: r.slug, token: token, text: q }).then(function (d) {
@@ -177,6 +193,7 @@
         card.appendChild(link('/r/?' + r.slug, 'להמשיך לדבר'));
       }).catch(function (x) { body.className = 'quiet'; body.textContent = why(x); });
     })).then(function () { asking = false; ready(); });
+    dress(faces);
   };
 
   /* wants */
@@ -222,11 +239,13 @@
       acts.appendChild(rp);
     }
     card.appendChild(acts);
+    var offered = [];
     w.offers.forEach(function (o) {
-      var d = el('div', 'offer'), b = el('div'); d.appendChild(face(o.accent));
+      var d = el('div', 'offer'), b = el('div'), f = face(o.accent); d.appendChild(f); offered.push({ slug: o.slug, face: f });
       b.appendChild(el('strong', '', o.name)); b.appendChild(el('p', '', o.body)); b.appendChild(link('/r/?' + o.slug, 'לדבר עם הנציג'));
       d.appendChild(b); card.appendChild(d);
     });
+    if (offered.length) dress(offered);
     if (mineToken && !w.offers.length && w.status === 'open') card.appendChild(el('p', 'quiet', 'עוד אין הצעות. הן יופיעו כאן.'));
     return card;
   }

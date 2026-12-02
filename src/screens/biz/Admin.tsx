@@ -9,6 +9,7 @@ import { T } from '../now/ui';
 import { Pill } from './Console';
 import { Action, ago, B, Field, H, Oops, Panel, Small } from './kit';
 import { Alerts } from './Network';
+import { WebPages } from './WebPages';
 
 export function Admin({ op, onBack }: { op: string; onBack: () => void }) {
   const setOperator = useBizStore((s) => s.setOperator);
@@ -59,8 +60,9 @@ export function Admin({ op, onBack }: { op: string; onBack: () => void }) {
               </View>
             </Panel>
           ))}
+          <WebPages op={op} />
           <Money key={`${d.plan.price}${d.plan.pay_url}`} d={d} go={go} />
-          <Alerts who={{ op }} title="לקבל התראה על בקשת מנוי" about="כשבעל עסק מבקש מנוי או מדווח ששילם." />
+          <Alerts who={{ op }} title="לקבל התראות ניהול" about="כשבעל עסק מבקש מנוי, מדווח ששילם, או מבקש לקחת דף שנבנה מהרשת." />
           <H size={19}>כל הנציגים</H>
           {d.reps.map((r) => (
             <Panel key={r.id} style={{ gap: 4 }}>
