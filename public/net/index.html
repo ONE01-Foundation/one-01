@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#EEF2F4">
 <link rel="icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://dkkxecnfqkcpjjapbesy.supabase.co" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap">
 <style>
   /* Two ways in: ask every representative in a field at once, or post a want and let offers come. Voices are drawn as small ONE faces. */
@@ -114,7 +115,6 @@
 <script>
 (function () {
   var BASE = 'https://dkkxecnfqkcpjjapbesy.supabase.co/functions/v1/', REGION = '?forceFunctionRegion=ap-southeast-2';
-  var PK = 'sb_publishable_gDnOUz82cx0AflfmFoTL5A_SNbWeasq'; // public by design
   var CATS = { fitness: 'כושר ותנועה', beauty: 'יופי וטיפוח', home: 'בית ושיפוצים', auto: 'רכב', learn: 'שיעורים ולימודים', health: 'בריאות וטיפול', food: 'אוכל ואירועים', digital: 'עיצוב ודיגיטל', law: 'משפט וכספים', other: 'אחר' };
   var ERR = { slow_down: 'יותר מדי פעולות בזמן קצר. אפשר לנסות שוב מאוחר יותר.', too_short: 'צריך עוד כמה מילים.', not_allowed: 'אי אפשר לפרסם את הטקסט הזה.', inactive: 'הנציג הזה לא פעיל כרגע.' };
   var $ = function (id) { return document.getElementById(id); };
@@ -125,7 +125,7 @@
   if (!device) { device = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (x) { return x.toString(16).padStart(2, '0'); }).join(''); set('one_net_device', device); }
 
   function call(fn, body) {
-    return fetch(BASE + fn + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: PK, Authorization: 'Bearer ' + PK }, body: JSON.stringify(body) })
+    return fetch(BASE + fn + REGION, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) }) // no extra headers, so no permission request first
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'server'); return d; }); });
   }
   function why(e) { return ERR[e.message] || 'משהו לא עבד. כדאי לבדוק את החיבור ולנסות שוב.'; }

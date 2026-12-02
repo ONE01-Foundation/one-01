@@ -602,7 +602,7 @@ interface InlineMessage {
   unitId?: string;
 }
 
-const HOME_CHAT_TYPING_MS = 850;
+const HOME_CHAT_TYPING_MS = 0; // the real answer is the only thing worth waiting for
 
 // While composing the first chat message, an UNanswered prompt quietly
 // switches to another after this idle beat. Stable module function so the

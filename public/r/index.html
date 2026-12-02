@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://dkkxecnfqkcpjjapbesy.supabase.co" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap">
 <style>
   /* The page a customer opens from a link: one quiet column, the business's own color, nothing to install. */
@@ -162,7 +163,6 @@
 <script>
 (function () {
   var API = 'https://dkkxecnfqkcpjjapbesy.supabase.co/functions/v1/rep?forceFunctionRegion=ap-southeast-2'; // next to the database
-  var PK = 'sb_publishable_gDnOUz82cx0AflfmFoTL5A_SNbWeasq'; // public by design; the function does its own checks
   var slug = (location.search.slice(1).split('&')[0] || '').toLowerCase();
   var $ = function (id) { return document.getElementById(id); };
   var log = $('log'), form = $('form'), text = $('text'), send = $('send');
@@ -173,11 +173,8 @@
 
   function call(body, api) {
     body.slug = slug;
-    return fetch(api || API, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: PK, Authorization: 'Bearer ' + PK },
-      body: JSON.stringify(body)
-    }).then(function (r) {
+    // plain text and no extra headers: the browser then sends it right away, without asking permission first (half a second, every time)
+    return fetch(api || API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) }).then(function (r) {
       return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'server'); return d; });
     });
   }
@@ -282,14 +279,41 @@
     inactive: 'הנציג הזה לא פעיל כרגע.'
   };
 
+  // Suggested questions that nobody asked yet stay under the last answer.
+  var asks = [], quick = {}, asked = [];
+  function chips() {
+    var old = document.querySelector('.chips'); if (old) old.remove();
+    var rest = asks.filter(function (s) { return asked.indexOf(s) < 0; });
+    if (!rest.length || asked.length > 3) return;
+    var c = el('div', 'chips');
+    rest.forEach(function (s) { var b = el('button', '', s); b.type = 'button'; b.onclick = function () { say(s); }; c.appendChild(b); });
+    log.appendChild(c); down();
+  }
+  function after(d) {
+    if (d.sources && d.sources.length) { log.appendChild(links(el('div', 'src', 'מקור: '), d.sources)); down(); }
+    if (d.want && shop) shop.want(d.want);
+    else if (shop && /^יש תקלה רגעית/.test(d.reply)) shop.want({ items: [], day: null, time: null }); // choosing works without the AI
+  }
+
   function say(v) {
     v = v.trim();
     if (!v || busy) return;
-    busy = true; send.disabled = true; talk();
-    var chips = document.querySelector('.chips');
-    if (chips) chips.remove();
+    busy = true; send.disabled = true; talk(); asked.push(v);
+    var old = document.querySelector('.chips');
+    if (old) old.remove();
     bubble('customer', v);
     text.value = ''; grow();
+    var q = quick[v];
+    if (q) { // checked before it was asked: shown now, written down in the background
+      var b = bubble('rep', q.reply); after(q); if (!q.want) chips();
+      call({ action: 'say', token: token || undefined, text: v }).then(function (d) {
+        token = d.token; try { localStorage.setItem(K, token); } catch (e) { /* fine */ }
+        last = Math.max(last, d.id);
+        if (d.reply !== q.reply) b.textContent = d.reply; // the business changed something a moment ago
+        if (d.offer) offer(d.offer);
+      }).catch(function () { /* they have the answer; only the record is missing */ }).then(function () { busy = false; send.disabled = !text.value.trim(); });
+      return;
+    }
     var t = el('div', 'b rep typing');
     t.setAttribute('aria-label', 'כותב');
     for (var i = 0; i < 3; i++) t.appendChild(el('i'));
@@ -300,17 +324,16 @@
       try { localStorage.setItem(K, token); } catch (e) { /* fine */ }
       last = Math.max(last, d.id);
       bubble('rep', d.reply);
-      if (d.sources && d.sources.length) { log.appendChild(links(el('div', 'src', 'מקור: '), d.sources)); down(); }
       if (d.offer) offer(d.offer);
-      if (d.want && shop) shop.want(d.want);
-      else if (shop && /^יש תקלה רגעית/.test(d.reply)) shop.want({ items: [], day: null, time: null }); // choosing works without the AI
+      after(d);
+      if (!d.want && !d.offer) chips();
     }).catch(function (e) {
       t.remove();
       bubble('rep', ERR[e.message] || 'ההודעה לא נשלחה. כדאי לבדוק את החיבור ולנסות שוב.');
       if (!ERR[e.message]) { text.value = v; grow(); }
     }).then(function () { busy = false; send.disabled = !text.value.trim(); });
   }
-  function grow() { text.style.height = 'auto'; text.style.height = Math.min(text.scrollHeight, 130) + 'px'; send.disabled = busy || !text.value.trim(); }
+  function grow() { text.style.height = 'auto'; text.style.height = Math.min(text.scrollHeight, 130) + 'px'; text.style.overflowY = text.scrollHeight > 130 ? 'auto' : 'hidden'; send.disabled = busy || !text.value.trim(); }
 
   text.addEventListener('input', grow);
   text.addEventListener('keydown', function (e) {
@@ -342,7 +365,7 @@
 
   if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) { $('name').textContent = 'ONE'; state('הקישור לא שלם. כדאי לבקש אותו שוב מהעסק.'); return; }
   var dressed = call({ action: 'info', slugs: [slug] }, API.replace('/rep?', '/media?')).then(function (d) { dress(d.media[slug] || {}); }).catch(function () { dress({}); });
-  call({ action: 'view' }).then(function (p) { return p.mode ? dressed.then(function () { return p; }) : p; }).then(function (p) {
+  call({ action: 'view', quick: true }).then(function (p) {
     document.title = p.name + (p.web ? ' · דף לא רשמי' : ' · נציג דיגיטלי');
     document.documentElement.style.setProperty('--accent', p.accent);
     $('name').textContent = p.name;
@@ -370,17 +393,11 @@
     bubble('rep', p.greeting || ('שלום, כאן הנציג הדיגיטלי של ' + p.name + '. במה אפשר לעזור?'));
     poll(true).then(function () {
       if (last) talk();
-      if (p.mode && !p.web) sells();
-      if (last === 0 && p.suggestions.length) {
-        var c = el('div', 'chips');
-        p.suggestions.forEach(function (s) {
-          var b = el('button', '', s);
-          b.type = 'button';
-          b.onclick = function () { say(s); };
-          c.appendChild(b);
-        });
-        log.appendChild(c);
-      }
+      if (p.mode && !p.web) dressed.then(sells); // what it is called (menu, products) depends on its field
+      asks = p.suggestions; quick = p.quick || {};
+      if (last === 0) chips();
+      // what wasn't ready is being prepared right now: ask once more, quietly
+      if (last === 0 && asks.some(function (s) { return !quick[s]; })) setTimeout(function () { call({ action: 'view', quick: true }).then(function (d) { quick = d.quick || quick; }).catch(function () { /* the long way still works */ }); }, 6000);
     });
     setInterval(poll, 12000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });

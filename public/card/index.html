@@ -55,11 +55,10 @@
 <script>
 (function () {
   var BASE = 'https://dkkxecnfqkcpjjapbesy.supabase.co/functions/v1/', R = '?forceFunctionRegion=ap-southeast-2';
-  var PK = 'sb_publishable_gDnOUz82cx0AflfmFoTL5A_SNbWeasq'; // public by design
   var $ = function (id) { return document.getElementById(id); };
   var slug = location.search.slice(1).split('&')[0].toLowerCase();
   function call(fn, body) {
-    return fetch(BASE + fn + R, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: PK, Authorization: 'Bearer ' + PK }, body: JSON.stringify(body) })
+    return fetch(BASE + fn + R, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error); return d; }); });
   }
   function say(t) { $('state').textContent = t; }

@@ -70,20 +70,14 @@ export function MeetOne({ onDone }: MeetOneProps) {
     timers.current.push(id);
   }, []);
 
-  // ONE speaks one or more lines with a typing beat between them.
+  // ONE's lines are already written, so nobody waits for them: one after the other, just enough apart to follow.
   const oneSay = useCallback(
     (lines: string[], done?: () => void) => {
-      let delay = 0;
-      lines.forEach((line, i) => {
-        after(delay, () => setTyping(true));
-        delay += 520 + Math.min(line.length * 14, 900);
-        after(delay, () => {
-          setTyping(false);
-          push({ from: 'one', text: line });
-          if (i === lines.length - 1) done?.();
-        });
-        delay += 180;
-      });
+      lines.forEach((line, i) => after(i * 220, () => {
+        setTyping(false);
+        push({ from: 'one', text: line });
+        if (i === lines.length - 1) done?.();
+      }));
     },
     [after, push],
   );

@@ -16,7 +16,6 @@ import type { DetailKind } from './DetailPage';
 import { LivingOrb } from './LivingOrb';
 import { haptic } from '../../utils/haptics';
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** ONE's spoken hand-off line for a pulled item — real AI voice, canned fallback on failure. */
 async function aiHandoffLine(text: string, pull: Pull): Promise<string> {
@@ -118,13 +117,12 @@ export function OneChat({ th, close, onScroll, onPull }: {
   const seq = useRef(0);
   const scrollEnd = () => requestAnimationFrame(() => scRef.current?.scrollToEnd({ animated: true }));
 
-  // ONE opens like it's been watching across products — a real nudge, spoken after a beat
+  // ONE opens with a real nudge from what's happening across products
   useEffect(() => {
     const line = contextOpener();
     if (!line) return;
-    setSpeaking(true);
-    const t = setTimeout(() => { setMsgs((m) => [...m, { id: 'ctx', role: 'one', text: line }]); setSpeaking(false); scrollEnd(); }, 1200);
-    return () => clearTimeout(t);
+    setMsgs((m) => (m.some((x) => x.id === 'ctx') ? m : [...m, { id: 'ctx', role: 'one', text: line }]));
+    scrollEnd();
   }, []);
 
   const send = async (text: string) => {
@@ -137,8 +135,7 @@ export function OneChat({ th, close, onScroll, onPull }: {
     haptic.tap();
     setSpeaking(true);
     scrollEnd();
-    // ONE really answers (AI voice), with a minimum typing beat so it never feels instant
-    const [line] = await Promise.all([aiHandoffLine(t, pull), sleep(650)]);
+    const line = await aiHandoffLine(t, pull);
     setMsgs((m) => [...m, { id: `o${n}`, role: 'one', text: line, pull }]);
     setSpeaking(false);
     scrollEnd();

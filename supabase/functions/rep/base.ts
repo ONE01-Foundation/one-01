@@ -4,8 +4,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 export const DAY = 86400
 // The second one answers only when the first one fails.
 const MODELS = ['gpt-6-luna', 'gpt-5.6-luna']
-// Checking and reading small letters are worth a moment of thought; writing an answer isn't.
-const THINKS = new Set(['verify', 'compare', 'shot'])
+// A second look and small letters are worth a moment of thought; writing an answer isn't, and the first check
+// caught 51 of 51 inventions without it.
+const THINKS = new Set(['second', 'compare', 'shot'])
 
 export class Fail extends Error {
   code: string

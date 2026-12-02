@@ -270,16 +270,68 @@ const letters = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, '')
  * text, so an invention can't pass by being left out of the list. Anything
  * unclear is a no: the customer waits, nobody is misled.
  */
-export function isSupported(raw: string, text: string): boolean {
+export const isSupported = (raw: string, text: string): boolean => reading(raw, text) === 'ok'
+
+/** 'yes': everything is fine except a bare "yes" or "no", which a quick reader often stumbles on. Worth a slower look. */
+export function reading(raw: string, text: string): 'ok' | 'yes' | 'no' {
   try {
     const parts = parse(raw).parts as { part?: unknown; verdict?: unknown }[]
-    if (!Array.isArray(parts) || parts.length === 0) return false
+    if (!Array.isArray(parts) || parts.length === 0) return 'no'
     const covered = letters(parts.map((x) => clip(x?.part, 900)).join(''))
+    if (covered.length < letters(text).length * 0.95) return 'no'
     // a comma on its own claims nothing, whatever the reader called it
-    return covered.length >= letters(text).length * 0.95 && parts.every((x) => x?.verdict === 'said' || x?.verdict === 'talk' || letters(clip(x?.part, 900)) === '')
+    const off = parts.filter((x) => x?.verdict !== 'said' && x?.verdict !== 'talk' && letters(clip(x?.part, 900)) !== '')
+    return off.length === 0 ? 'ok' : off.length < parts.length && off.every((x) => /^(כן|לא|yes|no|да|нет|نعم|لا)$/i.test(letters(clip(x?.part, 900)))) ? 'yes' : 'no'
   } catch {
-    return false
+    return 'no'
   }
+}
+
+/* ── answers that need no AI ── */
+
+const plain = (t: string) => letters(t.normalize('NFKC').toLowerCase())
+const HELLO = /^(היי+|הי|שלום|אהלן|בוקרטוב|צהרייםטובים|ערבטוב|hi|hello|hey|goodmorning|goodevening|привет|здравствуйте|добрыйдень|مرحبا|السلامعليكم)$/
+const THANKS = /^(תודה|תודהרבה|המוןתודה|thanks|thankyou|thx|спасибо|شكرا)$/
+const bare = (text: string, cited: string[] = []): Answer => ({ text, cited, missing: null, ready: false, name: null, need: null, want: null })
+/** A bare hello or thank you, as the whole message. */
+export function smallTalk(said: string): Answer | null {
+  const k = plain(said)
+  const i = phrases(said) === SAY.he ? 0 : phrases(said) === SAY.ar ? 1 : phrases(said) === SAY.ru ? 2 : 3
+  if (HELLO.test(k)) return bare(['היי, במה אפשר לעזור?', 'مرحبا، كيف يمكن المساعدة؟', 'Здравствуйте! Чем помочь?', 'Hi, how can I help?'][i])
+  if (THANKS.test(k)) return bare(['בשמחה.', 'على الرحب والسعة.', 'Пожалуйста!', "You're welcome."][i])
+  return null
+}
+
+const PRICE = /^(?:(?:היי|שלום)[\s,]+)?(?:כמה\s+(?:זה\s+)?(?:עולה|עולים|עולות)|מה\s+(?:ה?מחיר)(?:\s+של)?)\s+(.+?)[\s?.!]*$/
+/** "How much is X", when X is exactly one thing in the catalog: the price as the catalog has it. */
+export function priceOf(said: string, items: Item[], facts: Fact[]): Answer | null {
+  const k = plain(said.trim().match(PRICE)?.[1] ?? '')
+  if (!k) return null
+  const hits = items.filter((x) => plain(x.name) === k || `ה${plain(x.name)}` === k)
+  if (hits.length !== 1) return null
+  const x = hits[0]
+  // a fact that speaks about it (a sale, a condition) has to be read together with the price
+  if (facts.some((f) => !/^i\d+$/.test(f.id) && plain(`${f.topic} ${f.text}`).includes(plain(x.name)))) return null
+  const more = x.options.some((o) => o.choices.some((c) => c.add > 0))
+  return bare(`${x.name}: ${x.price === null ? 'המחיר בתיאום' : shekels(x.price)}${x.price !== null && more ? ', לפני תוספות' : ''}${x.minutes ? `, ${x.minutes} דקות` : ''}.${x.state === 'out' ? ' אזל כרגע.' : ''}`, [`i${x.id}`])
+}
+
+/** One whole fact, word for word. Less isn't enough: a condition may stand in its next sentence, or a "no" before it. */
+export const isQuote = (text: string, p: Profile): boolean =>
+  p.facts.some((f) => f.tier === 'open' && !!f.text && [plain(f.text), plain(`${f.topic} ${f.text}`)].includes(plain(text)))
+
+/** Everything an answer depends on. When any of it changes, kept answers are no longer found. */
+export const basis = (p: Profile): string => JSON.stringify([1, p.name, p.tagline, p.status, p.mode ?? null, p.facts])
+export const askKey = (said: string): string => plain(said).slice(0, 200)
+
+const NOW = /עכשיו|כרגע|היום|הערב|הבוקר|הלילה|מחר|אתמול|השבוע|עדיין|now|today|tonight|tomorrow|yesterday|still|сейчас|сегодня|завтра|الآن|اليوم|غدا/i
+const OPEN = /פתוח|סגור|open|closed?|открыт|закрыт|مفتوح|مغلق/i
+/** Can the next person who asks this get the same answer, word for word? */
+export function keepable(a: Answer, said: string): boolean {
+  if ((!a.text && !a.want) || a.missing || a.ready || a.name) return false
+  if (said.length > 120 || /\d{5}/.test(said) || /קוראים לי|שמי|my name|@/i.test(said)) return false
+  if (a.want && (a.want.day || a.want.time)) return false
+  return !NOW.test(said) && !NOW.test(a.text) && !(OPEN.test(said) && !/מתי|שעות|when|hours|когда|متى/i.test(said))
 }
 
 const SAY = {
@@ -288,7 +340,7 @@ const SAY = {
   ar: { ask: 'تم تحويل سؤالك إلى صاحب العمل، والجواب سيظهر هنا.', rest: 'تم تحويل الباقي إلى صاحب العمل، والجواب سيظهر هنا.', req: 'سيتم تحويل طلبك للموافقة.', name: 'ما اسمك؟', got: 'شكرًا، تم تحديث الطلب.', card: 'جهّزت الطلب في الأسفل. يبقى التحقق والإرسال.', pick: 'يمكن الاختيار في الأسفل.', err: 'حدث خلل مؤقت. تم حفظ رسالتك لصاحب العمل.' },
   ru: { ask: 'Вопрос передан владельцу, ответ появится здесь.', rest: 'Остальное передано владельцу, ответ появится здесь.', req: 'Запрос будет передан на подтверждение.', name: 'Как вас зовут?', got: 'Спасибо, запрос обновлён.', card: 'Всё подготовлено ниже. Осталось проверить и отправить.', pick: 'Можно выбрать ниже.', err: 'Временный сбой. Сообщение сохранено для владельца.' },
 }
-export const phrases = (text: string) =>
+export const phrases = (text: string): typeof SAY.he =>
   /[\u0590-\u05FF]/.test(text) ? SAY.he : /[\u0600-\u06FF]/.test(text) ? SAY.ar : /[\u0400-\u04FF]/.test(text) ? SAY.ru : /[a-z]{2}/i.test(text) ? SAY.en : SAY.he
 
 /** What the customer sees. Everything that isn't a restated fact is a fixed sentence. */

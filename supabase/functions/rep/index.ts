@@ -4,8 +4,8 @@
 //   pages built from the web, and claiming them: web.ts
 // Owner calls carry a secret management key; only its hash is stored.
 import {
-  type Answer, chatPrompt, cleanFacts, cleanList, clip, compose, composeWeb, dayList, DRAFT_PROMPT, dropPhones, findPhone, hold, isSupported, type Item,
-  itemFacts, judge, leadText, makeSlug, normalizePhone, type Profile, trouble, type Turn, verifyPrompt, webTrouble,
+  type Answer, askKey, basis, chatPrompt, cleanFacts, cleanList, clip, compose, composeWeb, dayList, DRAFT_PROMPT, dropPhones, findPhone, hold, isQuote, type Item,
+  itemFacts, judge, keepable, leadText, makeSlug, normalizePhone, priceOf, type Profile, reading, smallTalk, trouble, type Turn, verifyPrompt, webTrouble,
 } from './core.ts'
 import { ask, DAY, db, Fail, limit, must, secret, sha } from './base.ts'
 import { WEB_ACTIONS, webRoute, webView } from './web.ts'
@@ -13,6 +13,7 @@ import { WEB_ACTIONS, webRoute, webView } from './web.ts'
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Max-Age': '7200',
 }
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS } })
@@ -69,25 +70,93 @@ function fields(b: Record<string, unknown>) {
   return out
 }
 
-async function say(b: Record<string, unknown>, ip: string) {
-  const text = clip(b.text, 600)
-  if (!text) throw new Fail('empty')
-  await limit(`say:${ip}`, 3600, 60)
-  const p = await bySlug(b.slug)
-  if (!active(p)) throw new Fail('inactive', 403)
+/** What it sells joins the facts. */
+async function stocked(p: Profile): Promise<Item[]> {
   const items: Item[] = p.mode && p.status !== 'web'
     ? await must(db.from('rep_items').select('id, section, name, about, price, minutes, options, state').eq('profile_id', p.id).neq('state', 'off').order('id').limit(150))
     : []
   if (items.length > 0) p.facts = [...p.facts, ...itemFacts(items)]
   else p.mode = null
-  await limit(`rep:${p.id}`, DAY, p.status === 'live' ? 600 : 80)
+  return items
+}
 
+/** Write an answer, and have somebody else read it before a customer does. */
+async function think(p: Profile, turns: Turn[]): Promise<Answer> {
+  const now = new Date().toLocaleString('he-IL', {
+    timeZone: 'Asia/Jerusalem', weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit',
+  })
+  const out = await ask([
+    { role: 'system', content: chatPrompt(p, now, dayList(new Date())) },
+    ...turns.map((t) => ({
+      role: t.role === 'customer' ? 'user' : 'assistant',
+      content: t.role === 'owner' ? `[תשובה מהבעלים] ${t.body}` : t.body,
+    })),
+  ], 500)
+  const a = judge(out, p, turns, now)
+  if (!a.text || isQuote(a.text, p)) return a
+  const messages = [{ role: 'system', content: verifyPrompt(p, turns, now, a.text) }]
+  let r = reading(await ask(messages, 900, 'verify'), a.text)
+  if (r === 'yes') r = reading(await ask(messages, 900, 'second'), a.text)
+  return r === 'ok' ? a : hold(a, turns)
+}
+
+/* ── answers that were already checked ── */
+
+const FRESH = () => new Date(Date.now() - 7 * DAY * 1000).toISOString()
+const hashOf = async (p: Profile, text: string) => (await sha(`${basis(p)}|${askKey(text)}`)).slice(0, 32)
+const keep = (p: Profile, hash: string, a: Answer | null) =>
+  must(db.from('rep_answers').upsert({ profile_id: p.id, hash, answer: a, created_at: new Date().toISOString() }, { onConflict: 'profile_id,hash' }))
+
+/** The same answer, dressed for the page. */
+function dressed(p: Profile, items: Item[], a: Answer, text: string, before: { lead: boolean; name: boolean }) {
+  const reply = p.status === 'web' ? composeWeb(a, text, p) : compose(a, text, before)
+  // what the answer is about, with the price the catalog has now
+  const about = new Set([...a.cited, ...(a.want?.items ?? []).map((x) => `i${x.id}`)])
+  return p.status === 'web'
+    ? { reply, sources: [...new Set(p.facts.filter((f) => a.cited.includes(f.id) && f.src).map((f) => f.src!))].slice(0, 3) }
+    : {
+      reply, want: a.want ?? null, mode: p.mode ?? null, known: !!a.text || !!a.want,
+      priced: items.filter((x) => about.has(`i${x.id}`)).slice(0, 6).map(({ id, name, price, minutes }) => ({ id, name, price, minutes })),
+    }
+}
+
+/** The suggested questions, answered before anybody taps them. What isn't ready yet is prepared after the page is sent. */
+async function quick(p: Profile): Promise<Record<string, unknown>> {
+  const items = await stocked(p)
+  const out: Record<string, unknown> = {}
+  const list = await Promise.all(p.suggestions.slice(0, 4).map(async (q) => ({ q, a: priceOf(q, items, p.facts), hash: await hashOf(p, q) })))
+  const rows = list.length === 0 ? [] : await must(db.from('rep_answers').select('hash, answer').eq('profile_id', p.id).in('hash', list.map((x) => x.hash)).gt('created_at', FRESH()))
+  const todo: typeof list = []
+  for (const x of list) {
+    const row = rows.find((r: { hash: string }) => r.hash === x.hash)
+    const a: Answer | null = x.a ?? row?.answer ?? null
+    if (a) out[x.q] = dressed(p, items, a, x.q, { lead: false, name: false })
+    else if (!row) todo.push(x)
+  }
+  // deno-lint-ignore no-explicit-any
+  if (todo.length > 0) (globalThis as any).EdgeRuntime?.waitUntil((async () => {
+    for (const x of todo) {
+      if (!(await must(db.rpc('rep_hit', { p_bucket: `warm:${p.id}`, p_seconds: DAY, p_limit: 24 })))) return
+      const a = await think(p, [{ role: 'customer', body: x.q }])
+      await keep(p, x.hash, keepable(a, x.q) ? a : null)
+    }
+  })().catch((e) => console.error('[rep] warm', String(e))))
+  return out
+}
+
+async function say(b: Record<string, unknown>, ip: string) {
+  const text = clip(b.text, 600)
+  if (!text) throw new Fail('empty')
+  const [p] = await Promise.all([bySlug(b.slug), limit(`say:${ip}`, 3600, 60)])
+  if (!active(p)) throw new Fail('inactive', 403)
   let token = clip(b.token, 80)
-  let conv = token
-    ? await must(
-      db.from('rep_conversations').select('*').eq('token_hash', await sha(token)).eq('profile_id', p.id).maybeSingle(),
-    )
-    : null
+  const hash = token ? await sha(token) : ''
+  const [items, found] = await Promise.all([
+    stocked(p),
+    hash ? must(db.from('rep_conversations').select('*').eq('token_hash', hash).eq('profile_id', p.id).maybeSingle()) : null,
+    limit(`rep:${p.id}`, DAY, p.status === 'live' ? 600 : 80),
+  ])
+  let conv = found
   if (!conv) {
     token = secret(24)
     conv = await must(
@@ -100,56 +169,45 @@ async function say(b: Record<string, unknown>, ip: string) {
   const web = p.status === 'web'
   const demo = web || p.status === 'demo'
   const said = demo ? dropPhones(text) : text
-  await must(db.from('rep_messages').insert({ conversation_id: conv.id, role: 'customer', body: said }))
-  const turns = await history(conv.id)
-  const now = new Date().toLocaleString('he-IL', {
-    timeZone: 'Asia/Jerusalem', weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit',
-  })
+  const first = conv.customer_messages === 0
+  // a question that stands on its own: the first one, or one of the suggested ones
+  const alone = first || p.suggestions.some((q) => askKey(q) === askKey(text))
+  const key = alone ? await hashOf(p, text) : ''
+  const [past, ready] = await Promise.all([
+    first ? [] : history(conv.id, 23),
+    key ? must(db.from('rep_answers').select('answer').eq('profile_id', p.id).eq('hash', key).gt('created_at', FRESH()).maybeSingle()) : null,
+  ])
+  const wrote = must(db.from('rep_messages').insert({ conversation_id: conv.id, role: 'customer', body: said }))
+  wrote.catch(() => undefined) // waited for below; a failed answer must not turn it into an unhandled error
 
   let a: Answer
-  let reply: string
+  let reply: string | null = null
   try {
-    const out = await ask([
-      { role: 'system', content: chatPrompt(p, now, dayList(new Date())) },
-      ...turns.map((t) => ({
-        role: t.role === 'customer' ? 'user' : 'assistant',
-        content: t.role === 'owner' ? `[תשובה מהבעלים] ${t.body}` : t.body,
-      })),
-    ], 500)
-    a = judge(out, p, turns, now)
-    if (a.text) {
-      const check = await ask([{ role: 'system', content: verifyPrompt(p, turns, now, a.text) }], 900, 'verify')
-      if (!isSupported(check, a.text)) a = hold(a, turns)
-    }
-    reply = web ? composeWeb(a, text, p) : compose(a, text, { lead: conv.status !== 'open', name: !!conv.customer_name })
+    const known: Answer | null = smallTalk(text) ?? priceOf(text, items, p.facts) ?? ready?.answer ?? null
+    a = known ?? await think(p, [...past, { role: 'customer', body: said }])
+    if (!known && first && !ready && keepable(a, text)) await keep(p, key, a)
   } catch (e) {
     if (e instanceof Fail && e.status === 429) throw e
     console.error('[rep] answer failed', String(e))
     a = { text: '', cited: [], missing: web ? null : clip(said, 300), ready: false, name: null, need: null }
     reply = web ? webTrouble(text) : trouble(text)
   }
+  const shape = dressed(p, items, a, text, { lead: conv.status !== 'open', name: !!conv.customer_name })
+  reply ??= shape.reply
 
+  await wrote
   const mine = await must(
     db.from('rep_messages').insert({ conversation_id: conv.id, role: 'rep', body: reply }).select('id').single(),
   )
   if (web) {
-    await must(db.from('rep_conversations').update({ customer_messages: conv.customer_messages + 1, last_at: new Date().toISOString() }).eq('id', conv.id))
     // Kept without the conversation: the business sees what people ask, not who asked.
     const question = a.missing && dropPhones(a.missing).replace(/\S+@\S+/g, '')
-    if (question) {
-      const same = await must(db.from('rep_questions').select('id').eq('profile_id', p.id).eq('question', question).limit(1))
-      if (same.length === 0) await must(db.from('rep_questions').insert({ profile_id: p.id, question }))
-    }
-    const used = [...new Set(p.facts.filter((f) => a.cited.includes(f.id) && f.src).map((f) => f.src!))]
-    return { token, id: mine.id, reply, offer: null, sources: used.slice(0, 3) }
-  }
-  if (a.missing) {
-    const same = await must(
-      db.from('rep_questions').select('id').eq('conversation_id', conv.id).eq('question', a.missing).eq('status', 'open'),
-    )
-    if (same.length === 0) {
-      await must(db.from('rep_questions').insert({ profile_id: p.id, conversation_id: conv.id, question: a.missing }))
-    }
+    await Promise.all([
+      must(db.from('rep_conversations').update({ customer_messages: conv.customer_messages + 1, last_at: new Date().toISOString() }).eq('id', conv.id)),
+      question ? must(db.from('rep_questions').select('id').eq('profile_id', p.id).eq('question', question).limit(1))
+        .then((same) => (same.length === 0 ? must(db.from('rep_questions').insert({ profile_id: p.id, question })) : null)) : null,
+    ])
+    return { token, id: mine.id, offer: null, ...shape, reply }
   }
   const phone = demo ? null : findPhone(text) ?? conv.customer_phone
   const next = {
@@ -160,16 +218,15 @@ async function say(b: Record<string, unknown>, ip: string) {
     last_at: new Date().toISOString(),
     status: conv.status === 'done' ? 'done' : a.ready || phone || conv.status === 'lead' ? 'lead' : 'open',
   }
-  await must(db.from('rep_conversations').update(next).eq('id', conv.id))
+  await Promise.all([
+    must(db.from('rep_conversations').update(next).eq('id', conv.id)),
+    a.missing ? must(db.from('rep_questions').select('id').eq('conversation_id', conv.id).eq('question', a.missing).eq('status', 'open'))
+      .then((same) => (same.length === 0 ? must(db.from('rep_questions').insert({ profile_id: p.id, conversation_id: conv.id, question: a.missing })) : null)) : null,
+  ])
   const offer = next.status === 'lead' && next.need && p.phone && !demo && !a.want
     ? `https://wa.me/${p.phone}?text=${encodeURIComponent(leadText(p, next))}`
     : null
-  // what the answer is about, with the price the catalog has now
-  const about = new Set([...a.cited, ...(a.want?.items ?? []).map((x) => `i${x.id}`)])
-  return {
-    token, id: mine.id, reply, offer, want: a.want ?? null, mode: p.mode ?? null, known: !!a.text || !!a.want,
-    priced: items.filter((x) => about.has(`i${x.id}`)).slice(0, 6).map(({ id, name, price, minutes }) => ({ id, name, price, minutes })),
-  }
+  return { token, id: mine.id, offer, ...shape, reply }
 }
 
 async function answer(b: Record<string, unknown>, ip: string) {
@@ -203,11 +260,13 @@ async function route(b: Record<string, unknown>, ip: string): Promise<unknown> {
   switch (b.action) {
     /* ───────── public ───────── */
     case 'view': {
-      await limit(`view:${ip}`, 60, 60)
-      const p = await bySlug(b.slug)
+      const [p] = await Promise.all([bySlug(b.slug), limit(`view:${ip}`, 60, 60)])
+      const mode = p.mode ?? null
+      const ready = active(p) && b.quick === true ? await quick(p) : {} // it may clear the mode of a business with an empty catalog
       return {
+        quick: ready,
         name: p.name, tagline: p.tagline, greeting: p.greeting, accent: p.accent, suggestions: p.suggestions,
-        kind: p.kind, mode: p.mode ?? null, demo: p.status === 'demo', active: active(p), verified: p.verified ?? null, removed: !!p.removed_at,
+        kind: p.kind, mode, demo: p.status === 'demo', active: active(p), verified: p.verified ?? null, removed: !!p.removed_at,
         site: p.verified === 'site' && p.sources?.[0] ? new URL(p.sources[0].url).hostname.replace(/^www\./, '') : null,
         ...(p.status === 'web' ? webView(p) : {}),
       }

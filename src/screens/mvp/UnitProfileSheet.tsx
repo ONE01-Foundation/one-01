@@ -193,7 +193,7 @@ interface ChatMessage {
   widget?: ChatWidget;
 }
 
-const TYPING_DELAY_MS = 900;
+const TYPING_DELAY_MS = 0; // the real answer is the only thing worth waiting for
 
 // Stable empty array used as the "no chat yet" fallback inside the
 // zustand selector. MUST be module-level so the same reference is

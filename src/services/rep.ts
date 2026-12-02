@@ -72,7 +72,8 @@ export async function call<T>(fn: 'rep' | 'net' | 'media' | 'shop' | 'studio', b
   try {
     res = await fetch(`${cfg.url}/functions/v1/${fn}?forceFunctionRegion=${DB_REGION}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: cfg.anonKey, Authorization: `Bearer ${cfg.anonKey}` },
+      // these functions check their own keys in the body. Without extra headers a browser skips its permission request, which costs half a second each time
+      headers: Platform.OS === 'web' ? { 'Content-Type': 'text/plain' } : { 'Content-Type': 'application/json', apikey: cfg.anonKey, Authorization: `Bearer ${cfg.anonKey}` },
       body: JSON.stringify(body),
     });
   } catch {

@@ -12,7 +12,6 @@
   window.__oneRep = true;
   var left = me.getAttribute('data-side') === 'left';
   var API = 'https://dkkxecnfqkcpjjapbesy.supabase.co/functions/v1/rep?forceFunctionRegion=ap-southeast-2';
-  var PK = 'sb_publishable_gDnOUz82cx0AflfmFoTL5A_SNbWeasq'; // public by design
 
   function start(p) {
     // a page the business didn't write never speaks on a site as if it did
@@ -49,7 +48,7 @@
     document.body.appendChild(host);
   }
   function go() {
-    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: PK, Authorization: 'Bearer ' + PK }, body: JSON.stringify({ action: 'view', slug: slug }) })
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'view', slug: slug }) })
       .then(function (r) { return r.ok ? r.json() : null; }).then(function (p) { if (p) start(p); }).catch(function () { /* the site works without us */ });
   }
   if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
