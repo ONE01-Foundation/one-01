@@ -18,15 +18,22 @@ import { useOne01PlatformStore } from '../../stores/one01PlatformStore';
 import { PongGame } from './PongGame';
 import { Merge2048 } from './Merge2048';
 import { ShowEpisode } from './ShowEpisode';
+import { SniperGame, StrikerGame, RacerGame } from './ArcadeGames';
 import { ExitIcon } from './brand';
 
 export type PlayKind = 'game' | 'show';
 
+// racing games all run on the one lane-dodge engine (themed by the item)
+const RACERS = ['racer', 'drift', 'speedway', 'kart'];
+
 export function MiniPlayer({ kind, th, item, onClose }: { kind: PlayKind; th: ShellTheme; item: HomeItem; onClose: () => void }) {
   if (kind === 'game') {
-    // Pong is a REAL two-computer match (Supabase Realtime); 2048 is a full puzzle game.
+    // real, fully-playable games (the rest fall back to the quick reaction match)
     if (item.id === 'pong') return <PongGame th={th} item={item} onClose={onClose} />;
     if (item.id === 'merge') return <Merge2048 th={th} item={item} onClose={onClose} />;
+    if (item.id === 'sniper') return <SniperGame th={th} item={item} onClose={onClose} />;
+    if (item.id === 'striker') return <StrikerGame th={th} item={item} onClose={onClose} />;
+    if (RACERS.includes(item.id)) return <RacerGame th={th} item={item} onClose={onClose} />;
     return <MiniGame th={th} item={item} onClose={onClose} />;
   }
   // Lockdown is a full interactive reality episode; others fall back to the quick bet.
