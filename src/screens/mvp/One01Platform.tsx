@@ -286,7 +286,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const [oneChatOpen, setOneChatOpen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
   const [siteId, setSiteId] = useState<ProductId | null>(null);
-  const [play, setPlay] = useState<{ kind: PlayKind; item: HomeItem } | null>(null);
+  const [play, setPlay] = useState<{ kind: PlayKind; item: HomeItem; themeId?: HomeId } | null>(null);
   const [drawer, setDrawer] = useState<{ kind: DrawerKind } | null>(null);
   const [ventureId, setVentureId] = useState<string | null>(null);
   const [manageId, setManageId] = useState<ProductId | null>(null);
@@ -560,8 +560,9 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       if (it.product) openProduct(it.product);
       else { const app = ECOSYSTEM_APPS.find((a) => a.id === it.id); if (app) setExternalApp(app); }
     } else if (detail.kind === 'game' || detail.kind === 'show') {
+      // keep the launching product's theme (a show opened from a themed detail stays in its colours)
+      setPlay({ kind: detail.kind, item: it, themeId: detail.themeId });
       setDetail(null);
-      setPlay({ kind: detail.kind, item: it });
     } else if (detail.kind === 'market') {
       // pay from the product's OWN wallet (a Winzi skin comes out of the Winzi wallet);
       // a plain Market listing (no themeId) pays from the main ONE01 wallet
@@ -627,14 +628,6 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     onOpenItem: (item) => { openDetail(homeCfg.layout === 'rows' ? 'project' : mainCardKind, item); },
   };
 
-  if (play) {
-    return (
-      <>
-        <StatusBar barStyle="light-content" />
-        <MiniPlayer kind={play.kind} th={th} item={play.item} onClose={() => setPlay(null)} />
-      </>
-    );
-  }
 
   // keep the ref pointing at this render's live closures so the stable homeHandlers
   // (passed to every memoized pane) always call through to the current state setters
@@ -745,6 +738,16 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
           A chat-pulled item carries a themeId so it renders in its SOURCE product's theme. */}
       {detail && (
         <DetailOverlay th={detail.themeId ? shellTheme(detail.themeId, appearance) : th} wide={wide} kind={detail.kind} item={detail.item} topInset={insets.top} onBack={() => setDetail(null)} onPrimary={detailPrimary} onManage={(pid) => setManageId(pid)} onOpenSite={(pid) => setSiteId(pid)} onToast={showToast} />
+      )}
+
+      {/* a game / show plays as a FULL-SCREEN overlay on top of the home — the home pager stays
+          mounted underneath, so closing it returns you exactly where you launched from (no remount,
+          no page reset, no leftover artifacts). */}
+      {play && (
+        <>
+          <StatusBar barStyle="light-content" />
+          <MiniPlayer kind={play.kind} th={play.themeId ? shellTheme(play.themeId, appearance) : th} item={play.item} onClose={() => setPlay(null)} />
+        </>
       )}
 
       {/* desktop: keep the product's top nav floating ABOVE the open drawer/detail page (those
