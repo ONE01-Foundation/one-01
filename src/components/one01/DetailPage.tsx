@@ -498,6 +498,8 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, onOpen
   // a product's OWN app page (Winzi/MixStar/ONE… opened from ONE01) gets category tabs
   const isProductApp = kind === 'project' && !!item.product && !isToken;
   const [ptab, setPtab] = useState('info');
+  // your running record for a game/show (surfaced under the stat strip)
+  const record = useOne01PlatformStore((s) => s.playRecords[item.id]);
   const showInfo = !isProductApp || ptab === 'info';
   const showFinanceTab = !isProductApp || ptab === 'finance';
   const seed = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; };
@@ -648,6 +650,18 @@ export function DetailPage({ th, kind, item, onBack, onPrimary, onManage, onOpen
             </View>
           ))}
         </View>
+
+        {/* your record — the flagship game/show remembers you */}
+        {bigHero && record && record.plays > 0 && (
+          <View style={[styles.record, { borderColor: accent + '55', backgroundColor: accent + '14' }]}>
+            <Text style={[styles.recordKey, { color: accent }]}>YOUR RECORD</Text>
+            <View style={styles.recordRow}>
+              <View style={styles.recordCell}><Text style={[styles.recordNum, { color: th.text }]}>{record.plays}</Text><Text style={[styles.recordLbl, { color: th.muted }]}>{kind === 'game' ? 'plays' : 'episodes'}</Text></View>
+              <View style={styles.recordCell}><Text style={[styles.recordNum, { color: th.text }]}>{kind === 'game' ? record.best : `${record.best}/3`}</Text><Text style={[styles.recordLbl, { color: th.muted }]}>{kind === 'game' ? 'best tile' : 'best calls'}</Text></View>
+              <View style={styles.recordCell}><Text style={[styles.recordNum, { color: th.text }]}>{record.wins}</Text><Text style={[styles.recordLbl, { color: th.muted }]}>{kind === 'game' ? 'cash-outs' : 'wins'}</Text></View>
+            </View>
+          </View>
+        )}
 
         {/* links — a product's outward presence (website + socials), like a profile's link row */}
         {kind === 'project' && item.product && (
@@ -881,6 +895,12 @@ const styles = StyleSheet.create({
   stat: { flex: 1, alignItems: 'center', gap: 4, paddingHorizontal: 4 },
   statV: { fontSize: 15, fontWeight: '800' },
   statL: { fontSize: 10, fontWeight: '700', letterSpacing: 0.4 },
+  record: { marginHorizontal: 18, marginTop: 16, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 13, paddingHorizontal: 16 },
+  recordKey: { fontSize: 10.5, fontWeight: '900', letterSpacing: 0.8 },
+  recordRow: { flexDirection: 'row', marginTop: 10 },
+  recordCell: { flex: 1, alignItems: 'center', gap: 3 },
+  recordNum: { fontSize: 20, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  recordLbl: { fontSize: 11, fontWeight: '700' },
 
   statLine: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },
   statLineLbl: { fontSize: 13.5, fontWeight: '600' },

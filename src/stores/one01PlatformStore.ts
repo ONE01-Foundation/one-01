@@ -217,6 +217,9 @@ interface One01PlatformState {
   contributions: Record<string, { by: string; text: string; ts: number }[]>;
   /** Add-ons installed per product/venture (entityId → addon ids). */
   productAddons: Record<string, string[]>;
+  /** Your running record per game/show (item id → plays / best / wins). Makes the flagship
+      experiences remember you — surfaced on their detail pages. */
+  playRecords: Record<string, { plays: number; best: number; wins: number; ts: number }>;
   /** Show ONE's living figure (the draggable floating orb) across the shells. Off by default. */
   showOrb: boolean;
   /** ONE01 shell appearance (products keep their own dark theme). */
@@ -295,6 +298,8 @@ interface One01PlatformState {
   addToInventory: (item: { id: string; title: string; subtitle?: string; emoji?: string; bg?: [string, string] }) => void;
   /** Add a chidush (novel insight) to a Sodex knowledge card — the "teach" side. */
   addChidush: (topicId: string, text: string) => void;
+  /** Record a finished game/show run (plays++, best = max, wins += win). */
+  notePlay: (id: string, patch: { score?: number; win?: boolean }) => void;
   /** Install an add-on onto a product/venture. */
   installAddon: (entityId: string, addonId: string) => void;
   /** Remove an add-on from a product/venture. */
@@ -382,6 +387,7 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
       inventory: [],
       contributions: {},
       productAddons: {},
+      playRecords: {},
       showOrb: false,
       appearance: 'light',
       lang: 'en',
@@ -635,6 +641,12 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
           return { contributions: { ...s.contributions, [topicId]: [{ by, text: t, ts: Date.now() }, ...prev].slice(0, 20) } };
         }),
 
+      notePlay: (id, { score = 0, win = false }) =>
+        set((s) => {
+          const cur = s.playRecords[id] ?? { plays: 0, best: 0, wins: 0, ts: 0 };
+          return { playRecords: { ...s.playRecords, [id]: { plays: cur.plays + 1, best: Math.max(cur.best, score), wins: cur.wins + (win ? 1 : 0), ts: Date.now() } } };
+        }),
+
       installAddon: (entityId, addonId) =>
         set((s) => {
           const owned = s.productAddons[entityId] ?? [];
@@ -649,7 +661,7 @@ export const useOne01PlatformStore = create<One01PlatformState>()(
           return { productAddons: { ...s.productAddons, [entityId]: owned.filter((a) => a !== addonId) } };
         }),
 
-      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, appBalances: { ...APP_SEED_BALANCES }, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, bannerSlides: {}, inventory: [], contributions: {}, productAddons: {}, showOrb: false, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
+      resetDemo: () => set({ entered: false, onboarded: [], balance: START_BALANCE, appBalances: { ...APP_SEED_BALANCES }, transactions: [], positions: {}, creations: [], ventures: [], ventureKits: {}, bannerSlides: {}, inventory: [], contributions: {}, productAddons: {}, playRecords: {}, showOrb: false, notifsSeenAt: 0, follows: {}, avatarUri: null, displayName: null, handle: null, email: null, authMethod: null, rewardStreak: 0, lastClaimDay: null, claimedQuests: [] }),
     }),
     { name: 'one01_platform_v1', version: 1, storage: createJSONStorage(() => platStorage) },
   ),

@@ -126,6 +126,7 @@ export function Merge2048({ th, item, onClose }: { th: ShellTheme; item: HomeIte
   const balance = useOne01PlatformStore((s) => s.balance);
   const credit = useOne01PlatformStore((s) => s.credit);
   const debit = useOne01PlatformStore((s) => s.debit);
+  const notePlay = useOne01PlatformStore((s) => s.notePlay);
 
   const board = Math.min(width - 36, 400);
   const GAP = 10;
@@ -147,6 +148,14 @@ export function Merge2048({ th, item, onClose }: { th: ShellTheme; item: HomeIte
   const top = useMemo(() => tiles.reduce((m, t) => Math.max(m, t.val), 0), [tiles]);
   const pot = stake > 0 ? Math.round(stake * potMult(top)) : 0;
   const goal = NEXT_GOAL[top] ?? TARGET;
+
+  // remember this run once it ends (best = top tile; a win = jackpot or a profitable cash-out)
+  const noted = useRef(false);
+  useEffect(() => {
+    if (phase === 'stake' || phase === 'play') { noted.current = false; return; }
+    if (!noted.current) { noted.current = true; notePlay('merge', { score: top, win: won || banked > 0 }); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
 
   const makePos = (t: Tile, pop: boolean) => {
     posRef.current.set(t.id, new Animated.ValueXY(cellXY(t.r, t.c)));

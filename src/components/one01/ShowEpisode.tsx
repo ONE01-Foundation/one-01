@@ -55,6 +55,7 @@ export function ShowEpisode({ th, item, onClose }: { th: ShellTheme; item: HomeI
   const balance = useOne01PlatformStore((s) => s.balance);
   const credit = useOne01PlatformStore((s) => s.credit);
   const debit = useOne01PlatformStore((s) => s.debit);
+  const notePlay = useOne01PlatformStore((s) => s.notePlay);
 
   const [cast, setCast] = useState<C[]>(() => norm(CAST0));
   const [phase, setPhase] = useState<'intro' | 'challenge' | 'predict' | 'live' | 'reveal' | 'finaleP' | 'finaleLive' | 'crown'>('intro');
@@ -74,6 +75,14 @@ export function ShowEpisode({ th, item, onClose }: { th: ShellTheme; item: HomeI
 
   // the room drifts during 'live'; resolve from the freshest values via a ref
   const castRef = useRef(cast); castRef.current = cast;
+
+  // remember the episode once it crowns (best = vote-offs called; a win = backed the winner)
+  const noted = useRef(false);
+  useEffect(() => {
+    if (phase === 'intro') { noted.current = false; return; }
+    if (phase === 'crown' && !noted.current) { noted.current = true; notePlay('lockdown', { score: calls, win: lastHit }); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
 
   const immuneId = useMemo(() => {
     if (phase === 'intro' || round >= ROUNDS.length) return null;
