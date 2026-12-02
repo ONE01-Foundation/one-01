@@ -235,7 +235,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // across swipes; the ref carries the live closures, re-pointed each render below.
   const handlersRef = useRef<HomeHandlers>(null as unknown as HomeHandlers);
   const homeHandlers = useMemo<HomeHandlers>(() => ({
-    onOpen: (k, i) => handlersRef.current.onOpen(k, i),
+    onOpen: (k, i, themeId) => handlersRef.current.onOpen(k, i, themeId),
     onOpenDrawer: (k) => handlersRef.current.onOpenDrawer(k),
     onOpenBanner: (s) => handlersRef.current.onOpenBanner(s),
     onOpenSearch: () => handlersRef.current.onOpenSearch(),
@@ -262,6 +262,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const markOnboarded = useOne01PlatformStore((s) => s.markOnboarded);
   const debit = useOne01PlatformStore((s) => s.debit);
   const addToInventory = useOne01PlatformStore((s) => s.addToInventory);
+  const withdrawApp = useOne01PlatformStore((s) => s.withdrawApp);
   const publishCreation = useOne01PlatformStore((s) => s.publishCreation);
   const markNotifsSeen = useOne01PlatformStore((s) => s.markNotifsSeen);
   const openProfile = () => {
@@ -559,7 +560,17 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       setDetail(null);
       setPlay({ kind: detail.kind, item: it });
     } else if (detail.kind === 'market') {
-      if (buyPillar(it.priceLabel ?? '', it.title, 'market')) { addToInventory({ id: it.id, title: it.title, subtitle: it.subtitle, emoji: it.emoji, bg: it.bg }); setDetail(null); }
+      // pay from the product's OWN wallet (a Winzi skin comes out of the Winzi wallet);
+      // a plain Market listing (no themeId) pays from the main ONE01 wallet
+      const wallet = (detail.themeId as string | undefined) ?? 'one01';
+      const n = parseInt((it.priceLabel ?? '').replace(/[^0-9]/g, ''), 10) || 0;
+      const bought = n === 0 || withdrawApp(wallet, n, `Bought · ${it.title}`);
+      if (bought) {
+        haptic.success();
+        addToInventory({ id: it.id, title: it.title, subtitle: it.subtitle, emoji: it.emoji, bg: it.bg });
+        showToast(n === 0 ? `Added “${it.title}”` : `Got “${it.title}”  ·  −⟡${n}`);
+        setDetail(null);
+      } else { haptic.warning(); showToast('Not enough credits'); }
     } else {
       haptic.success(); // process: Continue
     }
@@ -1132,7 +1143,7 @@ function FloatingOrb({ th, color, width, height, topInset, bottomInset, wide, on
  *  identity never changes (useMemo [] + a ref for the live closures), React.memo
  *  on HomePane holds across swipes — panes never re-render, so sliding is free. */
 type HomeHandlers = {
-  onOpen: (kind: DetailKind, item: HomeItem) => void;
+  onOpen: (kind: DetailKind, item: HomeItem, themeId?: HomeId) => void;
   onOpenDrawer: (kind: DrawerKind) => void;
   onOpenBanner: (slide: ShellHero) => void;
   onOpenSearch: () => void;
@@ -1404,7 +1415,7 @@ function Shelf({ th, gap = 12, children }: { th: ShellTheme; gap?: number; child
   );
 }
 
-function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpenBanner, onOpenSearch, onOpenVenture, lang, vScrollRef, onVScroll }: { th: ShellTheme; wide: boolean; topPad: number; bottomPad: number; onOpen: (kind: DetailKind, item: HomeItem) => void; onOpenDrawer: (k: DrawerKind) => void; onOpenBanner: (s: ShellHero) => void; onOpenSearch: () => void; onOpenVenture?: (id: string) => void; lang: Lang; vScrollRef?: (r: React.ComponentRef<typeof ScrollView> | null) => void; onVScroll?: (y: number) => void }) {
+function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpenBanner, onOpenSearch, onOpenVenture, lang, vScrollRef, onVScroll }: { th: ShellTheme; wide: boolean; topPad: number; bottomPad: number; onOpen: (kind: DetailKind, item: HomeItem, themeId?: HomeId) => void; onOpenDrawer: (k: DrawerKind) => void; onOpenBanner: (s: ShellHero) => void; onOpenSearch: () => void; onOpenVenture?: (id: string) => void; lang: Lang; vScrollRef?: (r: React.ComponentRef<typeof ScrollView> | null) => void; onVScroll?: (y: number) => void }) {
   const home = HOME[th.homeId];
   const extras = HOME_EXTRAS[th.homeId];
   // a product's News Banner add-on (managed in ONE01) overrides the default slides, live
@@ -1617,7 +1628,7 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
         )}
 
         {/* per-product drawers: store · people · events · stats · live feed */}
-        {extras && <HomeDrawers th={th} extras={extras} cat={cat} wide={wide} onOpenDrawer={onOpenDrawer} onOpenShop={(it) => onOpen('market', it)} lang={lang} />}
+        {extras && <HomeDrawers th={th} extras={extras} cat={cat} wide={wide} onOpenDrawer={onOpenDrawer} onOpenShop={(it) => onOpen('market', it, th.homeId)} lang={lang} />}
       </View>
     </ScrollView>
   );
