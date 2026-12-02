@@ -177,6 +177,10 @@
     var a = el('a', '', 'נציג כזה לעסק שלך');
     a.href = '/biz';
     f.appendChild(a);
+    [['/net/', 'הרשת'], ['/privacy/', 'מה נשמר']].forEach(function (x) {
+      f.appendChild(document.createTextNode(' · '));
+      var l = el('a', '', x[1]); l.href = x[0]; f.appendChild(l);
+    });
     if (p.demo) {
       $('demo').hidden = false;
       $('demo').textContent = 'הדגמה שהוכנה עבור ' + p.name + '. זה לא ערוץ רשמי של העסק, והפרטים כאן לא אושרו על ידו.';

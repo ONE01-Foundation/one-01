@@ -5,9 +5,10 @@ import { haptic } from '../../utils/haptics';
 import { rep, repLink, prettyPhone, RepError, type RepConversation, type RepHome, type RepMessage, type RepProfile, type RepQuestion } from '../../services/rep';
 import { useBizStore, type ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
+import { Alerts, NetworkTab, Plan, useOwnerNet } from './Network';
 import { Action, ago, B, CopyAction, Face, Facts, Field, H, Oops, Panel, Small, Tick } from './kit';
 
-type Tab = 'wait' | 'talks' | 'know' | 'share';
+type Tab = 'wait' | 'talks' | 'know' | 'net' | 'share';
 type Go = <R>(body: Record<string, unknown>) => Promise<R | null>;
 
 export const expired = (p: RepProfile) => new Date(p.plan_until).getTime() < Date.now();
@@ -27,6 +28,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
   const [open, setOpen] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const live = useRef(true);
+  const own = useOwnerNet(me);
 
   const load = useCallback(async () => {
     try {
@@ -69,7 +71,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
   const leads = home.conversations.filter((c) => c.status === 'lead');
   const waiting = leads.length + home.questions.length;
   const talk = home.conversations.find((c) => c.id === open);
-  const tabs: [Tab, string][] = [['wait', waiting ? `מחכה לי (${waiting})` : 'מחכה לי'], ['talks', 'שיחות'], ['know', 'ידע'], ['share', 'שיתוף']];
+  const tabs: [Tab, string][] = [['wait', waiting ? `מחכה לי (${waiting})` : 'מחכה לי'], ['talks', 'שיחות'], ['know', 'ידע'], ['net', 'רשת'], ['share', 'שיתוף']];
 
   return (
     <View style={{ gap: 16 }}>
@@ -85,7 +87,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
       <View accessibilityRole="tablist" style={{ flexDirection: 'row', flexWrap: 'wrap', borderBottomWidth: 1, borderBottomColor: B.line }}>
         {tabs.map(([k, label]) => (
           <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => { haptic.select(); setTab(k); setOpen(null); }}
-            style={{ paddingHorizontal: 10, minHeight: 46, justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: tab === k ? B.green : 'transparent' }}>
+            style={{ paddingHorizontal: 9, minHeight: 46, justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: tab === k ? B.green : 'transparent' }}>
             <T w={tab === k ? '500' : '400'} style={{ color: tab === k ? B.green : B.soft, fontSize: 16 }}>{label}</T>
           </Pressable>
         ))}
@@ -96,6 +98,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
         <Talk key={talk.id} c={talk} p={p} go={go} onClose={() => setOpen(null)} />
       ) : tab === 'wait' ? (
         <View style={{ gap: 12 }}>
+          <Alerts compact who={{ slug: me.slug, key: me.key }} count={own.data?.devices} onChange={() => { void own.load(); }} />
           {waiting === 0 && <Panel><H size={18}>אין כלום שמחכה לך</H><Small>כשלקוח ישאל משהו שהנציג לא יודע, או ירצה להתקדם, זה יופיע כאן.</Small></Panel>}
           {home.questions.map((q) => <Ask key={q.id} q={q} go={go} onOpen={q.conversation_id ? () => setOpen(q.conversation_id) : undefined} />)}
           {leads.map((c) => <Lead key={c.id} c={c} p={p} go={go} onOpen={() => setOpen(c.id)} />)}
@@ -117,8 +120,10 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
         </View>
       ) : tab === 'know' ? (
         <Know key={p.facts.length} p={p} go={go} />
+      ) : tab === 'net' ? (
+        <NetworkTab p={p} me={me} data={own.data} err={own.err} load={own.load} />
       ) : (
-        <Share p={p} me={me} go={go} onGone={onBack} />
+        <Share p={p} me={me} go={go} own={own} onGone={onBack} />
       )}
     </View>
   );
@@ -223,13 +228,12 @@ function Know({ p, go }: { p: RepProfile; go: Go }) {
   );
 }
 
-function Share({ p, me, go, onGone }: { p: RepProfile; me: ManagedRep; go: Go; onGone: () => void }) {
+function Share({ p, me, go, own, onGone }: { p: RepProfile; me: ManagedRep; go: Go; own: ReturnType<typeof useOwnerNet>; onGone: () => void }) {
   const drop = useBizStore((s) => s.drop);
   const link = repLink(p.slug);
   const [phone, setPhone] = useState(prettyPhone(p.phone));
   const [ok, setOk] = useState(false);
   const [sure, setSure] = useState(false);
-  const until = new Date(p.plan_until).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
   return (
     <View style={{ gap: 14 }}>
       <Panel style={{ gap: 10 }}>
@@ -259,10 +263,8 @@ function Share({ p, me, go, onGone }: { p: RepProfile; me: ManagedRep; go: Go; o
           </View>
         </Panel>
       )}
-      <Panel style={{ gap: 10 }}>
-        <H size={17}>{expired(p) ? 'הניסיון הסתיים' : 'ניסיון ללא עלות'}</H>
-        <Small>{expired(p) ? `הסתיים ב-${until}. הנציג לא עונה, והמידע שמור.` : `הנציג פעיל עד ${until}. אין צורך בכרטיס אשראי.`}</Small>
-      </Panel>
+      <Plan p={p} me={me} data={own.data} load={own.load} />
+      <Alerts who={{ slug: me.slug, key: me.key }} count={own.data?.devices} onChange={() => { void own.load(); }} />
       <Panel style={{ gap: 10 }}>
         <H size={17}>קוד הניהול</H>
         <Small>לפתיחת הקונסולה במכשיר נוסף, או להעברת הנציג לבעל העסק. מי שמחזיק בו מנהל הכול.</Small>

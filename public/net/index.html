@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>הרשת של ONE</title>
+<meta name="description" content="שאלה אחת, וכל הנציגים בתחום עונים. או רצון אחד, ועסקים מגישים הצעות.">
+<meta property="og:title" content="הרשת של ONE">
+<meta property="og:description" content="במקום לייקים: כמה אנשים רוצים את זה.">
+<meta name="theme-color" content="#EEF2F4">
+<link rel="icon" href="/favicon.ico">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap">
+<style>
+  /* Two ways in: ask every representative in a field at once, or post a want and let offers come. Voices are drawn as small ONE faces. */
+  :root{--green:#0B6B4F;--wash:#E1F0EA;--ink:#16212B;--soft:#56636F;--line:#DDE3E8;--ground:#EEF2F4;--paper:#fff;--red:#A63A2B}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--ground);color:var(--ink);font:400 17px/1.5 Rubik,"Segoe UI",system-ui,sans-serif}
+  .app{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 18px) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 40px) max(16px,env(safe-area-inset-left,0px))}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px}
+  .face{border-radius:50%;background:var(--c,var(--green));display:inline-flex;align-items:center;justify-content:center;gap:17%;flex:none;width:var(--s,36px);height:var(--s,36px)}
+  .face::before,.face::after{content:"";width:13%;height:22%;border-radius:40%;background:#fff}
+  h1{font-size:30px;line-height:1.25;font-weight:600;margin:22px 0 0;text-wrap:balance}
+  .tabs{display:flex;gap:4px;margin:20px 0 18px;border-bottom:1px solid var(--line)}
+  button{font:inherit;cursor:pointer;color:inherit}
+  .tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 12px;min-height:46px;color:var(--soft)}
+  .tabs button[aria-selected=true]{border-color:var(--green);color:var(--green);font-weight:500}
+  .panel,.card{background:var(--paper);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+  label{font-weight:500;font-size:15px;display:block}
+  textarea,input{font:inherit;color:inherit;width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 14px;background:var(--paper);margin-top:4px}
+  textarea{min-height:92px;resize:vertical}
+  ::placeholder{color:#6C7985}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chips button{min-height:44px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--paper);font-size:16px}
+  .chips button[aria-pressed=true]{border-color:var(--green);background:var(--wash);color:var(--green);font-weight:500}
+  .strip{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding:2px 16px}
+  .strip::-webkit-scrollbar{display:none}
+  .strip button{flex:none}
+  .main{background:var(--green);color:#fff;border:0;border-radius:12px;min-height:50px;padding:10px 18px;font-weight:500}
+  .main:disabled{opacity:.45;cursor:default}
+  .side{background:var(--paper);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:10px 16px;font-weight:500}
+  .text{background:none;border:0;color:var(--green);font-weight:500;min-height:44px;padding:6px 4px}
+  .quiet{color:var(--soft);font-size:15px;margin:0}
+  .list{display:flex;flex-direction:column;gap:12px;margin-top:16px}
+  .want{font-size:21px;line-height:1.4;font-weight:500;margin:0;overflow-wrap:anywhere}
+  .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+  .faces{display:flex;padding-inline-start:6px}
+  .faces .face{--s:26px;margin-inline-start:-6px;box-shadow:0 0 0 2px var(--paper)}
+  .offer{border-top:1px solid var(--line);padding-top:12px;display:flex;gap:10px;align-items:flex-start}
+  .offer .face{--s:34px}
+  .offer p{margin:0;overflow-wrap:anywhere}
+  .offer a,.card a{color:var(--green);font-weight:500}
+  .err{background:#FBE9E6;color:var(--red);border-radius:12px;padding:12px;font-size:15px}
+  .dots{color:var(--soft)}
+  footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--line);font-size:14px;color:var(--soft);display:flex;gap:18px;flex-wrap:wrap}
+  footer a{color:inherit}
+  :focus-visible{outline:3px solid #0B6B4F66;outline-offset:2px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="brand"><span class="face" aria-hidden="true"></span>הרשת של ONE</div>
+  <h1 id="title">שאלה אחת, וכל הנציגים בתחום עונים</h1>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-ask" aria-selected="true">לשאול את כולם</button>
+    <button role="tab" id="t-wants" aria-selected="false">רצונות</button>
+    <button role="tab" id="t-mine" aria-selected="false" hidden>שלי</button>
+  </div>
+
+  <section id="ask">
+    <form class="panel" id="ask-form">
+      <div><label for="q">מה לשאול</label><textarea id="q" maxlength="300" placeholder="כמה עולה שיעור ניסיון, ומתי פתוח בשישי?"></textarea></div>
+      <div><label>באיזה תחום</label><div class="chips" data-cats="ask" style="margin-top:6px"></div></div>
+      <p class="quiet" id="ask-note">השאלה נשלחת לעסקים שבתחום. כל אחד עונה רק ממה שאישר.</p>
+      <button class="main" id="ask-go" disabled>לשאול</button>
+    </form>
+    <div class="list" id="answers" aria-live="polite"></div>
+  </section>
+
+  <section id="wants" hidden>
+    <button class="main" id="post-open" style="width:100%;margin-bottom:16px">מה חסר לך?</button>
+    <form class="panel" id="post-form" style="margin-bottom:16px" hidden>
+      <div><label for="w">מה חסר לך</label><textarea id="w" maxlength="280" placeholder="מישהו שיתקן ברז דולף עוד השבוע"></textarea></div>
+      <div><label for="area">איפה (לא חובה)</label><input id="area" maxlength="40" placeholder="חיפה"></div>
+      <div><label>תחום</label><div class="chips" data-cats="post" style="margin-top:6px"></div></div>
+      <p class="quiet">מתפרסם בלי שם. טלפונים, מיילים וקישורים מוסרים. מוצג 30 יום.</p>
+      <button class="main" id="post-go" disabled>לפרסם את הרצון</button>
+      <div class="err" id="post-err" role="alert" hidden></div>
+    </form>
+    <div class="chips strip" data-cats="feed"></div>
+    <div class="list" id="feed"></div>
+    <button class="side" id="more" style="margin-top:12px;width:100%" hidden>עוד</button>
+  </section>
+
+  <section id="mine" hidden><div class="list" id="mine-list" style="margin-top:0"></div></section>
+
+  <footer><a href="/biz">נציג לעסק שלי</a><a href="/privacy/">מה נשמר ואיפה</a></footer>
+</div>
+<script>
+(function () {
+  var BASE = 'https://dkkxecnfqkcpjjapbesy.supabase.co/functions/v1/', REGION = '?forceFunctionRegion=ap-southeast-2';
+  var PK = 'sb_publishable_gDnOUz82cx0AflfmFoTL5A_SNbWeasq'; // public by design
+  var CATS = { fitness: 'כושר ותנועה', beauty: 'יופי וטיפוח', home: 'בית ושיפוצים', auto: 'רכב', learn: 'שיעורים ולימודים', health: 'בריאות וטיפול', food: 'אוכל ואירועים', digital: 'עיצוב ודיגיטל', law: 'משפט וכספים', other: 'אחר' };
+  var ERR = { slow_down: 'יותר מדי פעולות בזמן קצר. אפשר לנסות שוב מאוחר יותר.', too_short: 'צריך עוד כמה מילים.', not_allowed: 'אי אפשר לפרסם את הטקסט הזה.', inactive: 'הנציג הזה לא פעיל כרגע.' };
+  var $ = function (id) { return document.getElementById(id); };
+  var mem = {};
+  function get(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return mem[k] || d; } }
+  function set(k, v) { mem[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  var device = get('one_net_device', '');
+  if (!device) { device = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (x) { return x.toString(16).padStart(2, '0'); }).join(''); set('one_net_device', device); }
+
+  function call(fn, body) {
+    return fetch(BASE + fn + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: PK, Authorization: 'Bearer ' + PK }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'server'); return d; }); });
+  }
+  function why(e) { return ERR[e.message] || 'משהו לא עבד. כדאי לבדוק את החיבור ולנסות שוב.'; }
+  function el(tag, cls, txt) { var n = document.createElement(tag); if (cls) n.className = cls; if (txt !== undefined) n.textContent = txt; return n; }
+  function face(color) { var f = el('span', 'face'); f.setAttribute('aria-hidden', 'true'); if (color) f.style.setProperty('--c', color); return f; }
+  function link(href, txt) { var a = el('a', '', txt); a.href = href; return a; }
+  function ago(iso) {
+    var m = Math.floor((Date.now() - new Date(iso)) / 60000);
+    if (m < 60) return m < 2 ? 'עכשיו' : 'לפני ' + m + ' דק׳';
+    if (m < 1440) return 'לפני ' + Math.floor(m / 60) + ' שע׳';
+    var d = Math.floor(m / 1440); return d === 1 ? 'אתמול' : 'לפני ' + d + ' ימים';
+  }
+
+  /* category chips */
+  var pick = { ask: null, post: 'other', feed: null };
+  document.querySelectorAll('[data-cats]').forEach(function (box) {
+    var k = box.dataset.cats, all = Object.entries(CATS);
+    if (k === 'feed') all = [['', 'הכול']].concat(all);
+    all.forEach(function (c) {
+      var b = el('button', '', c[1]); b.type = 'button';
+      b.setAttribute('aria-pressed', String((pick[k] || '') === c[0]));
+      b.onclick = function () {
+        pick[k] = c[0] || null;
+        box.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+        if (k === 'feed') feed(true);
+        if (k === 'ask') whoIsThere();
+        ready();
+      };
+      box.appendChild(b);
+    });
+  });
+  function ready() { $('ask-go').disabled = asking || !pick.ask || !there.length || $('q').value.trim().length < 3; $('post-go').disabled = posting || $('w').value.trim().length < 8; }
+  $('q').oninput = ready; $('w').oninput = ready;
+
+  /* ask everyone */
+  var there = [], asking = false, posting = false;
+  function whoIsThere() {
+    there = []; $('ask-note').textContent = 'בודק מי בתחום…';
+    var c = pick.ask;
+    call('net', { action: 'list', category: c }).then(function (d) {
+      if (c !== pick.ask) return;
+      there = d.reps.slice(0, 6);
+      $('ask-note').textContent = !there.length ? 'עוד אין נציגים בתחום הזה. אפשר לפרסם רצון, והעסקים הראשונים שיצטרפו יראו אותו.'
+        : (there.length === 1 ? 'נציג אחד יענה' : there.length + ' נציגים יענו') + ', כל אחד רק ממה שהעסק אישר.';
+      ready();
+    }).catch(function (e) { $('ask-note').textContent = why(e); });
+  }
+  $('ask-form').onsubmit = function (e) {
+    e.preventDefault();
+    var q = $('q').value.trim();
+    if (asking || !there.length || q.length < 3) return;
+    asking = true; ready(); $('answers').replaceChildren(); document.activeElement.blur();
+    setTimeout(function () { $('answers').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }, 60);
+    Promise.all(there.map(function (r) {
+      var card = el('div', 'card'), top = el('div', 'row'), f = face(r.accent), body = el('p', 'dots', 'עונה…');
+      top.appendChild(f); top.appendChild(el('strong', '', r.name)); if (r.area) top.appendChild(el('span', 'quiet', r.area));
+      body.style.margin = 0; card.appendChild(top); card.appendChild(body); $('answers').appendChild(card);
+      var k = 'one_rep_' + r.slug, token;
+      try { token = localStorage.getItem(k) || undefined; } catch (x) { /* fine */ }
+      return call('rep', { action: 'say', slug: r.slug, token: token, text: q }).then(function (d) {
+        body.className = ''; body.textContent = d.reply;
+        try { localStorage.setItem(k, d.token); } catch (x) { /* fine */ }
+        card.appendChild(link('/r/?' + r.slug, 'להמשיך לדבר'));
+      }).catch(function (x) { body.className = 'quiet'; body.textContent = why(x); });
+    })).then(function () { asking = false; ready(); });
+  };
+
+  /* wants */
+  function wantCard(w, mineToken) {
+    var card = el('article', 'card'), voiced = get('one_net_voiced', []);
+    card.appendChild(el('p', 'want', w.text));
+    card.appendChild(el('p', 'quiet', [CATS[w.category] || CATS.other, w.area, ago(w.created_at)].filter(Boolean).join(' · ')));
+    var row = el('div', 'row'), faces = el('span', 'faces'), n = el('strong');
+    function count(v) {
+      faces.replaceChildren(); for (var i = 0; i < Math.min(v, 7); i++) faces.appendChild(face(['#0B6B4F', '#1F4E8C', '#7A3E9D', '#B03A48', '#9A5B13', '#2B2F36', '#0E7C86'][i]));
+      n.textContent = v === 1 ? 'אחד רוצה את זה' : v + ' רוצים את זה';
+    }
+    count(w.voices); row.appendChild(faces); row.appendChild(n); card.appendChild(row);
+    var acts = el('div', 'row');
+    if (mineToken) {
+      if (w.status === 'open') {
+        var c = el('button', 'side', 'מצאתי, לסגור'); c.type = 'button';
+        c.onclick = function () { c.disabled = true; call('net', { action: 'close', token: mineToken }).then(mine); };
+        acts.appendChild(c);
+      } else acts.appendChild(el('span', 'quiet', w.status === 'review' ? 'בבדיקה אחרי דיווחים' : 'סגור'));
+    } else {
+      var did = voiced.indexOf(w.id) > -1, me = el('button', did ? 'side' : 'main', did ? 'גם אני רוצה ✓' : 'גם אני רוצה'); me.type = 'button'; me.disabled = did;
+      me.onclick = function () {
+        me.disabled = true;
+        call('net', { action: 'voice', id: w.id, device: device }).then(function (d) { count(d.voices); me.className = 'side'; me.textContent = 'גם אני רוצה ✓'; set('one_net_voiced', get('one_net_voiced', []).concat(w.id).slice(-500)); })
+          .catch(function (e) { me.disabled = false; me.textContent = why(e); });
+      };
+      acts.appendChild(me);
+    }
+    var sh = el('button', 'side', 'לשתף'); sh.type = 'button';
+    sh.onclick = function () {
+      var u = location.origin + '/net/?w=' + w.id;
+      if (navigator.share) navigator.share({ text: w.text, url: u }).catch(function () { /* cancelled */ });
+      else navigator.clipboard.writeText(u).then(function () { sh.textContent = 'הקישור הועתק'; }).catch(function () { sh.textContent = u; });
+    };
+    acts.appendChild(sh);
+    if (!mineToken) {
+      var rp = el('button', 'text', 'דיווח'); rp.type = 'button'; rp.style.color = 'var(--soft)'; rp.style.fontWeight = 400;
+      rp.onclick = function () {
+        if (rp.dataset.sure) { rp.disabled = true; call('net', { action: 'report', id: w.id, device: device }).then(function () { rp.textContent = 'תודה, דווח'; }).catch(function (e) { rp.textContent = why(e); }); }
+        else { rp.dataset.sure = 1; rp.textContent = 'לדווח שזה לא ראוי?'; }
+      };
+      acts.appendChild(rp);
+    }
+    card.appendChild(acts);
+    w.offers.forEach(function (o) {
+      var d = el('div', 'offer'), b = el('div'); d.appendChild(face(o.accent));
+      b.appendChild(el('strong', '', o.name)); b.appendChild(el('p', '', o.body)); b.appendChild(link('/r/?' + o.slug, 'לדבר עם הנציג'));
+      d.appendChild(b); card.appendChild(d);
+    });
+    if (mineToken && !w.offers.length && w.status === 'open') card.appendChild(el('p', 'quiet', 'עוד אין הצעות. הן יופיעו כאן.'));
+    return card;
+  }
+  var lastId = 0;
+  function feed(fresh) {
+    if (fresh) { lastId = 0; $('feed').replaceChildren(el('p', 'quiet', 'טוען…')); }
+    var c = pick.feed;
+    call('net', { action: 'wants', category: c || undefined, before: lastId || undefined }).then(function (d) {
+      if (c !== pick.feed) return;
+      if (fresh) $('feed').replaceChildren();
+      if (fresh && !d.wants.length) $('feed').appendChild(el('p', 'quiet', 'עוד אין כאן רצונות. הראשון יכול להיות שלך.'));
+      d.wants.forEach(function (w) { lastId = w.id; $('feed').appendChild(wantCard(w)); });
+      $('more').hidden = d.wants.length < 20;
+    }).catch(function (e) { if (fresh) $('feed').replaceChildren(el('p', 'err', why(e))); });
+  }
+  $('post-open').onclick = function () { $('post-open').hidden = true; $('post-form').hidden = false; $('w').focus(); };
+  $('more').onclick = function () { feed(false); };
+  $('post-form').onsubmit = function (e) {
+    e.preventDefault();
+    if (posting || $('w').value.trim().length < 8) return;
+    posting = true; ready(); $('post-err').hidden = true; $('post-go').textContent = 'מפרסם…';
+    call('net', { action: 'post', text: $('w').value, area: $('area').value, category: pick.post }).then(function (d) {
+      set('one_net_mine', [d.token].concat(get('one_net_mine', [])).slice(0, 20));
+      set('one_net_voiced', get('one_net_voiced', []).concat(d.want.id).slice(-500)); // the poster is already counted
+      $('w').value = ''; $('post-form').hidden = true; $('post-open').hidden = false; show('mine');
+    }).catch(function (x) { $('post-err').textContent = why(x); $('post-err').hidden = false; })
+      .then(function () { posting = false; $('post-go').textContent = 'לפרסם את הרצון'; ready(); });
+  };
+  function mine() {
+    var t = get('one_net_mine', []);
+    $('mine-list').replaceChildren(el('p', 'quiet', 'טוען…'));
+    // one call per want keeps each card tied to the token that can close it
+    Promise.all(t.map(function (k) { return call('net', { action: 'mine', tokens: [k] }).then(function (d) { return d.wants.map(function (w) { return wantCard(w, k); }); }); }))
+      .then(function (r) { var c = r.flat(); $('mine-list').replaceChildren.apply($('mine-list'), c.length ? c : [el('p', 'quiet', 'עוד לא פרסמת רצון.')]); })
+      .catch(function (e) { $('mine-list').replaceChildren(el('p', 'err', why(e))); });
+  }
+
+  /* tabs */
+  var TITLE = { ask: 'שאלה אחת, וכל הנציגים בתחום עונים', wants: 'במקום לייקים: כמה אנשים רוצים את זה', mine: 'הרצונות שלי' };
+  function show(k) {
+    ['ask', 'wants', 'mine'].forEach(function (x) { $(x).hidden = x !== k; $('t-' + x).setAttribute('aria-selected', String(x === k)); });
+    $('t-mine').hidden = !get('one_net_mine', []).length;
+    $('title').textContent = TITLE[k];
+    if (k === 'wants') feed(true);
+    if (k === 'mine') mine();
+    scrollTo(0, 0);
+  }
+  ['ask', 'wants', 'mine'].forEach(function (k) { $('t-' + k).onclick = function () { show(k); }; });
+  $('t-mine').hidden = !get('one_net_mine', []).length;
+
+  var one = Number(new URLSearchParams(location.search).get('w'));
+  if (one) {
+    show('wants');
+    call('net', { action: 'wants', id: one }).then(function (d) {
+      if (!d.wants[0]) return;
+      var c = wantCard(d.wants[0]); c.style.outline = '2px solid var(--green)';
+      $('post-open').before(c); c.style.marginBottom = '16px';
+    }).catch(function () { /* the feed below still works */ });
+  } else if (new URLSearchParams(location.search).has('wants')) show('wants');
+})();
+</script>
+</body>
+</html>

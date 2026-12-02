@@ -36,18 +36,26 @@ const MESSAGES: Record<string, string> = {
   wrong_key: 'קוד הניהול לא מתאים לנציג הזה.',
   not_found: 'הנציג לא נמצא. ייתכן שנמחק.',
   ai: 'ה-AI לא ענה. כדאי לנסות שוב.',
+  not_allowed: 'אי אפשר לפרסם את הטקסט הזה ברשת.',
+  not_live: 'הרשת פתוחה לנציגים רשמיים ופעילים.',
+  not_listed: 'כדי להציע צריך קודם להופיע ברשת.',
+  pending: 'כבר יש בקשה שמחכה לאישור.',
+  url: 'הקישור צריך להתחיל ב-https://',
+  push: 'הדפדפן הזה לא נתמך להתראות.',
 };
 export class RepError extends Error {
   constructor(public code: string) { super(MESSAGES[code] ?? 'משהו לא עבד. כדאי לבדוק את החיבור ולנסות שוב.'); }
 }
 
-export async function rep<T>(body: Record<string, unknown>): Promise<T> {
+export const rep = <T>(body: Record<string, unknown>) => call<T>('rep', body);
+
+export async function call<T>(fn: 'rep' | 'net', body: Record<string, unknown>): Promise<T> {
   if (!supabaseService.getClient()) supabaseService.initialize();
   const cfg = supabaseService.getConfig();
   if (!cfg) throw new RepError('server');
   let res: Response;
   try {
-    res = await fetch(`${cfg.url}/functions/v1/rep?forceFunctionRegion=${DB_REGION}`, {
+    res = await fetch(`${cfg.url}/functions/v1/${fn}?forceFunctionRegion=${DB_REGION}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: cfg.anonKey, Authorization: `Bearer ${cfg.anonKey}` },
       body: JSON.stringify(body),

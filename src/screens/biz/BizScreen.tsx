@@ -13,15 +13,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { haptic } from '../../utils/haptics';
 import { applyWebHead } from '../../utils/webHead';
+import { net } from '../../services/net';
 import { rep, repLink, type RepHome } from '../../services/rep';
 import { useBizStore, type ManagedRep } from '../../stores/bizStore';
 import { useMvpStore } from '../../stores/mvpStore';
 import { FontGate } from '../now/fonts';
 import { isWeb, rtlProps, T } from '../now/ui';
+import { Admin } from './Admin';
 import { Build } from './Build';
 import { Console, Pill } from './Console';
 import { Action, B, Face, Field, H, Oops, Panel, Small } from './kit';
 
+const netLink = () => (isWeb && typeof window !== 'undefined' ? window.location.origin : 'https://app.one01.io') + '/net/';
 /** A made-up studio, so anyone can feel it before building their own. */
 const EXAMPLE = 'studio-example';
 
@@ -38,25 +41,35 @@ function Body() {
   const reps = useBizStore((s) => s.reps);
   const [building, setBuilding] = useState(false);
   const [slug, setSlug] = useState<string | null>(null);
+  const operator = useBizStore((s) => s.operator);
+  const [admin, setAdmin] = useState(false);
   const me = reps.find((r) => r.slug === slug);
-  useEffect(() => { applyWebHead(B.ground); }, []);
+  useEffect(() => {
+    applyWebHead(B.ground);
+    if (!isWeb || document.querySelector('link[rel=manifest]')) return;
+    // iPhone allows alerts only for a site installed from a page with a manifest
+    const l = document.createElement('link');
+    l.rel = 'manifest'; l.href = '/biz.webmanifest';
+    document.head.appendChild(l);
+  }, []);
 
   return (
     <View {...rtlProps} style={[{ flex: 1, backgroundColor: B.ground }, isWeb ? null : { direction: 'rtl' }]}>
       <StatusBar style="dark" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <ScrollView key={me?.slug ?? String(building)} keyboardShouldPersistTaps="handled"
+        <ScrollView key={admin ? 'admin' : me?.slug ?? String(building)} keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ width: '100%', maxWidth: 680, alignSelf: 'center', paddingTop: insets.top + 20, paddingBottom: insets.bottom + 48, paddingHorizontal: 18 }}>
-          {me ? <Console me={me} onBack={() => setSlug(null)} />
+          {admin && operator ? <Admin op={operator} onBack={() => setAdmin(false)} /> : me ? <Console me={me} onBack={() => setSlug(null)} />
             : building ? <Build onDone={() => setBuilding(false)} onOpen={(s) => { setBuilding(false); setSlug(s); }} />
-              : <Start reps={reps} onBuild={() => { haptic.press(); setBuilding(true); }} onOpen={setSlug} />}
+              : <Start reps={reps} onBuild={() => { haptic.press(); setBuilding(true); }} onOpen={setSlug} onAdmin={() => setAdmin(true)} />}
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-function Start({ reps, onBuild, onOpen }: { reps: ManagedRep[]; onBuild: () => void; onOpen: (slug: string) => void }) {
+function Start({ reps, onBuild, onOpen, onAdmin }: { reps: ManagedRep[]; onBuild: () => void; onOpen: (slug: string) => void; onAdmin: () => void }) {
+  const operator = useBizStore((s) => s.operator);
   const direct = atBizUrl();
   return (
     <View style={{ gap: 20 }}>
@@ -79,7 +92,9 @@ function Start({ reps, onBuild, onOpen }: { reps: ManagedRep[]; onBuild: () => v
       )}
       <Action label={reps.length === 0 ? 'לבנות נציג, 14 יום ללא עלות' : 'לבנות נציג נוסף'} onPress={onBuild} />
       {reps.length === 0 && <Action kind="side" label="לנסות נציג לדוגמה" onPress={() => { void Linking.openURL(repLink(EXAMPLE)); }} />}
-      <Connect onOpen={onOpen} />
+      <Action kind="side" label="לרשת: לשאול את כולם, ורצונות של אנשים" onPress={() => { void Linking.openURL(netLink()); }} />
+      {!!operator && <Action kind="side" label="ניהול ONE" onPress={onAdmin} />}
+      <Connect onOpen={onOpen} onAdmin={onAdmin} />
       {!direct && (
         <View style={{ flexDirection: 'row', gap: 20, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 8 }}>
           <Action kind="text" label="ל-ONE01 Platform" onPress={() => useMvpStore.getState().setHomeMode('platform')} />
@@ -112,8 +127,9 @@ function RepRow({ r, onOpen }: { r: ManagedRep; onOpen: () => void }) {
   );
 }
 
-function Connect({ onOpen }: { onOpen: (slug: string) => void }) {
+function Connect({ onOpen, onAdmin }: { onOpen: (slug: string) => void; onAdmin: () => void }) {
   const add = useBizStore((s) => s.add);
+  const setOperator = useBizStore((s) => s.setOperator);
   const [on, setOn] = useState(false);
   const [code, setCode] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -122,6 +138,12 @@ function Connect({ onOpen }: { onOpen: (slug: string) => void }) {
     const [slug, key] = code.trim().split('.');
     setErr(null);
     try {
+      if (slug === 'admin') {
+        await net({ action: 'admin', op: key ?? '' });
+        setOperator(key ?? null);
+        onAdmin();
+        return;
+      }
       const h = await rep<RepHome>({ action: 'home', slug: slug ?? '', key: key ?? '' });
       add({ slug, key, name: h.profile.name });
       onOpen(slug);
