@@ -244,6 +244,19 @@ export function SettingsSheet({
           </Group>
 
           {/* ONE — the outbound representative (the new product, standalone). */}
+          <Group title={he ? 'ONE לעסקים' : 'ONE for business'} colors={colors} he={he}>
+            <ActionRow
+              label={he ? 'פתח את ONE לעסקים' : 'Open ONE for business'}
+              onPress={() => {
+                setHomeMode('biz');
+                onClose();
+              }}
+              colors={colors}
+              hint={he ? 'נציג דיגיטלי עם קישור: עונה ללקוחות רק במה שאישרת, ומעביר לידים לוואטסאפ.' : 'A digital representative with a link. Hebrew only for now.'}
+              he={he}
+            />
+          </Group>
+
           <Group title={he ? 'ONE — דבר אחד' : 'ONE — one thing'} colors={colors} he={he}>
             <ActionRow
               label={he ? 'פתח את ONE — דבר אחד' : 'Open ONE — one thing'}

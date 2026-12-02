@@ -876,7 +876,7 @@ export function SettingsPage({ th, close, onScroll, lang }: { th: ShellTheme; cl
   const links = ['Privacy & disclosure', 'Connected accounts', 'Legal', 'Support'];
   // Let the sheet finish its exit (220ms) before the whole Platform unmounts —
   // iOS can strand a Modal that is torn down mid-animation.
-  const switchTo = (mode: 'now' | 'rep') => () => {
+  const switchTo = (mode: 'biz' | 'now' | 'rep') => () => {
     haptic.select();
     close();
     setTimeout(() => useMvpStore.getState().setHomeMode(mode), 280);
@@ -888,7 +888,7 @@ export function SettingsPage({ th, close, onScroll, lang }: { th: ShellTheme; cl
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
         <Text style={[styles.secTitle, { color: th.text }]}>{t('Switch app')}</Text>
         <View style={{ gap: 10 }}>
-          {([['now', 'ONE — one thing', 'Unload everything, get one thing back'], ['rep', 'ONE — representative', 'The new ONE app, in progress']] as const).map(([mode, label, hint]) => (
+          {([['biz', 'ONE for business', 'A representative that answers your customers'], ['now', 'ONE — one thing', 'Unload everything, get one thing back'], ['rep', 'ONE — representative', 'The new ONE app, in progress']] as const).map(([mode, label, hint]) => (
             <Pressable key={mode} onPress={switchTo(mode)} accessibilityRole="button" style={[styles.setRow, { backgroundColor: th.surface, borderColor: th.border }]}>
               <View style={styles.flex}>
                 <Text style={[styles.setLabel, { color: th.text }]}>{t(label)}</Text>

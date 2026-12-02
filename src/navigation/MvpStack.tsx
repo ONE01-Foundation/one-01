@@ -29,6 +29,7 @@ import { One01Studio } from '../screens/mvp/One01Studio';
 import { One01Platform } from '../screens/mvp/One01Platform';
 import { OneRep } from '../screens/one/OneRep';
 import { NowScreen } from '../screens/now/NowScreen';
+import { atBizUrl, BizScreen } from '../screens/biz/BizScreen';
 import { ProfileFocus } from '../screens/mvp/ProfileFocus';
 import { UnitProfileSheet } from '../screens/mvp/UnitProfileSheet';
 import { IdentitySwitchSheet } from '../screens/mvp/IdentitySwitchSheet';
@@ -293,6 +294,12 @@ function HomeWithOverlays() {
   // Winzi / MixStar apps on one set of rails). It is the DEFAULT on web
   // (app.one01.io) and has its own onboarding, so it runs BEFORE the ONE
   // first-run conversation; exiting returns to the classic ONE home.
+  // ONE לעסקים — checked first so /biz works for an owner who has never opened
+  // anything else here.
+  if (homeMode === 'biz' || atBizUrl()) {
+    return <BizScreen />;
+  }
+
   if (homeMode === 'platform') {
     return <One01Platform onExit={() => useMvpStore.getState().setHomeMode('classic')} />;
   }

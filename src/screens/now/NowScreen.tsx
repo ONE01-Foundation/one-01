@@ -18,11 +18,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as Clipboard from 'expo-clipboard';
-import { useFonts } from 'expo-font';
-import { Rubik_300Light } from '@expo-google-fonts/rubik/300Light';
-import { Rubik_400Regular } from '@expo-google-fonts/rubik/400Regular';
-import { Rubik_500Medium } from '@expo-google-fonts/rubik/500Medium';
-import { Rubik_600SemiBold } from '@expo-google-fonts/rubik/600SemiBold';
 import { haptic } from '../../utils/haptics';
 import { applyWebHead } from '../../utils/webHead';
 import { createSpeechRecognizer, isSpeechSupported, type SpeechRecognizer } from '../../utils/speech';
@@ -30,8 +25,9 @@ import { useThemeStore } from '../../stores/themeStore';
 import { useNowStore } from '../../stores/nowStore';
 import { fragments, isOpen, livedDay, nextReturn, pickOne, type SortResult, type Thing } from './core';
 import { shrinkStep, sortPour } from './sort';
+import { FontGate } from './fonts';
 import { Held } from './Held';
-import { Btn, C, CloseIcon, FontsReady, isWeb, Lights, MicIcon, ND, Rise, rtlProps, rtlStyle, Sky, Sun, T, useFace } from './ui';
+import { Btn, C, CloseIcon, isWeb, Lights, MicIcon, ND, Rise, rtlProps, rtlStyle, Sky, Sun, T, useFace } from './ui';
 
 const SUN = 132;
 export const countHe = (n: number) => (n === 1 ? 'דבר אחד' : `${n} דברים`);
@@ -41,12 +37,8 @@ type Scene = Exclude<Ui, 'home'> | 'one' | 'focus' | 'night';
 type Sorted = SortResult & { failed: boolean };
 
 export function NowScreen() {
-  const [loaded, fontError] = useFonts({ Rubik_300Light, Rubik_400Regular, Rubik_500Medium, Rubik_600SemiBold });
   const hydrated = useNowStore((s) => s.hydrated);
-  const [waited, setWaited] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setWaited(true), 1500); return () => clearTimeout(t); }, []);
-  if (!hydrated || !(loaded || fontError || waited)) return <View style={{ flex: 1, backgroundColor: C.clearTop }} />;
-  return <FontsReady.Provider value={loaded}><Stage /></FontsReady.Provider>;
+  return <FontGate ground={C.clearTop} ready={hydrated}><Stage /></FontGate>;
 }
 
 function useClock(everyMs: number): Date {
