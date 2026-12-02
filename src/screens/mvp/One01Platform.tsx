@@ -75,6 +75,7 @@ import { supabaseService, type AuthedUser } from '../../services/supabaseService
 import { DetailPage, type DetailKind } from '../../components/one01/DetailPage';
 import { LivingOrb } from '../../components/one01/LivingOrb';
 import { OneChat } from '../../components/one01/OneChat';
+import { OneWorld } from '../../components/one01/OneWorld';
 import { ProductWebsite } from '../../components/one01/ProductWebsite';
 import { PillRow } from '../../components/one01/PillRow';
 import { ManageSheet } from '../../components/one01/ManageSheet';
@@ -249,6 +250,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
     onToast: (m) => handlersRef.current.onToast(m),
     registerScroll: (hid, ref) => handlersRef.current.registerScroll(hid, ref),
     onVScroll: (y) => handlersRef.current.onVScroll(y),
+    onOpenWorld: () => handlersRef.current.onOpenWorld?.(),
   }), []);
 
   // persisted platform state — onboard once, one live credit balance
@@ -282,6 +284,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const [externalApp, setExternalApp] = useState<EcosystemApp | null>(null);
   const [detail, setDetail] = useState<{ kind: DetailKind; item: HomeItem; themeId?: HomeId } | null>(null);
   const [oneChatOpen, setOneChatOpen] = useState(false);
+  const [worldOpen, setWorldOpen] = useState(false);
   const [siteId, setSiteId] = useState<ProductId | null>(null);
   const [play, setPlay] = useState<{ kind: PlayKind; item: HomeItem } | null>(null);
   const [drawer, setDrawer] = useState<{ kind: DrawerKind } | null>(null);
@@ -637,6 +640,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   // (passed to every memoized pane) always call through to the current state setters
   handlersRef.current = {
     onOpen: openDetail,
+    onOpenWorld: () => setWorldOpen(true),
     onOpenDrawer: (k) => setDrawer({ kind: k }),
     onOpenBanner: (s) => setBannerSlide(s),
     onOpenSearch: () => setSearchOpen(true),
@@ -667,7 +671,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
         <View style={[styles.flex, { backgroundColor: th.bg, paddingTop: insets.top }]}>
           <TopGlow th={th} w={width} h={Math.round(height * 0.62)} />
           <View style={styles.flex}>
-            {tab === 'home' && <HomeContent th={th} wide topPad={topPad} bottomPad={bottomPad} onOpen={openDetail} onOpenDrawer={(k) => setDrawer({ kind: k })} onOpenBanner={(s) => setBannerSlide(s)} onOpenSearch={() => setSearchOpen(true)} onOpenVenture={(id) => setVentureId(id)} lang={lang} />}
+            {tab === 'home' && <HomeContent th={th} wide topPad={topPad} bottomPad={bottomPad} onOpen={openDetail} onOpenDrawer={(k) => setDrawer({ kind: k })} onOpenBanner={(s) => setBannerSlide(s)} onOpenSearch={() => setSearchOpen(true)} onOpenVenture={(id) => setVentureId(id)} onOpenWorld={() => setWorldOpen(true)} lang={lang} />}
             {marketCreate}
           </View>
           <ScreenCurve th={th} />
@@ -717,6 +721,18 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
           wearing the current shell's colour. Off by default; enabled in Settings. Mounted
           here so open drawers/sheets/detail (rendered after) stack over it; never pushes layout. */}
       {showOrb && <FloatingOrb th={th} color={th.accent} width={width} height={height} topInset={insets.top} bottomInset={insets.bottom} wide={wide} onTap={() => setOneChatOpen(true)} />}
+
+      {/* ONE World — the personal layer above every platform: your ONE + all your live actions
+          and recommendations across products, before entering any. Rendered BEFORE the drawer/
+          detail so an item opened from it (onOpenItem → themed detail) stacks ON TOP. */}
+      {worldOpen && (
+        <OneWorld
+          onClose={() => setWorldOpen(false)}
+          onEnter={(id) => { setWorldOpen(false); openProduct(id); }}
+          onOpenItem={(kind, item, themeId) => openDetail(kind, item, themeId)}
+          onTalk={() => setOneChatOpen(true)}
+        />
+      )}
 
       {/* a focused drawer: desktop = a page BELOW the top nav, mobile = bottom sheet. Rendered
           BEFORE the detail so a card opened from a drawer item stacks ON TOP (and closing it
@@ -1157,6 +1173,7 @@ type HomeHandlers = {
   onToast: (msg: string) => void;
   registerScroll: (hid: string, ref: React.ComponentRef<typeof ScrollView> | null) => void;
   onVScroll: (y: number) => void;
+  onOpenWorld?: () => void;
 };
 
 // memoised shells: a TAB change re-renders HomePane but these heavy trees get identical
@@ -1202,7 +1219,7 @@ const HomePane = React.memo(function HomePane({ hid, paneKey, tab, marketOn, cre
       <TopGlowMemo th={t} w={width} h={Math.round(height * 0.62)} />
       <View style={styles.flex}>
         <View style={[StyleSheet.absoluteFill, tab !== 'home' && styles.hiddenPane]}>
-          <HomeContentMemo th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} lang={lang} vScrollRef={registerScroll} onVScroll={h.onVScroll} />
+          <HomeContentMemo th={t} wide={false} topPad={topPad} bottomPad={bottomPad} onOpen={h.onOpen} onOpenDrawer={h.onOpenDrawer} onOpenBanner={h.onOpenBanner} onOpenSearch={h.onOpenSearch} onOpenVenture={h.onOpenVenture} onOpenWorld={h.onOpenWorld} lang={lang} vScrollRef={registerScroll} onVScroll={h.onVScroll} />
         </View>
         {marketOn && (
           <View style={[StyleSheet.absoluteFill, tab !== 'market' && styles.hiddenPane]}>
@@ -1415,7 +1432,7 @@ function Shelf({ th, gap = 12, children }: { th: ShellTheme; gap?: number; child
   );
 }
 
-function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpenBanner, onOpenSearch, onOpenVenture, lang, vScrollRef, onVScroll }: { th: ShellTheme; wide: boolean; topPad: number; bottomPad: number; onOpen: (kind: DetailKind, item: HomeItem, themeId?: HomeId) => void; onOpenDrawer: (k: DrawerKind) => void; onOpenBanner: (s: ShellHero) => void; onOpenSearch: () => void; onOpenVenture?: (id: string) => void; lang: Lang; vScrollRef?: (r: React.ComponentRef<typeof ScrollView> | null) => void; onVScroll?: (y: number) => void }) {
+function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpenBanner, onOpenSearch, onOpenVenture, onOpenWorld, lang, vScrollRef, onVScroll }: { th: ShellTheme; wide: boolean; topPad: number; bottomPad: number; onOpen: (kind: DetailKind, item: HomeItem, themeId?: HomeId) => void; onOpenDrawer: (k: DrawerKind) => void; onOpenBanner: (s: ShellHero) => void; onOpenSearch: () => void; onOpenVenture?: (id: string) => void; onOpenWorld?: () => void; lang: Lang; vScrollRef?: (r: React.ComponentRef<typeof ScrollView> | null) => void; onVScroll?: (y: number) => void }) {
   const home = HOME[th.homeId];
   const extras = HOME_EXTRAS[th.homeId];
   // a product's News Banner add-on (managed in ONE01) overrides the default slides, live
@@ -1484,6 +1501,20 @@ function HomeContent({ th, wide, topPad, bottomPad, onOpen, onOpenDrawer, onOpen
   return (
     <ScrollView ref={vScrollRef} onScroll={onVScroll ? (e) => onVScroll(e.nativeEvent.contentOffset.y) : undefined} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: topPad, paddingBottom: bottomPad, alignItems: 'center' }} showsVerticalScrollIndicator={false}>
       <View style={{ width: colW }}>
+        {/* ONE World entry — the personal layer ABOVE every platform: your ONE, your live
+            actions + recommendations everywhere, before you enter any product. ONE01 home only. */}
+        {th.homeId === 'one01' && onOpenWorld && (
+          <Pressable onPress={() => { haptic.press(); onOpenWorld(); }} style={styles.worldCard}>
+            <LinearGradient colors={['#12241F', '#0E1A17']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.worldCardBg}>
+              <View style={styles.worldOrbWrap}><LivingOrb size={46} color="#2ED8A7" /></View>
+              <View style={styles.flex}>
+                <Text style={styles.worldCardTitle} numberOfLines={1}>Your ONE</Text>
+                <Text style={styles.worldCardSub} numberOfLines={1}>Everything you've got going — in one place</Text>
+              </View>
+              <Text style={styles.worldCardArrow}>›</Text>
+            </LinearGradient>
+          </Pressable>
+        )}
         {/* featured / news banner — tap to open, auto-rotates, clipped on desktop so the next slide can't peek */}
         <ScrollView
           ref={bannerRef}
@@ -3373,6 +3404,12 @@ const styles = StyleSheet.create({
   shopPriceTxt: { color: '#fff', fontSize: 11.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
   shopName: { fontSize: 13.5, fontWeight: '800', marginTop: 8 },
   shopSub: { fontSize: 12, marginTop: 1 },
+  worldCard: { borderRadius: 20, marginBottom: 14, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(46,216,167,0.28)' },
+  worldCardBg: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 13, paddingHorizontal: 14 },
+  worldOrbWrap: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
+  worldCardTitle: { fontSize: 16, fontWeight: '800', color: '#ECEEF4', letterSpacing: 0.2 },
+  worldCardSub: { fontSize: 12.5, color: '#9FE9D1', marginTop: 2, fontWeight: '500' },
+  worldCardArrow: { fontSize: 26, color: '#2ED8A7', fontWeight: '300', marginRight: 2 },
   banner: { height: 186, borderRadius: 22, padding: 20, marginRight: 12, justifyContent: 'space-between', overflow: 'hidden' },
   bannerArt: { position: 'absolute', right: 14, top: 6, fontSize: 82, lineHeight: 96, opacity: 0.97, transform: [{ rotate: '-7deg' }], textShadowColor: 'rgba(0,0,0,0.33)', textShadowOffset: { width: 0, height: 7 }, textShadowRadius: 16 },
   bannerBadge: { alignSelf: 'flex-start', backgroundColor: '#33E17A', borderRadius: 7, paddingHorizontal: 9, paddingVertical: 3 },
