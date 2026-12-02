@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeStore } from '../../stores/themeStore';
+import { useMvpStore } from '../../stores/mvpStore';
 import { haptic } from '../../utils/haptics';
 import { useOneStore, type OneProcess, type OneMsg, type Tier, type ProcStatus } from '../../stores/oneStore';
 import { oneTokens, whenHe, type OneTokens } from './theme';
@@ -72,7 +73,7 @@ export function OneRep({ onExit }: { onExit: () => void }) {
         {tab === 'processes' && (
           <ProcessesTab t={t} insets={insets} processes={processes} onOpen={go} />
         )}
-        {tab === 'you' && <YouTab t={t} insets={insets} />}
+        {tab === 'you' && <YouTab t={t} insets={insets} onExit={onExit} />}
       </View>
 
       {/* bottom nav */}
@@ -354,7 +355,7 @@ const TIERS: { key: Tier; label: string }[] = [
   { key: 'private', label: 'פרטי' },
 ];
 
-function YouTab({ t, insets }: { t: OneTokens; insets: { top: number } }) {
+function YouTab({ t, insets, onExit }: { t: OneTokens; insets: { top: number }; onExit: () => void }) {
   const displayName = useOneStore((s) => s.displayName);
   const setDisplayName = useOneStore((s) => s.setDisplayName);
   const oneHandle = useOneStore((s) => s.oneHandle);
@@ -410,6 +411,21 @@ function YouTab({ t, insets }: { t: OneTokens; insets: { top: number } }) {
       <Text style={[{ fontSize: 12, color: t.faint, marginTop: 14, lineHeight: 18 }, RT]}>
         🔓 פתוח = ONE חושף מיוזמתו · ❓ שאל = ONE מבקש ממך רשות לפני · 🔒 פרטי = לא יוצא לעולם.
       </Text>
+
+      {/* the way out — mirrors the entries in the Platform's and classic ONE's Settings */}
+      <Text style={[{ fontSize: 11.5, letterSpacing: 1, color: t.faint, fontWeight: '700', marginTop: 26, marginBottom: 10 }, RT]}>מעבר לאפליקציה</Text>
+      <View style={{ gap: 9 }}>
+        {[
+          { label: 'ONE01 Platform', go: () => useMvpStore.getState().setHomeMode('platform') },
+          { label: 'ONE הקלאסי', go: onExit },
+        ].map((x) => (
+          <Pressable key={x.label} accessibilityRole="button" onPress={() => { haptic.tap(); x.go(); }}
+            style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: t.panel, borderWidth: 1, borderColor: t.line, borderRadius: 14, padding: 14 }, RTL]}>
+            <Text style={[{ fontSize: 15, fontWeight: '700', color: t.fg }, RT]}>{x.label}</Text>
+            <Text style={{ fontSize: 16, color: t.faint }}>‹</Text>
+          </Pressable>
+        ))}
+      </View>
 
       <Pressable onPress={resetAll} style={{ marginTop: 24, alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 18, borderRadius: 10, borderWidth: 1, borderColor: t.line }}>
         <Text style={{ color: t.faint, fontSize: 13, fontWeight: '700' }}>אפס הכל (דמו)</Text>

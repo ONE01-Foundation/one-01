@@ -50,6 +50,7 @@ const HE: Record<string, string> = {
   'ONE presence': 'נוכחות ONE', 'A living figure that floats across every product': 'דמות חיה שמרחפת בכל המוצרים',
   'Privacy & disclosure': 'פרטיות וחשיפה', 'Connected accounts': 'חשבונות מקושרים', Legal: 'משפטי', Support: 'תמיכה',
   'Reset demo': 'אפס דמו',
+  'Switch app': 'מעבר לאפליקציה', 'ONE — representative': 'ONE — הנציג', 'The new ONE app, in progress': 'אפליקציית ONE החדשה, בבנייה',
   // misc copy
   'Updates from your ONE and apps': 'עדכונים מה-ONE והאפליקציות שלך',
   'Unlock the wallet with Face ID': 'פתיחת הארנק עם זיהוי פנים',

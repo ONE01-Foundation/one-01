@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import { haptic } from '../../utils/haptics';
+import { useMvpStore } from '../../stores/mvpStore';
 import {
   One01Mark, OneMark, WinziMark, MixStarMark, XitMark, SodexMark, UserIcon, CreateIcon,
   DepositIcon, WithdrawIcon, GiftIcon, ExitIcon, SettingsIcon,
@@ -873,11 +874,27 @@ export function SettingsPage({ th, close, onScroll, lang }: { th: ShellTheme; cl
     { k: 'sounds', label: 'Sounds & haptics', hint: 'Taps, confirmations, alerts', v: sounds, set: setSounds },
   ];
   const links = ['Privacy & disclosure', 'Connected accounts', 'Legal', 'Support'];
+  // Let the sheet finish its exit (220ms) before the whole Platform unmounts —
+  // iOS can strand a Modal that is torn down mid-animation.
+  const openRep = () => {
+    haptic.select();
+    close();
+    setTimeout(() => useMvpStore.getState().setHomeMode('rep'), 280);
+  };
 
   return (
     <View style={styles.flex}>
       <PanelHead th={th} title={t('Settings')} onClose={close} />
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
+        <Text style={[styles.secTitle, { color: th.text }]}>{t('Switch app')}</Text>
+        <Pressable onPress={openRep} accessibilityRole="button" style={[styles.setRow, { backgroundColor: th.surface, borderColor: th.border }]}>
+          <View style={styles.flex}>
+            <Text style={[styles.setLabel, { color: th.text }]}>{t('ONE — representative')}</Text>
+            <Text style={[styles.setHint, { color: th.muted }]}>{t('The new ONE app, in progress')}</Text>
+          </View>
+          <Text style={{ color: th.muted }}>›</Text>
+        </Pressable>
+
         <Text style={[styles.secTitle, { color: th.text }]}>{t('Appearance')}</Text>
         <View style={{ gap: 10 }}>
           <View style={[styles.setRow, { backgroundColor: th.surface, borderColor: th.border }]}>
