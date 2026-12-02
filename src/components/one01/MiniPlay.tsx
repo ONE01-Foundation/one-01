@@ -16,14 +16,22 @@ import { haptic } from '../../utils/haptics';
 import { type ShellTheme, type HomeItem } from '../../data/one01/platform';
 import { useOne01PlatformStore } from '../../stores/one01PlatformStore';
 import { PongGame } from './PongGame';
+import { Merge2048 } from './Merge2048';
+import { ShowEpisode } from './ShowEpisode';
 import { ExitIcon } from './brand';
 
 export type PlayKind = 'game' | 'show';
 
 export function MiniPlayer({ kind, th, item, onClose }: { kind: PlayKind; th: ShellTheme; item: HomeItem; onClose: () => void }) {
-  // Pong is a REAL two-computer match (Supabase Realtime) — not the reaction mock.
-  if (kind === 'game' && item.id === 'pong') return <PongGame th={th} item={item} onClose={onClose} />;
-  return kind === 'game' ? <MiniGame th={th} item={item} onClose={onClose} /> : <MiniShow th={th} item={item} onClose={onClose} />;
+  if (kind === 'game') {
+    // Pong is a REAL two-computer match (Supabase Realtime); 2048 is a full puzzle game.
+    if (item.id === 'pong') return <PongGame th={th} item={item} onClose={onClose} />;
+    if (item.id === 'merge') return <Merge2048 th={th} item={item} onClose={onClose} />;
+    return <MiniGame th={th} item={item} onClose={onClose} />;
+  }
+  // Lockdown is a full interactive reality episode; others fall back to the quick bet.
+  if (item.id === 'lockdown') return <ShowEpisode th={th} item={item} onClose={onClose} />;
+  return <MiniShow th={th} item={item} onClose={onClose} />;
 }
 
 function CloseBtn({ onClose }: { onClose: () => void }) {

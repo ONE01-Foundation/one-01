@@ -666,6 +666,7 @@ export const HOME: Record<'one01' | ProductId, HomeConfig> = {
     sectionTitle: 'Games',
     layout: 'cards',
     items: [
+      { id: 'merge', title: '2048', emoji: '🔢', bg: ['#4A3A0A', '#1F1703'], metric: 'Puzzle', cat: 'puzzle', live: true, blurb: 'The real 2048 — slide to merge equal tiles and double them. Your pot climbs with your top tile (128→1×, 256→1.5×, 512→2.5×, 1024→5×); cash out any time, or chase the 2048 tile for the 10× jackpot. Swipe or use the arrow keys.' },
       { id: 'pong', title: 'Pong', emoji: '🏓', bg: ['#1E3A8A', '#0F1F4D'], metric: '2P', cat: 'arcade', live: true, blurb: 'Real 1-v-1 across two computers. Create a match, share the code, and the winner takes the pot. Drag or use the arrow keys.' },
       { id: 'sniper', title: 'Sniper', emoji: '🎯', bg: ['#14532D', '#0A2A17'], metric: '85', cat: 'action' },
       { id: 'jets', title: 'Jets', emoji: '✈️', bg: ['#3730A3', '#1E1B4B'], metric: '62', cat: 'action' },
@@ -699,6 +700,7 @@ export const HOME: Record<'one01' | ProductId, HomeConfig> = {
     sectionCount: 18,
     layout: 'cards',
     items: [
+      { id: 'lockdown', title: 'Lockdown', emoji: '🔒', bg: ['#0F2A3A', '#061520'], metric: 'LIVE', live: true, cat: 'reality', blurb: 'Five strangers, one exit. Every round the house votes someone out — you call who goes home and bet on it, then cast the deciding audience vote in the finale. A full interactive episode, not just a wager.' },
       { id: 'survive', title: 'Survive', emoji: '💀', bg: ['#166534', '#0A2A17'], metric: '13k', live: true, cat: 'reality' },
       { id: 'villa', title: 'Villa', emoji: '🏝️', bg: ['#9D174D', '#4A0E27'], metric: '8k', live: true, cat: 'reality' },
       { id: 'studio', title: 'Studio', emoji: '🎬', bg: ['#5B21B6', '#2E1065'], metric: '21k', live: true, cat: 'music' },
