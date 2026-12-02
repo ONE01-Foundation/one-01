@@ -11,6 +11,36 @@ import { ExitIcon } from './brand';
 
 export const STAKES = [0, 50, 100, 250];
 
+/**
+ * AI opponents with difficulty tiers. `skill` (0–1) drives how hard the AI plays; `win` is the
+ * typical win rate a fair player gets at that tier; `mult` is the payout on a win — so a tougher
+ * foe is less likely to beat but pays more (risk ↔ reward). Virtual credits only.
+ */
+export type Opp = { id: string; name: string; emoji: string; win: number; mult: number; skill: number };
+export const OPPONENTS: Opp[] = [
+  { id: 'rookie', name: 'Rookie', emoji: '🤖', win: 75, mult: 1.4, skill: 0.42 },
+  { id: 'pro', name: 'Pro', emoji: '🦾', win: 50, mult: 2.0, skill: 0.66 },
+  { id: 'legend', name: 'Legend', emoji: '👾', win: 30, mult: 3.5, skill: 0.9 },
+];
+
+export function OpponentPicker({ accent, accentFg, value, onPick }: { accent: string; accentFg: string; value: string; onPick: (o: Opp) => void }) {
+  return (
+    <View style={styles.oppRow}>
+      {OPPONENTS.map((o) => {
+        const on = o.id === value;
+        return (
+          <Pressable key={o.id} onPress={() => { haptic.select(); onPick(o); }} style={[styles.oppCard, { borderColor: on ? accent : 'rgba(255,255,255,0.14)', backgroundColor: on ? accent + '1A' : 'rgba(255,255,255,0.05)' }]}>
+            <Text style={styles.oppEmoji}>{o.emoji}</Text>
+            <Text style={styles.oppName}>{o.name}</Text>
+            <Text style={[styles.oppWin, { color: on ? accent : 'rgba(255,255,255,0.6)' }]}>~{o.win}% win</Text>
+            <View style={[styles.oppMult, { backgroundColor: on ? accent : 'rgba(255,255,255,0.12)' }]}><Text style={[styles.oppMultTxt, { color: on ? accentFg : '#fff' }]}>{o.mult}×</Text></View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function CloseBtn({ onClose, top }: { onClose: () => void; top?: number }) {
   return (
     <Pressable onPress={onClose} hitSlop={12} style={[styles.close, top != null && { position: 'absolute', left: 16, top, zIndex: 20 }]}>
@@ -103,6 +133,13 @@ const styles = StyleSheet.create({
   chipRow: { flexDirection: 'row', gap: 10, marginTop: 12, flexWrap: 'wrap', justifyContent: 'center' },
   chip: { borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 18, paddingVertical: 9, minWidth: 62, alignItems: 'center' },
   chipTxt: { fontSize: 14, fontWeight: '800' },
+  oppRow: { flexDirection: 'row', gap: 10, marginTop: 12, alignSelf: 'stretch' },
+  oppCard: { flex: 1, borderWidth: 1.5, borderRadius: 16, paddingVertical: 12, paddingHorizontal: 6, alignItems: 'center', gap: 3 },
+  oppEmoji: { fontSize: 30 },
+  oppName: { color: '#fff', fontSize: 14, fontWeight: '900' },
+  oppWin: { fontSize: 11.5, fontWeight: '700' },
+  oppMult: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, marginTop: 4 },
+  oppMultTxt: { fontSize: 13, fontWeight: '900' },
   balLine: { color: 'rgba(255,255,255,0.55)', fontSize: 13, fontWeight: '600', marginTop: 12 },
   scoreLine: { color: 'rgba(255,255,255,0.85)', fontSize: 16, fontWeight: '700', marginTop: 4, fontVariant: ['tabular-nums'] },
   deltaTxt: { fontSize: 18, fontWeight: '900', marginTop: 8 },

@@ -19,6 +19,7 @@ import { PongGame } from './PongGame';
 import { Merge2048 } from './Merge2048';
 import { ShowEpisode } from './ShowEpisode';
 import { SniperGame, StrikerGame, RacerGame } from './ArcadeGames';
+import { OpponentPicker, OPPONENTS, type Opp } from './GameKit';
 import { ExitIcon } from './brand';
 
 export type PlayKind = 'game' | 'show';
@@ -81,9 +82,11 @@ function MiniGame({ th, item, onClose }: { th: ShellTheme; item: HomeItem; onClo
   const balance = useOne01PlatformStore((s) => s.balance);
   const credit = useOne01PlatformStore((s) => s.credit);
   const debit = useOne01PlatformStore((s) => s.debit);
+  const notePlay = useOne01PlatformStore((s) => s.notePlay);
 
   const [phase, setPhase] = useState<'stake' | 'play' | 'done'>('stake');
   const [stake, setStake] = useState(100);
+  const [foe, setFoe] = useState<Opp>(OPPONENTS[1]); // the chosen AI opponent / odds tier
   const [score, setScore] = useState(0);
   const [opp, setOpp] = useState(0);
   const [time, setTime] = useState(15);
@@ -92,6 +95,8 @@ function MiniGame({ th, item, onClose }: { th: ShellTheme; item: HomeItem; onClo
   const [pos, setPos] = useState({ x: width / 2 - 36, y: height / 2 - 36 });
   const clock = useRef<ReturnType<typeof setInterval> | null>(null);
   const rival = useRef<ReturnType<typeof setInterval> | null>(null);
+  const foeRef = useRef(foe); foeRef.current = foe;
+  const winPay = Math.round(stake * foe.mult); // payout on a win at this tier
 
   const topSafe = insets.top + 108;
   const botSafe = insets.bottom + 96;
@@ -114,21 +119,25 @@ function MiniGame({ th, item, onClose }: { th: ShellTheme; item: HomeItem; onClo
     return () => { if (clock.current) clearInterval(clock.current); };
   }, [phase]);
 
-  // rival scores on a steady pace (beatable by fast tapping)
+  // the AI rival scores on a pace set by its tier — a tougher foe taps faster and lands more 2s
   useEffect(() => {
     if (phase !== 'play') return;
-    rival.current = setInterval(() => setOpp((o) => o + (Math.random() < 0.82 ? 1 : 2)), 1050);
+    const f = foeRef.current;
+    const paceMs = Math.round(1360 - f.skill * 660); // rookie ~1080ms · pro ~925ms · legend ~765ms
+    rival.current = setInterval(() => setOpp((o) => o + (Math.random() < f.skill ? 2 : 1)), paceMs);
     return () => { if (rival.current) clearInterval(rival.current); };
   }, [phase]);
 
-  // settle when the clock runs out
+  // settle when the clock runs out — win pays stake × the tier multiplier
   useEffect(() => {
     if (phase !== 'play' || time > 0) return;
     const res: GameOutcome = score > opp ? 'win' : score < opp ? 'lose' : 'tie';
+    const pay = Math.round(stake * foeRef.current.mult);
     let d = 0;
-    if (res === 'win') { d = stake > 0 ? stake : score; credit(stake > 0 ? stake * 2 : score, stake > 0 ? `${item.title} match won` : `${item.title} practice`); }
+    if (res === 'win') { d = stake > 0 ? pay - stake : score; credit(stake > 0 ? pay : score, stake > 0 ? `${item.title} · beat ${foeRef.current.name}` : `${item.title} practice`); }
     else if (res === 'tie' && stake > 0) { d = 0; credit(stake, `${item.title} match drawn — stake back`); }
     else { d = stake > 0 ? -stake : 0; }
+    notePlay(item.id, { score, win: res === 'win' });
     setDelta(d); setOutcome(res); setPhase('done');
     haptic[res === 'lose' ? 'warning' : 'success']();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,7 +153,7 @@ function MiniGame({ th, item, onClose }: { th: ShellTheme; item: HomeItem; onClo
         {phase === 'play' && (
           <>
             <View style={styles.hud}><Text style={styles.hudTxt}>You {score}</Text></View>
-            <View style={[styles.hud, { marginLeft: 8 }]}><Text style={styles.hudTxt}>Rival {opp}</Text></View>
+            <View style={[styles.hud, { marginLeft: 8 }]}><Text style={styles.hudTxt}>{foe.emoji} {opp}</Text></View>
             <View style={[styles.hud, { marginLeft: 8 }]}><Text style={styles.hudTxt}>⏱ 0:{time < 10 ? `0${time}` : time}</Text></View>
           </>
         )}
@@ -152,7 +161,7 @@ function MiniGame({ th, item, onClose }: { th: ShellTheme; item: HomeItem; onClo
 
       {phase === 'play' && (
         <>
-          <View style={[styles.stakeTag, { top: insets.top + 56 }]}><Text style={styles.stakeTagTxt}>{stake > 0 ? `Stake ⟡${stake} · win ⟡${stake * 2}` : 'Free practice'}</Text></View>
+          <View style={[styles.stakeTag, { top: insets.top + 56 }]}><Text style={styles.stakeTagTxt}>{stake > 0 ? `vs ${foe.name} · stake ⟡${stake} → win ⟡${winPay}` : `vs ${foe.name} · free`}</Text></View>
           <Pressable onPress={hit} style={[styles.target, { left: pos.x, top: pos.y, backgroundColor: accent, shadowColor: accent }]}>
             <Text style={{ fontSize: 34 }}>{item.emoji}</Text>
           </Pressable>
@@ -161,21 +170,23 @@ function MiniGame({ th, item, onClose }: { th: ShellTheme; item: HomeItem; onClo
 
       {phase === 'stake' && (
         <View style={styles.center}>
-          <Text style={{ fontSize: 64 }}>{item.emoji}</Text>
+          <Text style={{ fontSize: 50 }}>{item.emoji}</Text>
           <Text style={styles.bigTitle}>{item.title} · Match</Text>
-          <Text style={styles.sub}>Tap the {item.emoji} faster than your rival for 15 seconds. Beat their score to double your stake.</Text>
+          <Text style={styles.sub}>Out-tap your opponent for 15s. Tougher foes are harder to beat but pay more.</Text>
+          <Text style={styles.stakeLbl}>Choose your opponent</Text>
+          <OpponentPicker accent={accent} accentFg={accentFg} value={foe.id} onPick={setFoe} />
           <Text style={styles.stakeLbl}>Your stake</Text>
           <StakeChips stakes={[0, 50, 100, 250]} value={stake} balance={balance} accent={accent} onPick={setStake} />
           <Text style={styles.balLine}>Balance ⟡{balance.toLocaleString()}</Text>
-          <Pressable onPress={start} style={[styles.cta, { backgroundColor: accent }]}><Text style={[styles.ctaTxt, { color: accentFg }]}>{stake > 0 ? `Find match · ⟡${stake}` : 'Practice'}</Text></Pressable>
+          <Pressable onPress={start} style={[styles.cta, { backgroundColor: accent }]}><Text style={[styles.ctaTxt, { color: accentFg }]}>{stake > 0 ? `Play ${foe.name} · ⟡${stake} → ⟡${winPay}` : `Play ${foe.name} free`}</Text></Pressable>
         </View>
       )}
 
       {phase === 'done' && (
         <View style={styles.center}>
           <Text style={{ fontSize: 56 }}>{outcome === 'win' ? '🏆' : outcome === 'tie' ? '🤝' : '💥'}</Text>
-          <Text style={styles.bigTitle}>{outcome === 'win' ? 'You win!' : outcome === 'tie' ? 'Dead heat' : 'Rival wins'}</Text>
-          <Text style={styles.scoreLine}>You {score} <Text style={{ color: 'rgba(255,255,255,0.5)' }}>–</Text> {opp} Rival</Text>
+          <Text style={styles.bigTitle}>{outcome === 'win' ? `You beat ${foe.name}!` : outcome === 'tie' ? 'Dead heat' : `${foe.name} wins`}</Text>
+          <Text style={styles.scoreLine}>You {score} <Text style={{ color: 'rgba(255,255,255,0.5)' }}>–</Text> {opp} {foe.emoji}</Text>
           <Text style={[styles.deltaTxt, { color: delta > 0 ? '#4ade80' : delta < 0 ? '#f87171' : 'rgba(255,255,255,0.75)' }]}>
             {delta > 0 ? `+⟡${delta} to your wallet` : delta < 0 ? `−⟡${-delta} lost` : outcome === 'tie' ? 'Stake returned' : 'Nice run'}
           </Text>
