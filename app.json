@@ -42,7 +42,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#fafafa"
         }
-      ]
+      ],
+      "expo-font"
     ]
   }
 }

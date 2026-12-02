@@ -29,6 +29,8 @@ export interface AiChatOptions {
   /** Optional abort signal so callers can cancel in-flight calls when the
    *  user closes the chat. */
   signal?: AbortSignal;
+  /** Force a JSON object reply. The prompt must mention JSON. */
+  json?: boolean;
 }
 
 export class AiChatNotAuthedError extends Error {
@@ -106,6 +108,7 @@ export async function invokeAiChat(
     model: options.model ?? 'gpt-4o-mini',
     temperature: options.temperature ?? 0.7,
     max_tokens: options.maxTokens ?? 240,
+    ...(options.json ? { response_format: { type: 'json_object' } } : {}),
   });
   if (typeof data.text !== 'string') {
     console.warn('[aiChat] no text in response:', data);

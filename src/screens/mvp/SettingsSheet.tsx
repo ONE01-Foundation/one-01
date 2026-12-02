@@ -244,6 +244,19 @@ export function SettingsSheet({
           </Group>
 
           {/* ONE — the outbound representative (the new product, standalone). */}
+          <Group title={he ? 'ONE — דבר אחד' : 'ONE — one thing'} colors={colors} he={he}>
+            <ActionRow
+              label={he ? 'פתח את ONE — דבר אחד' : 'Open ONE — one thing'}
+              onPress={() => {
+                setHomeMode('now');
+                onClose();
+              }}
+              colors={colors}
+              hint={he ? 'לפרוק את כל מה שעל הראש, ולקבל בחזרה רק דבר אחד.' : 'Unload everything on your mind and get one thing back. Hebrew only for now.'}
+              he={he}
+            />
+          </Group>
+
           <Group title={he ? 'ONE — הנציג' : 'ONE — representative'} colors={colors} he={he}>
             <ActionRow
               label={he ? 'פתח את ONE (נציג)' : 'Open ONE (representative)'}

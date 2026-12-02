@@ -28,6 +28,7 @@ import { MeetOne } from '../screens/mvp/MeetOne';
 import { One01Studio } from '../screens/mvp/One01Studio';
 import { One01Platform } from '../screens/mvp/One01Platform';
 import { OneRep } from '../screens/one/OneRep';
+import { NowScreen } from '../screens/now/NowScreen';
 import { ProfileFocus } from '../screens/mvp/ProfileFocus';
 import { UnitProfileSheet } from '../screens/mvp/UnitProfileSheet';
 import { IdentitySwitchSheet } from '../screens/mvp/IdentitySwitchSheet';
@@ -294,6 +295,12 @@ function HomeWithOverlays() {
   // first-run conversation; exiting returns to the classic ONE home.
   if (homeMode === 'platform') {
     return <One01Platform onExit={() => useMvpStore.getState().setHomeMode('classic')} />;
+  }
+
+  // ONE — דבר אחד: unload everything, get one thing back. Standalone (own
+  // store, own look); its way out is at the bottom of "מה אצלי".
+  if (homeMode === 'now') {
+    return <NowScreen />;
   }
 
   // ONE — the outbound representative. A clean, from-scratch product surface
