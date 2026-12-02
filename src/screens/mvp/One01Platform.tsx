@@ -261,6 +261,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
   const onboarded = useOne01PlatformStore((s) => s.onboarded);
   const markOnboarded = useOne01PlatformStore((s) => s.markOnboarded);
   const debit = useOne01PlatformStore((s) => s.debit);
+  const addToInventory = useOne01PlatformStore((s) => s.addToInventory);
   const publishCreation = useOne01PlatformStore((s) => s.publishCreation);
   const markNotifsSeen = useOne01PlatformStore((s) => s.markNotifsSeen);
   const openProfile = () => {
@@ -558,7 +559,7 @@ export function One01Platform({ onExit }: { onExit: () => void }) {
       setDetail(null);
       setPlay({ kind: detail.kind, item: it });
     } else if (detail.kind === 'market') {
-      if (buyPillar(it.priceLabel ?? '', it.title, 'market')) setDetail(null);
+      if (buyPillar(it.priceLabel ?? '', it.title, 'market')) { addToInventory({ id: it.id, title: it.title, subtitle: it.subtitle, emoji: it.emoji, bg: it.bg }); setDetail(null); }
     } else {
       haptic.success(); // process: Continue
     }

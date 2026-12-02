@@ -408,6 +408,11 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
   const [tab, setTab] = useState<'posts' | 'notifs' | 'about'>(initialTab);
   const transactions = useOne01PlatformStore((s) => s.transactions);
   const creations = useOne01PlatformStore((s) => s.creations);
+  const inventory = useOne01PlatformStore((s) => s.inventory);
+  // your collection = what you've actually bought; falls back to a starter set when empty
+  const collection = inventory.length
+    ? inventory.map((it) => ({ emoji: it.emoji ?? '📦', name: it.title, sub: it.subtitle ?? 'Owned', bg: it.bg ?? (['#374151', '#1F2937'] as [string, string]) }))
+    : PROFILE_COLLECTION;
   const avatarUri = useOne01PlatformStore((s) => s.avatarUri);
   const setAvatar = useOne01PlatformStore((s) => s.setAvatar);
   const displayName = useOne01PlatformStore((s) => s.displayName);
@@ -549,9 +554,9 @@ export function ProfilePage({ th, close, onExit, onCreate, onOne01, onSettings, 
           {tab === 'about' && (
             <>
               {/* home-style shelves — your ONE reaches across every product */}
-              <View style={styles.pSecHead}><Text style={[styles.pSecTitle, { color: th.text }]}>Your collection</Text><Text style={[styles.pSecArrow, { color: th.muted }]}>›</Text></View>
+              <View style={styles.pSecHead}><Text style={[styles.pSecTitle, { color: th.text }]}>{t('Your collection')}</Text><Text style={[styles.pSecArrow, { color: th.muted }]}>({collection.length})</Text></View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 8 }}>
-                {PROFILE_COLLECTION.map((it) => (
+                {collection.map((it) => (
                   <View key={it.name} style={styles.pCollWrap}>
                     <LinearGradient colors={it.bg} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.pCollTile}><Text style={{ fontSize: 40 }} allowFontScaling={false}>{it.emoji}</Text></LinearGradient>
                     <Text style={[styles.pCollName, { color: th.text }]} numberOfLines={1}>{it.name}</Text>
