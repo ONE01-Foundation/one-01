@@ -275,7 +275,8 @@ export function isSupported(raw: string, text: string): boolean {
     const parts = parse(raw).parts as { part?: unknown; verdict?: unknown }[]
     if (!Array.isArray(parts) || parts.length === 0) return false
     const covered = letters(parts.map((x) => clip(x?.part, 900)).join(''))
-    return covered.length >= letters(text).length * 0.95 && parts.every((x) => x?.verdict === 'said' || x?.verdict === 'talk')
+    // a comma on its own claims nothing, whatever the reader called it
+    return covered.length >= letters(text).length * 0.95 && parts.every((x) => x?.verdict === 'said' || x?.verdict === 'talk' || letters(clip(x?.part, 900)) === '')
   } catch {
     return false
   }

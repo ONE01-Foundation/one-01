@@ -115,7 +115,8 @@
   .order{border-inline-start:4px solid #C98A1B}
   .order.confirmed,.order.done{border-color:#0B6B4F}.order.declined{border-color:#A63A2B}
   .st{font-size:14px;font-weight:500;color:var(--soft)}
-  .acts{display:flex;gap:18px}
+  .acts{display:flex;flex-wrap:wrap;gap:0 18px}
+  .deal>div:not(.acts)>.tx{margin-inline-end:16px}
   .oops{background:#FBE9E6;color:#A63A2B;border-radius:12px;padding:12px;font-size:15px;margin:8px 0}
   .sheet{border:0;padding:0;width:100%;max-width:560px;max-height:92dvh;margin:auto auto 0;border-radius:20px 20px 0 0;background:var(--paper);color:var(--ink);font:inherit}
   .sheet[open]{display:flex;flex-direction:column}

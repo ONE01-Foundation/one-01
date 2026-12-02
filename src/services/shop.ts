@@ -16,7 +16,9 @@ export interface ShopOrder {
   starts_at: string | null; ends_at: string | null; seat: number; how: 'pickup' | 'delivery' | null; address: string; name: string; phone: string | null;
   note: string; reply: string; status: 'new' | 'confirmed' | 'declined' | 'cancelled' | 'done'; created_at: string;
 }
-export interface ShopBoard { mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string }
+export interface ShopBoard { mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string; waits: ShopWait[]; week: { n: number; sum: number; closed: number; closed_sum: number } }
+/** Somebody who wants to hear if a full day opens up. */
+export interface ShopWait { id: number; what: string; ids: string; minutes: number; date: string; name: string; phone: string; created_at: string }
 
 export const shop = <T>(body: Record<string, unknown>) => call<T>('shop', body);
 export const money = (a: number) => `${(a / 100).toFixed(a % 100 === 0 ? 0 : 2)} ₪`;
@@ -37,6 +39,9 @@ export function dayLabel(date: string): string {
   const name = date === today ? 'היום' : date === next ? 'מחר' : new Intl.DateTimeFormat('he-IL', { weekday: 'long', timeZone: 'UTC' }).format(t);
   return `${name} ${t.getUTCDate()}.${t.getUTCMonth() + 1}`;
 }
+
+/** "מחר 4.12", but "ביום ראשון 6.12" */
+export const onDay = (date: string): string => (date <= dateOf(new Date(Date.now() + 864e5)) ? '' : 'ב') + dayLabel(date);
 
 /* ── hours as people write them: "9-13, 16:00-20:00" ── */
 const clock = (v: string) => { const m = v.trim().match(/^(\d{1,2})(?::(\d{2}))?$/); return m && Number(m[1]) <= 24 && Number(m[2] ?? 0) < 60 ? `${m[1].padStart(2, '0')}:${m[2] ?? '00'}` : null; };

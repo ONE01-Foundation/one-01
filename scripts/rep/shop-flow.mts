@@ -50,6 +50,17 @@ try {
   ok('cancelling frees the time', (await shop({ action: 'cancel', ref: won.ref })).ok === true && (await shop({ action: 'slots', slug: b.slug, lines: [{ id: cut }] })).days.find((x: any) => x.date === day).slots.includes('17:00'));
   ok('a cancelled request cannot be approved', (await shop({ action: 'decide', ...b, id: won.order.id, status: 'confirmed' })).error === 'late');
 
+  /* ── a full day, and the week in numbers ── */
+  ok('a live business shows its WhatsApp, to prove the number without an SMS', mine.orders[0].business_phone === '972500000000', mine.orders[0]);
+  const w1 = await shop({ action: 'wait', slug: b.slug, lines: [{ id: both }], date: day, ...who }), w2 = await shop({ action: 'wait', slug: b.slug, lines: [{ id: cut }], date: day, name: 'נועם', phone: '0530000000' });
+  ok('waiting needs a real day and a phone', (await shop({ action: 'wait', slug: b.slug, lines: [{ id: cut }], date: '2020-01-01', ...who })).error === 'time' && (await shop({ action: 'wait', slug: b.slug, lines: [{ id: cut }], date: day, name: 'x', phone: '1' })).error === 'phone');
+  const full = await shop({ action: 'board', ...b });
+  ok('the owner sees who waits, next to the hour that opened', full.waits.length === 2 && full.waits[0].what === 'תספורת וזקן' && full.recent.some((o: any) => o.status === 'cancelled' && o.starts_at), full.waits);
+  await shop({ action: 'leave', ref: w1.ref }); await shop({ action: 'unwait', ...b, id: full.waits.find((x: any) => x.name === 'נועם').id });
+  ok('both sides can take a name off the list', !!w2.ref && (await shop({ action: 'board', ...b })).waits.length === 0);
+  const again = await shop({ action: 'place', slug: b.slug, lines: [{ id: cut }], date: day, time: '12:00', ...who });
+  ok('a cancelled request is not counted in the week', (await shop({ action: 'board', ...b })).week.n === 1 && (await shop({ action: 'board', ...b })).week.sum === 9000 && !!again.ref);
+
   /* ── an order ── */
   const p = await make('פיצריית דמה', [{ topic: 'כשרות', text: 'כשר.', tier: 'open' }]);
   await shop({ action: 'setup', ...p, mode: 'shop', shop: { hours: week, notice: 0, delivery: true, pickup: true, fee: 1500, min: 5000 } });
@@ -66,6 +77,8 @@ try {
   await shop({ action: 'item', ...p, item: { ...cola, price: 9900, state: 'out' } });
   ok('raising a price later does not change an old order; sold out stops new ones', (await shop({ action: 'mine', refs: [o.ref] })).orders[0].total === 14500 && (await shop({ action: 'place', slug: p.slug, lines: [{ id: cola.id, qty: 1 }], how: 'pickup', ...who })).error === 'item_out');
   await shop({ action: 'setup', ...p, mode: 'shop', shop: { hours: {}, pickup: true } });
+  const wk = (await shop({ action: 'board', ...p })).week;
+  ok('no opening hours, so nothing is called "while closed"', wk.n === 1 && wk.sum === 14500 && wk.closed === 0, wk);
   ok('closed means closed', (await shop({ action: 'place', slug: p.slug, lines: [{ id: pizza.id, qty: 1, picks: [[0]] }], how: 'pickup', ...who })).error === 'closed_now');
   const menu = !AI ? {} : await shop({ action: 'parse', ...p, text: 'פיצות מיוחדות\nפיצה מרגריטה 59.00 ₪ רוטב עגבניות ומוצרלה\nפיצה יוונית 69.00 ₪\nשתייה\nקולה זירו גדול 18.00 ₪\nדמי משלוח 10 ₪' });
   if (AI) ok(`menu text becomes ${menu.items?.length} items (${menu.ms}ms)`, menu.items?.length === 3 && menu.items[1].price === 6900 && menu.items[2].section === 'שתייה', menu);
@@ -78,7 +91,9 @@ try {
   const dd = await shop({ action: 'place', slug: d.slug, lines: [{ id: di.id }], date: ds.date, time: ds.slots[0], ...who, note: 'סוד' });
   ok('demo: the flow works, no name, phone or note is kept', !!dd.ref && dd.order.phone === null && dd.order.name === 'ניסיון' && dd.order.note === '', dd);
 
-  const rest = await Promise.all(['rep_orders', 'rep_items'].map((x) => fetch(`${url}/rest/v1/${x}?select=*`, { headers: { apikey: pk, Authorization: 'Bearer ' + pk } })));
+  ok('demo: waiting keeps nothing', (await shop({ action: 'wait', slug: d.slug, lines: [{ id: di.id }], date: ds.date, ...who })).demo === true && (await shop({ action: 'board', ...d })).waits.length === 0);
+
+  const rest = await Promise.all(['rep_orders', 'rep_items', 'rep_waits', 'rep_art'].map((x) => fetch(`${url}/rest/v1/${x}?select=*`, { headers: { apikey: pk, Authorization: 'Bearer ' + pk } })));
   ok('tables are closed to the public key', rest.every((r) => r.status >= 400));
 } finally {
   for (const m of made) ok('removed ' + m.slug, (await rep({ action: 'remove', ...m, confirm: m.slug })).ok === true);

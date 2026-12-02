@@ -7,6 +7,7 @@ import { repLink, type RepProfile } from '../../services/rep';
 import { useBizStore } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Pill } from './Console';
+import { Art } from './Art';
 import { Action, ago, B, Field, H, Oops, Panel, Small } from './kit';
 import { Alerts } from './Network';
 import { WebPages } from './WebPages';
@@ -61,6 +62,7 @@ export function Admin({ op, onBack }: { op: string; onBack: () => void }) {
             </Panel>
           ))}
           <WebPages op={op} />
+          <Art op={op} />
           <Money key={`${d.plan.price}${d.plan.pay_url}`} d={d} go={go} />
           <Alerts who={{ op }} title="לקבל התראות ניהול" about="כשבעל עסק מבקש מנוי, מדווח ששילם, או מבקש לקחת דף שנבנה מהרשת." />
           <H size={19}>כל הנציגים</H>

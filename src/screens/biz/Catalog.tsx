@@ -20,6 +20,7 @@ export function Catalog({ p, me, board, load }: Props) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState<number | null>(null);
+  const [later, setLater] = useState(0);
   const run = async (job: () => Promise<unknown>) => {
     setBusy(true); setErr(null);
     try { await job(); haptic.success(); await load(); } catch (e) { haptic.warning(); setErr(said(e)); }
@@ -30,8 +31,8 @@ export function Catalog({ p, me, board, load }: Props) {
     setLeft(board.items.filter((x) => x.state !== 'off' && !x.photo).length);
     try {
       for (let i = 0; i < 12; i++) {
-        const r = await call<{ done: number; left: number }>('studio', { action: 'fill', slug: me.slug, key: me.key });
-        setLeft(r.left);
+        const r = await call<{ done: number; left: number; waiting: number }>('studio', { action: 'fill', slug: me.slug, key: me.key });
+        setLeft(r.left); setLater(r.waiting);
         await load();
         if (r.left === 0 || r.done === 0) break;
       }
@@ -80,6 +81,7 @@ export function Catalog({ p, me, board, load }: Props) {
                 <Panel style={{ gap: 10 }}>
                   <H size={18}>{bare === 1 ? `${words} אחד בלי תמונה` : `${bare} ${mode === 'service' ? 'שירותים' : 'פריטים'} בלי תמונה`}</H>
                   <Small>ONE תשלים תמונות נקיות בסגנון אחיד. הן נוצרות ב-AI, והלקוחות רואים שהן להמחשה. תמונה אמיתית שלך תמיד עדיפה, ומחליפה אותן בלחיצה על ה{words}.</Small>
+                  {later > 0 && left === null && <T w="500" style={{ color: B.amber, fontSize: 16 }}>{later === 1 ? 'תמונה אחת בהכנה' : `${later} תמונות בהכנה`}. הן יופיעו כאן לבד, אין צורך ללחוץ שוב.</T>}
                   <Action label={left !== null ? (left > 0 ? `מכין תמונות, נשארו ${left}…` : 'מכין תמונות…') : 'להשלים תמונות'} disabled={busy} onPress={() => { void fill(); }} style={{ alignSelf: 'flex-start' }} />
                 </Panel>
               )}

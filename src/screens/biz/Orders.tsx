@@ -2,8 +2,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
-import { prettyPhone, type RepProfile } from '../../services/rep';
-import { dateOf, dayLabel, money, shop, timeOf, type ShopBoard, type ShopOrder } from '../../services/shop';
+import { prettyPhone, repLink, type RepProfile } from '../../services/rep';
+import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopBoard, type ShopOrder, type ShopWait } from '../../services/shop';
 import type { ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Action, ago, B, CopyAction, Field, H, Oops, Panel, Small } from './kit';
@@ -48,6 +48,7 @@ export function Request({ o, me, p, load }: { o: ShopOrder; me: ManagedRep; p: R
       <T style={{ color: B.ink }}>{what(o)}, {sum(o)}</T>
       <Small>{[o.name, prettyPhone(o.phone), o.address].filter(Boolean).join(' · ')}</Small>
       {!!o.note && <Small color={B.ink}>״{o.note}״</Small>}
+      {!!o.phone && <Small>בקשה מספר {o.id}. אם הגיעה בוואטסאפ הודעה עם המספר הזה מ-{prettyPhone(o.phone)}, הטלפון באמת של מי שביקש.</Small>}
       <Field label="הודעה ללקוח (לא חובה)" value={reply} onChangeText={setReply} maxLength={300} placeholder={o.kind === 'booking' ? 'נתראה' : 'מוכן בעוד 30 דקות'} />
       <Oops text={err} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -55,6 +56,24 @@ export function Request({ o, me, p, load }: { o: ShopOrder; me: ManagedRep; p: R
         <Action kind="side" label="לדחות" disabled={busy} onPress={() => { void decide('declined'); }} />
         {!!o.phone && <Action kind="text" label="וואטסאפ" onPress={() => wa(o, `היי ${o.name}, כאן ${p.name}, לגבי ${what(o)}.`)} />}
       </View>
+    </Panel>
+  );
+}
+
+/** Hours that were cancelled and are still free, with whoever waits for that day. */
+const opened = (b: ShopBoard): { o: ShopOrder; who: ShopWait[] }[] => b.recent
+  .filter((o) => o.kind === 'booking' && o.status === 'cancelled' && o.starts_at && o.ends_at && Date.parse(o.starts_at) > Date.now())
+  .filter((o) => !b.next.some((x) => x.seat === o.seat && x.starts_at && x.ends_at && Date.parse(x.starts_at) < Date.parse(o.ends_at as string) && Date.parse(x.ends_at) > Date.parse(o.starts_at as string)))
+  .map((o) => ({ o, who: b.waits.filter((w) => w.date === dateOf(o.starts_at as string)) })).filter((x) => x.who.length > 0);
+
+const tell = (w: ShopWait, text: string) => { void Linking.openURL(`https://wa.me/${w.phone}?text=${encodeURIComponent(text)}`); };
+
+function Week({ w }: { w: ShopBoard['week'] }) {
+  if (w.n === 0) return null;
+  return (
+    <Panel style={{ gap: 4, backgroundColor: B.greenWash }}>
+      <H size={20}>{w.n === 1 ? 'בקשה אחת' : `${w.n} בקשות`} בשבעת הימים האחרונים, {money(w.sum)}</H>
+      {w.closed > 0 && <T style={{ color: B.ink }}>{w.n === 1 ? 'היא הגיעה כשהעסק היה סגור.' : `${w.closed === 1 ? 'אחת מהן הגיעה' : `${w.closed} מהן הגיעו`} כשהעסק היה סגור, ${money(w.closed_sum)}.`}</T>}
     </Panel>
   );
 }
@@ -69,6 +88,19 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
   const act = async (body: Record<string, unknown>) => { await shop({ ...body, slug: me.slug, key: me.key }).catch(() => undefined); haptic.success(); await load(); };
   return (
     <View style={{ gap: 12 }}>
+      <Week w={board.week} />
+      {opened(board).map(({ o, who }) => (
+        <Panel key={`f${o.id}`} style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
+          <H size={18}>התפנתה שעה: {when(o)}</H>
+          <Small>{who.length === 1 ? 'לקוח אחד מחכה' : `${who.length} לקוחות מחכים`} ליום הזה. מי שנכנס לקישור ראשון תופס.</Small>
+          {who.map((w) => (
+            <View key={w.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <T style={{ flex: 1, color: B.ink }}>{w.name}, {w.what}, {w.minutes} דק׳</T>
+              <Action kind="side" label="להציע בוואטסאפ" onPress={() => tell(w, `היי ${w.name}, כאן ${p.name}. התפנתה שעה ${when(o)}, ל${w.what}. מי שקובע ראשון תופס: ${repLink(p.slug)}&go=${w.ids}&day=${w.date}&time=${timeOf(o.starts_at as string)}`)} />
+            </View>
+          ))}
+        </Panel>
+      ))}
       {fresh.length === 0 && ahead.length === 0 && now.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
       {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} />)}
       {now.length > 0 && <H size={18}>בהכנה</H>}
@@ -87,6 +119,18 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
                 onRemind={d === tomorrow && o.phone ? () => wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}. אם משהו השתנה, אפשר לכתוב לי כאן.`) : undefined} />))}
         </View>
       ))}
+      {board.waits.length > 0 && (
+        <Panel style={{ gap: 8 }}>
+          <H size={17}>מחכים שיתפנה</H>
+          {board.waits.map((w) => (
+            <View key={w.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <T style={{ flex: 1, color: B.ink }}>{dayLabel(w.date)}: {w.name}, {w.what}</T>
+              <Action kind="text" label="וואטסאפ" onPress={() => tell(w, `היי ${w.name}, כאן ${p.name}, לגבי ${w.what} ${onDay(w.date)}.`)} />
+              <Action kind="text" label="להסיר" onPress={() => { void act({ action: 'unwait', id: w.id }); }} />
+            </View>
+          ))}
+        </Panel>
+      )}
       {board.mode === 'service' && <Block me={me} load={load} />}
       {board.mode === 'service' && (
         <Panel style={{ gap: 8 }}>

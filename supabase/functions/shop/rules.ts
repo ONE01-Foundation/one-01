@@ -164,6 +164,14 @@ export function openNow(shop: Shop, now: Date): boolean {
   return (shop.hours[w.dow] ?? []).some(([a, b]) => w.min >= mins(a) && w.min < mins(b))
 }
 
+/** The last seven days in numbers the owner can check: real requests only, and how many came while closed. */
+export function week(rows: { total: number; created_at: string }[], shop: Shop): { n: number; sum: number; closed: number; closed_sum: number } {
+  const set = Object.keys(shop.hours).length > 0 // without opening hours nobody can say it was closed
+  const off = rows.filter((r) => set && !openNow(shop, new Date(r.created_at)))
+  const sum = (l: { total: number }[]) => l.reduce((n, r) => n + r.total, 0)
+  return { n: rows.length, sum: sum(rows), closed: off.length, closed_sum: sum(off) }
+}
+
 /* ── from a menu to a list ── */
 
 export const PARSE_PROMPT = `תקבל טקסט של תפריט, מחירון או רשימת מוצרים של עסק אחד. הפק ממנו פריטים למכירה. רק מה שכתוב.

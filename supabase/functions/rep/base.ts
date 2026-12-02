@@ -2,7 +2,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 
 export const DAY = 86400
-const MODEL = 'gpt-4.1'
+// The second one answers only when the first one fails.
+const MODELS = ['gpt-6-luna', 'gpt-5.6-luna']
+// Checking and reading small letters are worth a moment of thought; writing an answer isn't.
+const THINKS = new Set(['verify', 'compare', 'shot'])
 
 export class Fail extends Error {
   code: string
@@ -68,22 +71,39 @@ async function openai(path: string, body: unknown, ms: number) {
 
 /** `what` names the call in the log, next to the tokens it used. No content is logged. */
 export async function ask(messages: { role: string; content: unknown }[], maxTokens: number, what = 'chat'): Promise<string> {
-  await limit('ai:all', DAY, 4000, 'busy')
-  const d = await openai('chat/completions', {
-    model: MODEL, messages, temperature: 0, max_tokens: maxTokens, response_format: { type: 'json_object' },
-  }, 70000)
-  console.log(`[rep] tokens ${what} in=${d.usage?.prompt_tokens} out=${d.usage?.completion_tokens}`)
-  return String(d.choices?.[0]?.message?.content ?? '')
+  let text = ''
+  for (const model of MODELS) {
+    await limit('ai:all', DAY, 4000, 'busy')
+    // deno-lint-ignore no-explicit-any
+    let d: any
+    try {
+      d = await openai('chat/completions', {
+        model, messages, reasoning_effort: THINKS.has(what) ? 'low' : 'none', response_format: { type: 'json_object' },
+        max_completion_tokens: maxTokens + (THINKS.has(what) ? 2500 : 0), // thinking is counted too
+      }, 60000)
+    } catch (e) {
+      if (model === MODELS[MODELS.length - 1]) throw e
+      continue
+    }
+    console.log(`[rep] tokens ${what} ${model} in=${d.usage?.prompt_tokens} out=${d.usage?.completion_tokens}`)
+    text = String(d.choices?.[0]?.message?.content ?? '')
+    try {
+      JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
+      return text
+    } catch { console.error(`[rep] ${what}: an answer that isn't JSON`) }
+  }
+  return text
 }
 
 /** A question to the web. Returns plain text; nothing here is trusted until the page itself is read. */
 export async function searchWeb(input: string): Promise<string> {
   await limit('ai:all', DAY, 4000, 'busy')
-  const d = await openai('responses', {
-    model: MODEL, input, temperature: 0, max_output_tokens: 1200, store: false,
+  const body = (model: string) => ({
+    model, input, reasoning: { effort: 'low' }, max_output_tokens: 4000, store: false,
     tools: [{ type: 'web_search', search_context_size: 'medium', user_location: { type: 'approximate', country: 'IL', timezone: 'Asia/Jerusalem' } }],
     tool_choice: 'required',
-  }, 70000)
+  })
+  const d = await openai('responses', body(MODELS[0]), 70000).catch(() => openai('responses', body(MODELS[1]), 60000))
   console.log(`[rep] tokens search in=${d.usage?.input_tokens} out=${d.usage?.output_tokens}`)
   // deno-lint-ignore no-explicit-any
   return (d.output ?? []).filter((o: any) => o.type === 'message').flatMap((o: any) => o.content ?? []).map((c: any) => c.text ?? '').join('\n')

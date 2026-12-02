@@ -1,13 +1,13 @@
 // shop — what a business sells, its calendar, and the requests customers send.
-//   public:  catalog · slots · place · mine · cancel
-//   owner:   board · setup · item · items · drop · parse · decide · block · unblock   (slug + management key)
+//   public:  catalog · slots · place · mine · cancel · wait · leave
+//   owner:   board · setup · item · items · drop · parse · decide · block · unblock · unwait   (slug + management key)
 //   GET ?cal=<slug>.<secret>   the owner's calendar, for Google or Apple
 // Prices, sums and free times come from rules.ts and the database, never from
 // the AI or from what the browser sends. No card details, no online payment.
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import {
   addDays, type Busy, cleanItem, cleanShop, days, freeSeats, ics, instant, type Item, money, openNow, PARSE_PROMPT, parsedItems,
-  priceLines, type Shop, slotsOn, total, wall,
+  priceLines, type Shop, slotsOn, total, wall, week,
 } from './rules.ts'
 
 const CORS = {
@@ -168,7 +168,7 @@ async function parse(p: P, b: Body) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${Deno.env.get('OPENAI_API_KEY')}` },
     body: JSON.stringify({
-      model: 'gpt-4.1', temperature: 0, max_tokens: 7000, response_format: { type: 'json_object' },
+      model: 'gpt-6-luna', reasoning_effort: 'none', max_completion_tokens: 7000, response_format: { type: 'json_object' },
       messages: [{ role: 'system', content: PARSE_PROMPT }, { role: 'user', content: text }],
     }),
     signal: AbortSignal.timeout(80000),
@@ -211,9 +211,9 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const refs = (Array.isArray(b.refs) ? b.refs : []).slice(0, 20).map((r) => clip(r, 80)).filter(Boolean)
       if (refs.length === 0) return { orders: [] }
       const hashes = await Promise.all(refs.map(sha))
-      const rows = await must(db.from('rep_orders').select(`${ORDER}, ref_hash, rep_profiles!inner(slug, name)`).in('ref_hash', hashes))
+      const rows = await must(db.from('rep_orders').select(`${ORDER}, ref_hash, rep_profiles!inner(slug, name, phone, status)`).in('ref_hash', hashes))
       // deno-lint-ignore no-explicit-any
-      return { orders: rows.map(({ ref_hash, rep_profiles, ...o }: any) => ({ ...o, ref: refs[hashes.indexOf(ref_hash)], slug: rep_profiles.slug, business: rep_profiles.name })) }
+      return { orders: rows.map(({ ref_hash, rep_profiles, ...o }: any) => ({ ...o, ref: refs[hashes.indexOf(ref_hash)], slug: rep_profiles.slug, business: rep_profiles.name, business_phone: rep_profiles.status === 'live' ? rep_profiles.phone : null })) }
     }
     case 'cancel': {
       await limit(`mine:${ip}`, 60, 40)
@@ -222,16 +222,45 @@ async function route(b: Body, ip: string): Promise<unknown> {
       return { ok: true }
     }
 
+    case 'wait': { // the day is full: hear about it if somebody cancels
+      const p = await selling(b.slug)
+      await limit(`wait:${ip}`, DAY, 10)
+      const lines = priceLines(b.lines, await itemsOf(p.id))
+      if (typeof lines === 'string') throw new Fail(lines)
+      const minutes = lines.reduce((n, l) => n + l.minutes, 0)
+      const date = clip(b.date, 10)
+      const today = wall(new Date()).date
+      if (minutes < 5 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || date < today || date > addDays(today, p.shop.ahead)) throw new Fail('time')
+      if (p.status === 'demo') return { ok: true, demo: true } // nobody's details are kept in a demo
+      const name = clip(b.name, 60)
+      const phone = phoneOf(b.phone)
+      if (!name) throw new Fail('name')
+      if (!phone) throw new Fail('phone')
+      const ref = hex(crypto.getRandomValues(new Uint8Array(20)))
+      await must(db.from('rep_waits').upsert({
+        profile_id: p.id, ref_hash: await sha(ref), what: lines.map((l) => l.name).join(' + ').slice(0, 300), ids: lines.map((l) => l.id).join(',').slice(0, 200).replace(/,$/, ''),
+        minutes: Math.min(1200, minutes), date, name, phone, created_at: now(),
+      }, { onConflict: 'profile_id,date,phone' }))
+      return { ok: true, ref }
+    }
+    case 'leave': {
+      await limit(`mine:${ip}`, 60, 40)
+      await must(db.from('rep_waits').delete().eq('ref_hash', await sha(clip(b.ref, 80))))
+      return { ok: true }
+    }
+
     /* ───────── owner ───────── */
     case 'board': {
       const p = await owned(b, ip)
       const since = new Date(Date.now() - DAY * 1000).toISOString()
-      const [items, next, recent] = await Promise.all([
+      const [items, waits, seven, next, recent] = await Promise.all([
         itemsOf(p.id),
+        must(db.from('rep_waits').select('id, what, ids, minutes, date, name, phone, created_at').eq('profile_id', p.id).gte('date', wall(new Date()).date).order('date').order('id').limit(200)),
+        must(db.from('rep_orders').select('total, created_at').eq('profile_id', p.id).neq('kind', 'block').in('status', ['new', 'confirmed', 'done']).gte('created_at', new Date(Date.now() - 7 * DAY * 1000).toISOString()).limit(1000)),
         must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).gte('starts_at', since).in('status', ['new', 'confirmed', 'done']).order('starts_at').limit(300)),
         must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).neq('kind', 'block').order('id', { ascending: false }).limit(60)),
       ])
-      return { mode: p.mode, shop: p.shop, items, next, recent, cal: `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
+      return { mode: p.mode, shop: p.shop, items, next, recent, waits, week: week(seven, p.shop), cal: `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
     }
     case 'setup': {
       const p = await owned(b, ip)
@@ -286,6 +315,11 @@ async function route(b: Body, ip: string): Promise<unknown> {
       }
       if (made === 0) throw new Fail('taken', 409)
       return { ok: true, made }
+    }
+    case 'unwait': {
+      const p = await owned(b, ip)
+      await must(db.from('rep_waits').delete().eq('id', Number(b.id) || 0).eq('profile_id', p.id))
+      return { ok: true }
     }
     case 'unblock': {
       const p = await owned(b, ip)

@@ -276,7 +276,7 @@ export async function webRoute(b: Body, ip: string): Promise<unknown> {
       }
     }
     case 'shot': { // a screenshot becomes text for the person to check. Nothing is saved.
-      const images = (Array.isArray(b.images) ? b.images : []).slice(0, 4).filter((x) => typeof x === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(x))
+      const images = (Array.isArray(b.images) ? b.images : []).slice(0, 7).filter((x) => typeof x === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(x))
       if (images.length === 0) throw new Fail('image')
       await limit(`shot:${ip}`, DAY, 20)
       await limit('shot:all', DAY, 300, 'busy')

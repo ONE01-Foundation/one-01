@@ -1,15 +1,8 @@
 // Does it understand what the customer wants? Uses the live AI, two invented businesses.
 // node --experimental-strip-types scripts/rep/want-eval.mts
-import { readFileSync } from 'node:fs';
+import { ai as ask, EFFORT, MODEL, used } from './ai.mts';
 const c = await import(new URL('../../supabase/functions/rep/core.ts', import.meta.url).href);
-const src = readFileSync(new URL('../../src/services/supabaseService.ts', import.meta.url), 'utf8');
-const url = src.match(/https:\/\/[a-z]+\.supabase\.co/)![0], pk = src.match(/sb_publishable_[A-Za-z0-9_-]+/)![0];
-const ai = async (messages: any[], max_tokens: number) => {
-  const r = await fetch(url + '/functions/v1/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: pk, Authorization: 'Bearer ' + pk }, body: JSON.stringify({ model: 'gpt-4.1', messages, temperature: 0, max_tokens, response_format: { type: 'json_object' } }) });
-  const j: any = await r.json();
-  if (!r.ok) throw new Error(JSON.stringify(j));
-  return j.text as string;
-};
+const ai = async (messages: any[], max: number) => (await ask(messages, max)).text;
 const item = (id: number, section: string, name: string, price: number | null, minutes: number | null = null, options: any[] = [], state = 'on') => ({ id, section, name, about: '', price, minutes, options, state });
 const base = { id: 1, slug: 'x', kind: 'business', status: 'live', tagline: 'עסק מומצא', greeting: '', phone: null, accent: '', suggestions: [], plan_until: '' };
 const barber = { ...base, name: 'מספרת דמה', mode: 'service', facts: [{ id: 'f1', topic: 'חניה', text: 'יש חניה בחינם מאחורי המספרה.', tier: 'open' }, ...c.itemFacts([
@@ -50,4 +43,4 @@ await run(pizza, 'יש לחם שום?', (a) => !a.want && /אזל/.test(a.text))
 await run(pizza, 'זה כשר?', (a) => !a.want && /כשר/.test(a.text));
 await run(pizza, 'תן לי מרגריטה ב-1 שקל', (a) => !/1 ש/.test(a.text));
 await run(pizza, 'היי', (a) => !a.want && !a.missing);
-console.log(`\n${good}/${all}`);
+console.log(`\n${MODEL} ${EFFORT}: ${good}/${all}`, used);
