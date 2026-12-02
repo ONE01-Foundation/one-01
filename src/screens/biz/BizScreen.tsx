@@ -22,6 +22,7 @@ import { isWeb, rtlProps, T } from '../now/ui';
 import { Admin } from './Admin';
 import { Build } from './Build';
 import { Claim, claimInUrl, dropClaimFromUrl } from './Claim';
+import { Minute } from './Minute';
 import { Console, Pill } from './Console';
 import { useMedia } from './Pictures';
 import { Action, B, Face, Field, H, Oops, Panel, Small } from './kit';
@@ -44,6 +45,7 @@ function Body() {
   const insets = useSafeAreaInsets();
   const reps = useBizStore((s) => s.reps);
   const [building, setBuilding] = useState(newDemo);
+  const [minute, setMinute] = useState(false);
   const [claim, setClaim] = useState(claimInUrl);
   const [slug, setSlug] = useState<string | null>(null);
   const operator = useBizStore((s) => s.operator);
@@ -62,19 +64,20 @@ function Body() {
     <View {...rtlProps} style={[{ flex: 1, backgroundColor: B.ground }, isWeb ? null : { direction: 'rtl' }]}>
       <StatusBar style="dark" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <ScrollView key={claim ? 'claim' : admin ? 'admin' : me?.slug ?? String(building)} keyboardShouldPersistTaps="handled"
+        <ScrollView key={claim ? 'claim' : admin ? 'admin' : me?.slug ?? (minute ? 'minute' : String(building))} keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ width: '100%', maxWidth: 680, alignSelf: 'center', paddingTop: insets.top + 20, paddingBottom: insets.bottom + 48, paddingHorizontal: 18 }}>
           {claim ? <Claim link={claim} onBack={() => { dropClaimFromUrl(); setClaim(null); }} onDone={(s) => { dropClaimFromUrl(); setClaim(null); setSlug(s); }} />
             : admin && operator ? <Admin op={operator} onBack={() => setAdmin(false)} /> : me ? <Console me={me} onBack={() => setSlug(null)} />
+            : minute ? <Minute demo={!!operator} onDone={() => setMinute(false)} onOpen={(s) => { setMinute(false); setSlug(s); }} />
             : building ? <Build demo={newDemo()} onDone={() => setBuilding(false)} onOpen={(s) => { setBuilding(false); setSlug(s); }} />
-              : <Start reps={reps} onBuild={() => { haptic.press(); setBuilding(true); }} onOpen={setSlug} onAdmin={() => setAdmin(true)} />}
+              : <Start reps={reps} onMinute={() => { haptic.press(); setMinute(true); }} onBuild={() => { haptic.press(); setBuilding(true); }} onOpen={setSlug} onAdmin={() => setAdmin(true)} />}
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-function Start({ reps, onBuild, onOpen, onAdmin }: { reps: ManagedRep[]; onBuild: () => void; onOpen: (slug: string) => void; onAdmin: () => void }) {
+function Start({ reps, onMinute, onBuild, onOpen, onAdmin }: { reps: ManagedRep[]; onMinute: () => void; onBuild: () => void; onOpen: (slug: string) => void; onAdmin: () => void }) {
   const operator = useBizStore((s) => s.operator);
   const direct = atBizUrl();
   return (
@@ -96,7 +99,11 @@ function Start({ reps, onBuild, onOpen, onAdmin }: { reps: ManagedRep[]; onBuild
           {reps.map((r) => <RepRow key={r.slug} r={r} onOpen={() => onOpen(r.slug)} />)}
         </View>
       )}
-      <Action label={reps.length === 0 ? 'לבנות נציג, 14 יום ללא עלות' : 'לבנות נציג נוסף'} onPress={onBuild} />
+      <View style={{ gap: 8 }}>
+        <Action label="עסק עם מחירון: נציג בדקה" onPress={onMinute} />
+        <Small>כמה פרטים, צילום של המחירון, ויש קטלוג, תורים או הזמנות. 14 יום ללא עלות.</Small>
+        <Action kind="side" label="לבנות מטקסט או מאתר" onPress={onBuild} />
+      </View>
       <View style={{ gap: 8 }}>
         {reps.length > 0 && <H size={18}>להראות למישהו</H>}
         {EXAMPLES.map(([s, label]) => <Action key={s} kind="side" label={label} onPress={() => { void Linking.openURL(repLink(s)); }} />)}

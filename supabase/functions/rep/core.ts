@@ -303,17 +303,24 @@ export function smallTalk(said: string): Answer | null {
 }
 
 const PRICE = /^(?:(?:היי|שלום)[\s,]+)?(?:כמה\s+(?:זה\s+)?(?:עולה|עולים|עולות)|מה\s+(?:ה?מחיר)(?:\s+של)?)\s+(.+?)[\s?.!]*$/
-/** "How much is X", when X is exactly one thing in the catalog: the price as the catalog has it. */
+const bits = (t: string) => t.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+const bare1 = (w: string) => (/^[הלב]/.test(w) && w.length > 3 ? w.slice(1) : w)
+const priced = (x: Item) => `${x.name}: ${x.price === null ? 'המחיר בתיאום' : shekels(x.price)}${x.price !== null && x.options.some((o) => o.choices.some((c) => c.add > 0)) ? ', לפני תוספות' : ''}${x.minutes ? `, ${x.minutes} דקות` : ''}${x.state === 'out' ? ' (אזל כרגע)' : ''}`
+/** "How much is X": everything in the catalog that every word of X fits, with the prices the catalog has. */
 export function priceOf(said: string, items: Item[], facts: Fact[]): Answer | null {
-  const k = plain(said.trim().match(PRICE)?.[1] ?? '')
-  if (!k) return null
-  const hits = items.filter((x) => plain(x.name) === k || `ה${plain(x.name)}` === k)
-  if (hits.length !== 1) return null
-  const x = hits[0]
+  const asked = said.trim().match(PRICE)?.[1] ?? ''
+  const want = bits(asked)
+  if (want.length === 0) return null
+  const same = items.filter((x) => plain(x.name) === plain(asked) || `ה${plain(x.name)}` === plain(asked))
+  const hits = same.length === 1 ? same : items.filter((x) => {
+    const has = new Set(bits(`${x.section} ${x.name}`))
+    return want.every((w) => has.has(w) || has.has(bare1(w)))
+  })
+  if (hits.length === 0 || hits.length > 6) return null
   // a fact that speaks about it (a sale, a condition) has to be read together with the price
-  if (facts.some((f) => !/^i\d+$/.test(f.id) && plain(`${f.topic} ${f.text}`).includes(plain(x.name)))) return null
-  const more = x.options.some((o) => o.choices.some((c) => c.add > 0))
-  return bare(`${x.name}: ${x.price === null ? 'המחיר בתיאום' : shekels(x.price)}${x.price !== null && more ? ', לפני תוספות' : ''}${x.minutes ? `, ${x.minutes} דקות` : ''}.${x.state === 'out' ? ' אזל כרגע.' : ''}`, [`i${x.id}`])
+  const about = [...hits.map((x) => plain(x.name)), ...want.map(bare1).filter((w) => w.length > 2)]
+  if (facts.some((f) => !/^i\d+$/.test(f.id) && about.some((w) => plain(`${f.topic} ${f.text}`).includes(w)))) return null
+  return bare(hits.map((x) => `${priced(x)}.`).join('\n'), hits.map((x) => `i${x.id}`))
 }
 
 /** One whole fact, word for word. Less isn't enough: a condition may stand in its next sentence, or a "no" before it. */
@@ -324,14 +331,19 @@ export const isQuote = (text: string, p: Profile): boolean =>
 export const basis = (p: Profile): string => JSON.stringify([1, p.name, p.tagline, p.status, p.mode ?? null, p.facts])
 export const askKey = (said: string): string => plain(said).slice(0, 200)
 
-const NOW = /עכשיו|כרגע|היום|הערב|הבוקר|הלילה|מחר|אתמול|השבוע|עדיין|now|today|tonight|tomorrow|yesterday|still|сейчас|сегодня|завтра|الآن|اليوم|غدا/i
+const HOUR = /עכשיו|כרגע|הערב|הבוקר|הלילה|עדיין|now|tonight|still|сейчас|الآن/i
+const DAY = /היום|מחר|אתמול|השבוע|today|tomorrow|yesterday|сегодня|завтра|اليوم|غدا/i
+const WEEKDAY = /ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת|sunday|monday|tuesday|wednesday|thursday|friday|saturday/i
 const OPEN = /פתוח|סגור|open|closed?|открыт|закрыт|مفتوح|مغلق/i
+/** "Tomorrow at 5" means something else every day, so what is kept for it is kept for one date. */
+export const dayBound = (said: string): boolean => DAY.test(said) || WEEKDAY.test(said)
 /** Can the next person who asks this get the same answer, word for word? */
 export function keepable(a: Answer, said: string): boolean {
   if ((!a.text && !a.want) || a.missing || a.ready || a.name) return false
-  if (said.length > 120 || /\d{5}/.test(said) || /קוראים לי|שמי|my name|@/i.test(said)) return false
-  if (a.want && (a.want.day || a.want.time)) return false
-  return !NOW.test(said) && !NOW.test(a.text) && !(OPEN.test(said) && !/מתי|שעות|when|hours|когда|متى/i.test(said))
+  if (said.length > 120 || /\d{5}/.test(said) || /קוראים לי|שמי|my name|@/i.test(said) || HOUR.test(said)) return false
+  if (a.want && a.want.day && !dayBound(said)) return false
+  if (!a.text) return true // a card: the free times on it are always looked up again
+  return !a.want?.day && !DAY.test(said) && !HOUR.test(a.text) && !DAY.test(a.text) && !(OPEN.test(said) && !/מתי|שעות|when|hours|когда|متى/i.test(said))
 }
 
 const SAY = {

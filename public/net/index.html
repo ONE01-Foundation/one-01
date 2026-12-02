@@ -63,6 +63,8 @@
   .ans .price{font-weight:600;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .ans .go{background:var(--green);color:#fff;text-decoration:none;border-radius:12px;padding:10px 16px;min-height:44px;display:inline-flex;align-items:center}
   .ans .more{min-height:44px;display:inline-flex;align-items:center}
+  .times{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .times a{min-height:44px;min-width:64px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:12px;padding:6px 12px;color:var(--green);font-weight:500;text-decoration:none;font-variant-numeric:tabular-nums}
   .low{font-size:14px;background:var(--wash);color:var(--green);border-radius:8px;padding:2px 8px}
   .err{background:#FBE9E6;color:var(--red);border-radius:12px;padding:12px;font-size:15px}
   .dots{color:var(--soft)}
@@ -211,12 +213,13 @@
           g.price = p[0].price; g.what = p[0].name;
           var t = el('span', 'price', money(p[0].price)); t.title = p[0].name; t.style.marginInlineStart = 'auto'; g.top.appendChild(t);
         }
-        var acts = el('div', 'row');
+        var acts = el('div', 'row'), ids = '';
         if (d.mode && (d.want || p.length)) {
-          var ids = (d.want && d.want.items.length ? d.want.items : p.slice(0, 1)).map(function (x) { return x.id; }).join(',');
+          ids = (d.want && d.want.items.length ? d.want.items : p.slice(0, 1)).map(function (x) { return x.id; }).join(',');
           var go = link('/r/?' + g.r.slug + '&go=' + ids + (d.want && d.want.day ? '&day=' + d.want.day : '') + (d.want && d.want.time ? '&time=' + d.want.time : ''), d.mode === 'service' ? 'לקבוע תור' : 'להזמין'); go.className = 'go'; acts.appendChild(go);
         }
         var m = link('/r/?' + g.r.slug, 'להמשיך לדבר'); m.className = 'more'; acts.appendChild(m); g.box.appendChild(acts);
+        if (d.mode === 'service' && ids) return free(g, ids, d.want || {}, acts);
       }).catch(function (x) { g.body.className = 'quiet'; g.body.textContent = why(x); g.rank = 3; });
     })).then(function () {
       asking = false; ready();
@@ -224,11 +227,32 @@
       got.sort(function (a, b) { return a.rank - b.rank || (a.price === null) - (b.price === null) || (a.price || 0) - (b.price || 0); }).forEach(function (g) { rows.appendChild(g.row); });
       var know = got.filter(function (g) { return g.rank === 0; }), wait = got.filter(function (g) { return g.rank === 1; }), pr = know.filter(function (g) { return g.price !== null; });
       sumUp.textContent = [know.length ? (know.length === 1 ? 'תשובה אחת' : know.length + ' תשובות') : '', pr.length > 1 && pr[0].price !== pr[pr.length - 1].price ? 'מ-' + money(pr[0].price) + ' עד ' + money(pr[pr.length - 1].price) : '', wait.length ? (wait.length === 1 ? 'עסק אחד' : wait.length + ' עסקים') + ' עוד בלי תשובה' : ''].filter(Boolean).join(' · ') || 'אף אחד לא ענה כרגע. כדאי לנסות שוב.';
+      var timed = know.filter(function (g) { return g.at; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; });
+      if (timed.length > 1 && timed[0].at < timed[1].at) timed[0].top.insertBefore(el('span', 'low', 'הכי מוקדם'), timed[0].top.children[1] || null);
       // "lowest" only when it's the same thing everywhere
       if (pr.length > 1 && pr[0].price < pr[1].price && pr.every(function (g) { return g.what === pr[0].what; })) pr[0].top.insertBefore(el('span', 'low', 'הכי זול מהתשובות'), pr[0].top.lastChild);
     });
     dress(faces);
   };
+  /* Times come from each business's own calendar, through the same check a booking goes through. */
+  var today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+  function dayName(d) {
+    var t = new Date(d + 'T12:00:00Z'), n = Math.round((t - new Date(today + 'T12:00:00Z')) / 864e5);
+    return (n === 0 ? 'היום' : n === 1 ? 'מחר' : new Intl.DateTimeFormat('he-IL', { weekday: 'long', timeZone: 'UTC' }).format(t)) + ' ' + t.getUTCDate() + '.' + (t.getUTCMonth() + 1);
+  }
+  function free(g, ids, want, before) {
+    return call('shop', { action: 'slots', slug: g.r.slug, lines: ids.split(',').map(function (x) { return { id: +x }; }) }).then(function (s) {
+      var day = s.days.find(function (x) { return x.date === want.day; }) || s.days.find(function (x) { return !want.day || x.date > want.day; });
+      if (!day) return;
+      var min = function (t) { return t.slice(0, 2) * 60 + +t.slice(3); }, list = day.slots.slice();
+      if (want.time) list.sort(function (a, b) { return Math.abs(min(a) - min(want.time)) - Math.abs(min(b) - min(want.time)); });
+      list = list.slice(0, 3).sort();
+      g.at = day.date + ' ' + list[0];
+      var box = el('div', 'times'); box.appendChild(el('span', 'quiet', dayName(day.date)));
+      list.forEach(function (t) { var a = link('/r/?' + g.r.slug + '&go=' + ids + '&day=' + day.date + '&time=' + t, t); a.setAttribute('aria-label', g.r.name + ', ' + dayName(day.date) + ', ' + t); box.appendChild(a); });
+      g.box.insertBefore(box, before);
+    }).catch(function () { /* a choice is missing, or it's closed: the page itself shows it */ });
+  }
   function money(a) { return (a / 100).toFixed(a % 100 === 0 ? 0 : 2) + ' ₪'; }
 
   /* wants */

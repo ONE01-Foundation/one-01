@@ -282,7 +282,7 @@
   // Suggested questions that nobody asked yet stay under the last answer.
   var asks = [], quick = {}, asked = [];
   function chips() {
-    var old = document.querySelector('.chips'); if (old) old.remove();
+    var old = document.querySelector('.chips:not(.take)'); if (old) old.remove();
     var rest = asks.filter(function (s) { return asked.indexOf(s) < 0; });
     if (!rest.length || asked.length > 3) return;
     var c = el('div', 'chips');
@@ -292,6 +292,11 @@
   function after(d) {
     if (d.sources && d.sources.length) { log.appendChild(links(el('div', 'src', 'מקור: '), d.sources)); down(); }
     if (d.want && shop) shop.want(d.want);
+    else if (shop && d.mode && d.priced && d.priced.length) { // a price was asked: one tap from there to having it
+      var c = el('div', 'chips take');
+      d.priced.slice(0, 4).forEach(function (x) { var b = el('button', '', (d.mode === 'service' ? 'לקבוע ' : 'להזמין ') + x.name); b.type = 'button'; b.onclick = function () { c.remove(); shop.want({ items: [{ id: x.id, qty: 1, picks: [] }], day: null, time: null }); }; c.appendChild(b); });
+      log.appendChild(c); down();
+    }
     else if (shop && /^יש תקלה רגעית/.test(d.reply)) shop.want({ items: [], day: null, time: null }); // choosing works without the AI
   }
 
@@ -299,8 +304,7 @@
     v = v.trim();
     if (!v || busy) return;
     busy = true; send.disabled = true; talk(); asked.push(v);
-    var old = document.querySelector('.chips');
-    if (old) old.remove();
+    document.querySelectorAll('.chips').forEach(function (x) { x.remove(); });
     bubble('customer', v);
     text.value = ''; grow();
     var q = quick[v];

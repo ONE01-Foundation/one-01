@@ -260,7 +260,7 @@ function Places({ p }: { p: RepProfile }) {
 }
 
 /** The maker of a demo passes it to the business. After it's taken, the maker's key is worth nothing. */
-function Handover({ p, go }: { p: RepProfile; go: Go }) {
+export function Handover({ p, go }: { p: RepProfile; go: Go }) {
   const [link, setLink] = useState<string | null>(null);
   const msg = link && `היי, הכנתי לך נציג דיגיטלי ל${p.name}, חצי מוכן: ${repLink(p.slug)}\nכאן לוקחים אותו, בודקים ומתקנים. 14 יום ללא עלות: ${link}`;
   return (

@@ -4,7 +4,7 @@
 //   pages built from the web, and claiming them: web.ts
 // Owner calls carry a secret management key; only its hash is stored.
 import {
-  type Answer, askKey, basis, chatPrompt, cleanFacts, cleanList, clip, compose, composeWeb, dayList, DRAFT_PROMPT, dropPhones, findPhone, hold, isQuote, type Item,
+  type Answer, askKey, basis, chatPrompt, cleanFacts, cleanList, clip, compose, composeWeb, dayBound, dayList, DRAFT_PROMPT, dropPhones, findPhone, hold, isQuote, type Item,
   itemFacts, judge, keepable, leadText, makeSlug, normalizePhone, priceOf, type Profile, reading, smallTalk, trouble, type Turn, verifyPrompt, webTrouble,
 } from './core.ts'
 import { ask, DAY, db, Fail, limit, must, secret, sha } from './base.ts'
@@ -103,7 +103,8 @@ async function think(p: Profile, turns: Turn[]): Promise<Answer> {
 /* ── answers that were already checked ── */
 
 const FRESH = () => new Date(Date.now() - 7 * DAY * 1000).toISOString()
-const hashOf = async (p: Profile, text: string) => (await sha(`${basis(p)}|${askKey(text)}`)).slice(0, 32)
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date())
+const hashOf = async (p: Profile, text: string) => (await sha(`${basis(p)}|${dayBound(text) ? today() : ''}|${askKey(text)}`)).slice(0, 32)
 const keep = (p: Profile, hash: string, a: Answer | null) =>
   must(db.from('rep_answers').upsert({ profile_id: p.id, hash, answer: a, created_at: new Date().toISOString() }, { onConflict: 'profile_id,hash' }))
 

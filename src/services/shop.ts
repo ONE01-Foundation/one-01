@@ -81,3 +81,6 @@ export const STARTERS: Record<ShopMode, { label: string; items: [string, string,
     { label: 'מתנות ופרחים', items: [['זרים', 'זר קטן'], ['זרים', 'זר גדול'], ['מתנות', 'מארז מתנה']] },
   ],
 };
+
+/** The rules a new business starts with: the owner approves each request, and customers collect. No opening hours are assumed. */
+export const SHOP_RULES: ShopRules = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '' };
