@@ -88,6 +88,8 @@
   var slug = (location.search.slice(1).split('&')[0] || '').toLowerCase();
   var $ = function (id) { return document.getElementById(id); };
   var log = $('log'), form = $('form'), text = $('text'), send = $('send');
+  var framed = window.top !== window.self;
+  if (framed) $('app').classList.add('talk');
   var K = 'one_rep_' + slug, token = null, last = 0, busy = false;
   try { token = localStorage.getItem(K); } catch (e) { /* private mode: the chat still works */ }
 
@@ -261,6 +263,7 @@
       $('demo').hidden = false;
       $('demo').textContent = 'הדגמה שהוכנה עבור ' + p.name + '. זה לא ערוץ רשמי של העסק, והפרטים כאן לא אושרו על ידו.';
     }
+    if (p.web && framed) { state('הדף הזה נפתח רק בכתובת שלו: app.one01.io/r/?' + slug); return; }
     if (p.removed) { state('הדף הזה הוסר.'); return; }
     if (p.web) unofficial(p);
     if (!p.active) { state('הנציג הזה לא פעיל כרגע.'); return; }

@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Pressable, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
-import { claimLink, rep, repLink, prettyPhone, RepError, type RepConversation, type RepHome, type RepMessage, type RepProfile, type RepQuestion } from '../../services/rep';
+import { claimLink, rep, repLink, siteOrigin, prettyPhone, RepError, type RepConversation, type RepHome, type RepMessage, type RepProfile, type RepQuestion } from '../../services/rep';
 import { useBizStore, type ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Pictures, useMedia } from './Pictures';
@@ -230,6 +230,26 @@ function Know({ p, go }: { p: RepProfile; go: Go }) {
   );
 }
 
+/** Where customers meet the representative: on the business's own site, and on its counter. */
+function Places({ p }: { p: RepProfile }) {
+  const tag = `<script async src="https://app.one01.io/w.js?${p.slug}"></script>`;
+  return (
+    <Panel style={{ gap: 12 }}>
+      <H size={17}>לשים אותו איפה שהלקוחות נמצאים</H>
+      <View style={{ gap: 8 }}>
+        <T w="500" style={{ color: B.ink }}>באתר שלך</T>
+        <Small>שורה אחת לפני {'</body>'}, ובפינת האתר מופיעה בועה שפותחת את השיחה. מי שבונה לך את האתר יודע איפה לשים אותה.</Small>
+        <CopyAction value={tag} label="להעתיק את השורה" style={{ alignSelf: 'flex-start' }} />
+      </View>
+      <View style={{ gap: 8 }}>
+        <T w="500" style={{ color: B.ink }}>על הדלפק או על הדלת</T>
+        <Small>כרטיס להדפסה עם קוד לסריקה. מי שמגיע כשסגור, או כשיש תור, מקבל תשובה.</Small>
+        <Action kind="side" label="לכרטיס להדפסה" onPress={() => { void Linking.openURL(`${siteOrigin()}/card/?${p.slug}`); }} style={{ alignSelf: 'flex-start' }} />
+      </View>
+    </Panel>
+  );
+}
+
 /** The maker of a demo passes it to the business. After it's taken, the maker's key is worth nothing. */
 function Handover({ p, go }: { p: RepProfile; go: Go }) {
   const [link, setLink] = useState<string | null>(null);
@@ -273,6 +293,7 @@ function Share({ p, me, go, own, pics, onGone }: { p: RepProfile; me: ManagedRep
           <CopyAction value={`היי, קיבלתי את ההודעה. כדי לא לחכות לי, הנציג הדיגיטלי שלנו עונה על מחירים, שעות ושאלות: ${link}`} label="להעתיק הודעה אוטומטית לוואטסאפ עסקי" />
         </View>
       </Panel>
+      {p.status === 'live' && <Places p={p} />}
       <Pictures me={me} accent={p.accent} media={pics.media} load={pics.load} />
       {p.status === 'demo' && <Handover p={p} go={go} />}
       {p.status === 'demo' && (

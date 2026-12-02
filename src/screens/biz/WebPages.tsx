@@ -5,7 +5,7 @@ import { haptic } from '../../utils/haptics';
 import { CATEGORIES } from '../../services/net';
 import { call, claimLink, prettyPhone, rep, repLink, siteOrigin } from '../../services/rep';
 import { T } from '../now/ui';
-import { Action, ago, B, CopyAction, Face, H, Oops, Panel, Small } from './kit';
+import { Action, ago, B, CopyAction, Face, Field, H, Oops, Panel, Small } from './kit';
 import { useMedia } from './Pictures';
 
 interface WebPage {
@@ -32,10 +32,44 @@ export function WebPages({ op }: { op: string }) {
       <H size={19}>דפים שנבנו מהרשת</H>
       <Small>דף חדש פתוח רק למי שיש לו את הקישור. ברשת הוא מופיע אחרי שבדקת אותו.</Small>
       <Action kind="side" label="לבנות דף לעסק" onPress={() => { void Linking.openURL(`${siteOrigin()}/make/`); }} style={{ alignSelf: 'flex-start' }} />
+      <Batch onBuilt={load} />
       <Oops text={err} />
       {pages?.length === 0 && <Small>עוד אין דפים.</Small>}
       {[...asking, ...rest].map((p) => <Page key={p.id} p={p} go={go} />)}
     </View>
+  );
+}
+
+/** Several sites at once, one after the other: the morning before going out to sell. */
+function Batch({ onBuilt }: { onBuilt: () => Promise<void> }) {
+  const [on, setOn] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [rows, setRows] = useState<{ site: string; note: string; bad?: boolean }[]>([]);
+  if (!on) return <Action kind="side" label="להכין רשימה של עסקים" onPress={() => setOn(true)} style={{ alignSelf: 'flex-start' }} />;
+  const list = [...new Set(text.split(/\s+/).map((x) => x.trim()).filter((x) => x.includes('.')))].slice(0, 20);
+  const run = async () => {
+    setBusy(true); setRows([]);
+    for (const site of list) {
+      setRows((r) => [...r, { site, note: 'בונה…' }]);
+      let done: { note: string; bad?: boolean };
+      try {
+        const s = await rep<{ slug: string; existed: boolean; status: string }>({ action: 'seed', url: site });
+        if (!s.existed) await call('media', { action: 'pull', slug: s.slug }).catch(() => undefined);
+        done = { note: !s.existed ? 'מוכן, מופיע ברשימה למטה' : s.status === 'web' ? 'כבר קיים ברשימה' : 'לעסק הזה כבר יש נציג' };
+      } catch (e) { done = { note: e instanceof Error ? e.message : String(e), bad: true }; }
+      setRows((r) => r.map((x) => (x.site === site ? { site, ...done } : x)));
+      await onBuilt();
+    }
+    haptic.success(); setBusy(false);
+  };
+  return (
+    <Panel style={{ gap: 10 }}>
+      <Field label="אתרים של עסקים, אחד בכל שורה" value={text} onChangeText={setText} multiline autoCapitalize="none" autoCorrect={false} placeholder={'https://\nhttps://'}
+        hint="עד 20 בפעם, בערך 25 שניות לכל אחד. להשאיר את המסך פתוח. לכל עסק: לפתוח, לבדוק שזה העסק הנכון, ורק אז לשלוח לו קישור." />
+      <Action label={busy ? `בונה ${rows.length} מתוך ${list.length}…` : list.length > 1 ? `לבנות ${list.length} דפים` : 'לבנות'} disabled={busy || list.length === 0} onPress={() => { void run(); }} style={{ alignSelf: 'flex-start' }} />
+      {rows.map((r) => <Small key={r.site} color={r.bad ? B.red : B.soft}>{r.site.replace(/^https?:\/\/(www\.)?/, '')}: {r.note}</Small>)}
+    </Panel>
   );
 }
 
