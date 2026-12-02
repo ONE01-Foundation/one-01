@@ -27,6 +27,7 @@ import { HomeFocus } from '../screens/mvp/HomeFocus';
 import { MeetOne } from '../screens/mvp/MeetOne';
 import { One01Studio } from '../screens/mvp/One01Studio';
 import { One01Platform } from '../screens/mvp/One01Platform';
+import { OneRep } from '../screens/one/OneRep';
 import { ProfileFocus } from '../screens/mvp/ProfileFocus';
 import { UnitProfileSheet } from '../screens/mvp/UnitProfileSheet';
 import { IdentitySwitchSheet } from '../screens/mvp/IdentitySwitchSheet';
@@ -293,6 +294,13 @@ function HomeWithOverlays() {
   // first-run conversation; exiting returns to the classic ONE home.
   if (homeMode === 'platform') {
     return <One01Platform onExit={() => useMvpStore.getState().setHomeMode('classic')} />;
+  }
+
+  // ONE — the outbound representative. A clean, from-scratch product surface
+  // (its own store + design system), standalone like the platform mode so it
+  // isn't gated by the MeetOne first-run. Exit returns to the classic home.
+  if (homeMode === 'rep') {
+    return <OneRep onExit={() => useMvpStore.getState().setHomeMode('classic')} />;
   }
 
   if (!metOne) {

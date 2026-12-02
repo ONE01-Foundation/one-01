@@ -243,6 +243,24 @@ export function SettingsSheet({
             />
           </Group>
 
+          {/* ONE — the outbound representative (the new product, standalone). */}
+          <Group title={he ? 'ONE — הנציג' : 'ONE — representative'} colors={colors} he={he}>
+            <ActionRow
+              label={he ? 'פתח את ONE (נציג)' : 'Open ONE (representative)'}
+              onPress={() => {
+                setHomeMode('rep');
+                onClose();
+              }}
+              colors={colors}
+              hint={
+                he
+                  ? 'המוצר החדש — אתה אומר כוונה, ONE פותח תהליך ופונה בשמך; תשובות חוזרות אליך. לפי תהליך, לא לפי נמען.'
+                  : 'The new product — you state an intent, ONE opens a process and reaches out on your behalf; replies come back to you. By process, not by recipient.'
+              }
+              he={he}
+            />
+          </Group>
+
           {/* ONE01 — the company / venture-factory demo (separate surface). */}
           <Group title="ONE01" colors={colors} he={he}>
             <ActionRow
