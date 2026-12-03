@@ -98,6 +98,23 @@ function Missed({ m }: { m: ShopMissed }) {
   );
 }
 
+/** Tomorrow's appointments: one reminder after another, and who said they'll come. */
+function Tomorrow({ list, remind }: { list: ShopOrder[]; remind: (o: ShopOrder) => void }) {
+  const next = list.find((o) => !o.reminded_at);
+  const out = list.filter((o) => o.reminded_at).length;
+  const coming = list.filter((o) => o.coming_at).length;
+  return (
+    <Panel style={{ gap: 8, borderWidth: 1, borderColor: next ? '#EBCF8E' : B.line }}>
+      <H size={19}>תזכורות למחר</H>
+      <Small color={B.ink}>{list.length === 1 ? 'תור אחד' : `${list.length} תורים`}. נפתחו בוואטסאפ: {out}. אישרו הגעה: {coming}.</Small>
+      {next
+        ? <Action label={`לשלוח ל${next.name}, ${timeOf(next.starts_at as string)}`} onPress={() => remind(next)} style={{ alignSelf: 'flex-start' }} />
+        : <Small>כל התזכורות נפתחו. אישורי הגעה מהקישור יופיעו כאן.</Small>}
+      {!!next && out === 0 && <Small>כל לחיצה פותחת וואטסאפ עם התזכורת ללקוח הבא, כולל קישור לאישור הגעה או לביטול.</Small>}
+    </Panel>
+  );
+}
+
 /** Somebody asks to be partners. */
 export function PartnerAsk({ x, me, load }: { x: ShopPartner; me: ManagedRep; load: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -157,6 +174,11 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
   const tomorrow = dateOf(new Date(Date.now() + 864e5));
   const past = board.recent.filter((o) => ['done', 'declined', 'cancelled'].includes(o.status)).slice(0, 12);
   const act = async (body: Record<string, unknown>) => { await shop({ ...body, slug: me.slug, key: me.key }).catch(() => undefined); haptic.success(); await load(); };
+  const soon = ahead.filter((o) => o.kind === 'booking' && o.phone && dateOf(o.starts_at as string) === tomorrow);
+  const remind = (o: ShopOrder) => {
+    wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}.${o.here ? `\nלאשר הגעה או לבטל: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`);
+    void act({ action: 'reminded', id: o.id });
+  };
   return (
     <View style={{ gap: 12 }}>
       <Week w={board.week} />
@@ -176,6 +198,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
       ))}
       {fresh.length === 0 && ahead.length === 0 && now.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
       {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} from={sentBy(board, o)} />)}
+      {soon.length > 0 && <Tomorrow list={soon} remind={remind} />}
       {now.length > 0 && <H size={18}>בהכנה</H>}
       {now.map((o) => <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }} />)}
       {days.map((d) => (
@@ -189,7 +212,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
               </Panel>
             )
             : <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
-                onRemind={d === tomorrow && o.phone ? () => wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}. ${o.here ? `\nלאשר הגעה או לבטל: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`) : undefined} />))}
+                onRemind={soon.includes(o) ? () => remind(o) : undefined} />))}
         </View>
       ))}
       {board.waits.length > 0 && (
@@ -229,10 +252,10 @@ function Row({ o, onDone, onRemind }: { o: ShopOrder; onDone: () => void; onRemi
         <T style={{ color: B.ink }}>{sum(o)}</T>
       </View>
       <Small>{[what(o), o.how === 'delivery' ? `משלוח: ${o.address}` : o.how === 'pickup' ? 'איסוף' : '', o.note].filter(Boolean).join(' · ')}</Small>
-      {!!o.coming_at && <Small color={B.green}>אישרו הגעה {ago(o.coming_at)}</Small>}
+      {o.coming_at ? <Small color={B.green}>אישרו הגעה {ago(o.coming_at)}</Small> : !!o.reminded_at && <Small>תזכורת נפתחה בוואטסאפ {ago(o.reminded_at)}</Small>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
         {!!o.phone && <Action kind="text" label={prettyPhone(o.phone)} onPress={() => { void Linking.openURL(`tel:+${o.phone}`); }} />}
-        {onRemind && <Action kind="text" label="לשלוח תזכורת" onPress={onRemind} />}
+        {onRemind && <Action kind="text" label={o.reminded_at ? 'לשלוח שוב' : 'לשלוח תזכורת'} onPress={onRemind} />}
         <Action kind="text" label="הסתיים" onPress={onDone} />
       </View>
     </Panel>

@@ -1,6 +1,6 @@
 // shop — what a business sells, its calendar, and the requests customers send.
 //   public:  catalog · slots · place · mine · cancel · wait · leave · here (the link in a reminder: "I'll come" or cancel)
-//   owner:   board · setup · item · items · drop · parse · decide · block · unblock · unwait · partner · partnered   (slug + management key)
+//   owner:   board · setup · item · items · drop · parse · decide · reminded · block · unblock · unwait · partner · partnered   (slug + management key)
 // A wanted hour that isn't free is counted (which hour, never who), and partners are asked for the same service.
 //   GET ?cal=<slug>.<secret>   the owner's calendar, for Google or Apple
 // Prices, sums and free times come from rules.ts and the database, never from
@@ -85,7 +85,7 @@ const busyOf = async (p: P, from: Date, to: Date): Promise<Busy[]> =>
       .lt('starts_at', to.toISOString()).gt('ends_at', from.toISOString()).limit(2000),
   )
 const span = (date: string): [Date, Date] => [new Date(Date.parse(`${date}T00:00:00Z`) - DAY * 1000), new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY * 1000)]
-const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at'
+const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at, reminded_at'
 
 /* ───────── partners ───────── */
 
@@ -396,6 +396,12 @@ async function route(b: Body, ip: string): Promise<unknown> {
       if (error) throw new Fail('server', 500)
       if (data.length === 0) throw new Fail('late', 409)
       return { ok: true }
+    }
+    case 'reminded': { // the owner opened a reminder in WhatsApp. Whether it was sent, only WhatsApp knows.
+      const p = await owned(b, ip)
+      const done = await must(db.from('rep_orders').update({ reminded_at: now() }).eq('id', Number(b.id) || 0).eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed']).select('reminded_at'))
+      if (done.length === 0) throw new Fail('late', 409)
+      return { reminded_at: done[0].reminded_at }
     }
     case 'block': {
       const p = await owned(b, ip)

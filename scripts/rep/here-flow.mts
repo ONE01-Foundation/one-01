@@ -41,11 +41,19 @@ try {
   const after = (await shop({ action: 'board', slug: a.slug, key: a.key })).next.find((o: any) => o.id === booked.order.id);
   ok('and the owner sees it', after?.coming_at === yes.coming_at, after);
 
+  ok('no reminder was opened yet', after?.reminded_at === null, after);
+  ok('a stranger cannot mark a reminder', (await shop({ action: 'reminded', slug: a.slug, key: 'x', id: booked.order.id })).error === 'wrong_key');
+  ok('another business cannot mark this one', (await shop({ action: 'reminded', ...other, id: booked.order.id })).error === 'late');
+  const sent = await shop({ action: 'reminded', slug: a.slug, key: a.key, id: booked.order.id });
+  const marked = (await shop({ action: 'board', slug: a.slug, key: a.key })).next.find((o: any) => o.id === booked.order.id);
+  ok('the owner opened a reminder: kept, and on the board', !!sent.reminded_at && marked?.reminded_at === sent.reminded_at, [sent, marked]);
+
   const gone = await shop({ action: 'here', slug: a.slug, code, answer: 'cancel' });
   ok('cancel from the link', gone.status === 'cancelled' && gone.can === false, gone);
   ok('the hour is free again', await free('10:00'));
   ok('a second cancel is too late', (await shop({ action: 'here', slug: a.slug, code, answer: 'cancel' })).error === 'late');
   ok('the customer\'s own list says cancelled too', (await shop({ action: 'mine', refs: [booked.ref] })).orders[0]?.status === 'cancelled');
+  ok('no reminder for a cancelled appointment', (await shop({ action: 'reminded', slug: a.slug, key: a.key, id: booked.order.id })).error === 'late');
 
   const done = await shop({ action: 'place', slug: a.slug, lines, date: day, time: '11:00', ...who });
   const doneCode = (await shop({ action: 'board', slug: a.slug, key: a.key })).next.find((o: any) => o.id === done.order.id).here;
