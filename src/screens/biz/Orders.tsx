@@ -189,7 +189,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
               </Panel>
             )
             : <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
-                onRemind={d === tomorrow && o.phone ? () => wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}. אם משהו השתנה, אפשר לכתוב לי כאן.`) : undefined} />))}
+                onRemind={d === tomorrow && o.phone ? () => wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}. ${o.here ? `\nלאשר הגעה או לבטל: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`) : undefined} />))}
         </View>
       ))}
       {board.waits.length > 0 && (
@@ -229,6 +229,7 @@ function Row({ o, onDone, onRemind }: { o: ShopOrder; onDone: () => void; onRemi
         <T style={{ color: B.ink }}>{sum(o)}</T>
       </View>
       <Small>{[what(o), o.how === 'delivery' ? `משלוח: ${o.address}` : o.how === 'pickup' ? 'איסוף' : '', o.note].filter(Boolean).join(' · ')}</Small>
+      {!!o.coming_at && <Small color={B.green}>אישרו הגעה {ago(o.coming_at)}</Small>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
         {!!o.phone && <Action kind="text" label={prettyPhone(o.phone)} onPress={() => { void Linking.openURL(`tel:+${o.phone}`); }} />}
         {onRemind && <Action kind="text" label="לשלוח תזכורת" onPress={onRemind} />}

@@ -15,6 +15,8 @@ export interface ShopOrder {
   id: number; kind: 'booking' | 'order' | 'block'; lines: { name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
   starts_at: string | null; ends_at: string | null; seat: number; how: 'pickup' | 'delivery' | null; address: string; name: string; phone: string | null;
   note: string; reply: string; status: 'new' | 'confirmed' | 'declined' | 'cancelled' | 'done'; created_at: string; via: number | null;
+  /** the customer pressed "I'll come" in the reminder link */ coming_at: string | null;
+  /** code for that link, on upcoming appointments */ here?: string;
 }
 export interface ShopBoard { mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string; waits: ShopWait[]; partners: ShopPartner[]; missed: ShopMissed; week: { n: number; sum: number; closed: number; closed_sum: number } }
 /** A business that customers are sent to, and sends back. `sent` and `got` count only people who booked. */

@@ -1,5 +1,5 @@
 // shop — what a business sells, its calendar, and the requests customers send.
-//   public:  catalog · slots · place · mine · cancel · wait · leave
+//   public:  catalog · slots · place · mine · cancel · wait · leave · here (the link in a reminder: "I'll come" or cancel)
 //   owner:   board · setup · item · items · drop · parse · decide · block · unblock · unwait · partner · partnered   (slug + management key)
 // A wanted hour that isn't free is counted (which hour, never who), and partners are asked for the same service.
 //   GET ?cal=<slug>.<secret>   the owner's calendar, for Google or Apple
@@ -85,7 +85,7 @@ const busyOf = async (p: P, from: Date, to: Date): Promise<Busy[]> =>
       .lt('starts_at', to.toISOString()).gt('ends_at', from.toISOString()).limit(2000),
   )
 const span = (date: string): [Date, Date] => [new Date(Date.parse(`${date}T00:00:00Z`) - DAY * 1000), new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY * 1000)]
-const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via'
+const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at'
 
 /* ───────── partners ───────── */
 
@@ -232,6 +232,8 @@ async function parse(p: P, b: Body) {
 }
 
 const calSecret = async (p: P) => (await sha(`cal:${p.key_hash}`)).slice(0, 32)
+/** The code in the reminder link: it opens one appointment, and dies when the management key changes. */
+const hereCode = async (p: P, id: number) => `${id}.${(await sha(`here:${id}:${p.key_hash}`)).slice(0, 20)}`
 
 async function route(b: Body, ip: string): Promise<unknown> {
   switch (b.action) {
@@ -306,6 +308,23 @@ async function route(b: Body, ip: string): Promise<unknown> {
       }, { onConflict: 'profile_id,date,phone' }))
       return { ok: true, ref }
     }
+    case 'here': { // from the owner's reminder: what, when, and "I'll come" or cancel. No name or phone is shown.
+      await limit(`here:${ip}`, 3600, 60)
+      const p = await bySlug(b.slug)
+      const code = clip(b.code, 40)
+      const id = Number(code.split('.')[0]) || 0
+      if (!id || code !== await hereCode(p, id)) throw new Fail('not_found', 404)
+      const row = await must(db.from('rep_orders').select('id, lines, total, open_total, starts_at, ends_at, status, coming_at').eq('id', id).eq('profile_id', p.id).eq('kind', 'booking').maybeSingle())
+      if (!row) throw new Fail('not_found', 404)
+      const open = ['new', 'confirmed'].includes(row.status) && Date.parse(row.starts_at) > Date.now()
+      if (b.answer === 'yes' && open) row.coming_at = (await must(db.from('rep_orders').update({ coming_at: now() }).eq('id', id).select('coming_at').single())).coming_at
+      if (b.answer === 'cancel') {
+        if (!open) throw new Fail('late', 409)
+        await must(db.from('rep_orders').update({ status: 'cancelled', updated_at: now() }).eq('id', id))
+        row.status = 'cancelled'
+      }
+      return { business: p.name, address: p.shop.address, what: row.lines.map((l: { name: string }) => l.name).join(' + '), total: row.total, open_total: row.open_total, starts_at: row.starts_at, status: row.status, coming_at: row.coming_at, can: open && row.status !== 'cancelled' }
+    }
     case 'leave': {
       await limit(`mine:${ip}`, 60, 40)
       await must(db.from('rep_waits').delete().eq('ref_hash', await sha(clip(b.ref, 80))))
@@ -336,6 +355,8 @@ async function route(b: Body, ip: string): Promise<unknown> {
           sent: swaps.filter((x) => x.via === p.id && x.profile_id === other).length, got: swaps.filter((x) => x.via === other && x.profile_id === p.id).length,
         }
       })
+      // deno-lint-ignore no-explicit-any
+      for (const o of next as any[]) if (o.kind === 'booking') o.here = await hereCode(p, o.id)
       return { mode: p.mode, shop: p.shop, items, next, recent, waits, partners, missed: missed(gone), week: week(seven, p.shop), cal: `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
     }
     case 'setup': {

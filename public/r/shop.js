@@ -345,6 +345,26 @@ window.ONEshop = function (one) {
     one.log.appendChild(c); one.down();
   }
 
+  /* ── the link in the business's reminder: "I'll come", or cancel and free the hour ── */
+  function coming(code) {
+    var c = el('div', 'deal');
+    function draw(d) {
+      c.replaceChildren(el('p', '', 'התור שלך ב' + d.business), el('strong', '', d.what), el('p', 'quiet', [whenOf(d.starts_at), d.address, money(d.total) + (d.open_total ? ' ועוד בתיאום' : '')].filter(Boolean).join(' · ')));
+      if (d.status === 'cancelled') { c.appendChild(el('p', 'yes', 'התור בוטל, והשעה פנויה לאחרים.')); c.appendChild(button('tx', 'לקבוע שעה אחרת', function () { one.show('cat'); })); return; }
+      if (!d.can) { c.appendChild(el('p', 'quiet', 'אי אפשר לשנות כאן את התור הזה. כדאי לכתוב לעסק.')); return; }
+      if (d.coming_at) c.appendChild(el('p', 'yes', 'אישרת הגעה. העסק רואה את זה.'));
+      else c.appendChild(button('go wide', 'אני אגיע', function () { send('yes', this); }));
+      var no = button('tx', 'לבטל את התור', function () { if (no.dataset.sure) send('cancel', no); else { no.dataset.sure = '1'; no.textContent = 'בטוח? לבטל את התור'; } });
+      c.appendChild(no);
+    }
+    function send(answer, b) {
+      b.disabled = true;
+      call({ action: 'here', code: code, answer: answer }).then(draw).catch(function (e) { b.disabled = false; c.appendChild(el('p', 'oops', e.message === 'late' ? 'כבר אי אפשר לבטל כאן. כדאי לכתוב לעסק.' : why(e))); });
+    }
+    call({ action: 'here', code: code }).then(function (d) { draw(d); one.log.appendChild(c); one.down(); })
+      .catch(function () { c.appendChild(el('p', 'quiet', 'הקישור הזה לא פותח תור. אולי הוא ישן, או שהעסק החליף קוד ניהול.')); one.log.appendChild(c); one.down(); });
+  }
+
   /* ── what was sent, and what the business said ── */
   var seen = '';
   var SAY = { new: 'מחכה לאישור של העסק', confirmed: 'אושר', declined: 'העסק לא יכול הפעם', cancelled: 'בוטל', done: 'הסתיים' };
@@ -407,7 +427,8 @@ window.ONEshop = function (one) {
     draw(); bar(); status();
     setInterval(function () { if (!document.hidden) status(); }, 15000);
     var q = new URLSearchParams(location.search);
-    if (q.has('go')) want({ items: q.get('go').split(',').filter(Boolean).map(function (x) { return { id: Number(x), qty: 1, picks: [] }; }), day: q.get('day'), time: q.get('time') });
+    if (q.has('here')) coming(q.get('here'));
+    else if (q.has('go')) want({ items: q.get('go').split(',').filter(Boolean).map(function (x) { return { id: Number(x), qty: 1, picks: [] }; }), day: q.get('day'), time: q.get('time') });
     else if (q.has('cat')) one.show('cat');
   }).catch(function () { /* the conversation works without it */ });
 
