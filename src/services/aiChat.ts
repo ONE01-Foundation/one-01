@@ -21,7 +21,7 @@ export interface AiChatMessage {
 }
 
 export interface AiChatOptions {
-  /** OpenAI model name. Default: gpt-4o-mini (matches function default). */
+  /** Ignored by the function since 2026-12: every answer comes from its own model list (gpt-6-luna first). */
   model?: string;
   temperature?: number;
   /** Cap completion length — short replies feel snappier in a chat UI. */
@@ -105,7 +105,7 @@ export async function invokeAiChat(
 ): Promise<string> {
   const data = await postAiChat<{ text: string; model: string; usage: unknown; error?: string }>({
     messages,
-    model: options.model ?? 'gpt-4o-mini',
+    model: options.model ?? 'gpt-6-luna',
     temperature: options.temperature ?? 0.7,
     max_tokens: options.maxTokens ?? 240,
     ...(options.json ? { response_format: { type: 'json_object' } } : {}),
@@ -617,7 +617,7 @@ export async function invokeOneIntent(
 
   const data = await postAiChat<{ text: string; model: string; usage: unknown; error?: string }>({
     messages,
-    model: 'gpt-4o-mini',
+    model: 'gpt-6-luna',
     temperature: 0.3,
     // Auto-fill expects a populated process — title, emoji, broadcast,
     // 4–7 nextSteps, 2–4 metrics, 3–5 quickActions, 1–2 tags. In
@@ -738,7 +738,7 @@ No text outside JSON.`;
 
   const data = await postAiChat<{ text: string; error?: string }>({
     messages,
-    model: 'gpt-4o-mini',
+    model: 'gpt-6-luna',
     temperature: 0.4,
     max_tokens: 360,
     response_format: { type: 'json_object' },
