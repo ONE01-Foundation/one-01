@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
 import { prettyPhone, repLink, siteOrigin, type RepProfile } from '../../services/rep';
-import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopBoard, type ShopMissed, type ShopOrder, type ShopPartner, type ShopWait } from '../../services/shop';
+import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopBoard, type ShopDue, type ShopMissed, type ShopOrder, type ShopPartner, type ShopPassed, type ShopShows, type ShopWait } from '../../services/shop';
 import type { ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Action, ago, B, CopyAction, Field, H, Oops, Panel, Small } from './kit';
@@ -28,8 +28,15 @@ const when = (o: ShopOrder) => (o.starts_at ? `${dayLabel(dateOf(o.starts_at))} 
 const sum = (o: ShopOrder) => `${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''}`;
 const wa = (o: ShopOrder, text: string) => { void Linking.openURL(`https://wa.me/${o.phone}?text=${encodeURIComponent(text)}`); };
 
+/** What this business already knows about a phone, in words the owner reported. */
+const before = (s: { visits: number; noshow: number }) => {
+  const n = s.visits + s.noshow;
+  return `${n === 1 ? 'תור אחד קודם' : `${n} תורים קודמים`} מהמספר הזה${s.noshow === 0 ? '.' : `, ${s.noshow === 1 ? (n === 1 ? 'ובו' : 'באחד מהם') : `ב-${s.noshow} מהם`} סימנת ״לא הגיעו״.`}`;
+};
+const weeks = (days: number) => { const w = Math.max(1, Math.round(days / 7)); return w === 1 ? 'שבוע' : w === 2 ? 'שבועיים' : `${w} שבועות`; };
+
 /** One request that waits for a yes or a no. */
-export function Request({ o, me, p, load, from }: { o: ShopOrder; me: ManagedRep; p: RepProfile; load: () => Promise<void>; from?: string }) {
+export function Request({ o, me, p, load, from, seen }: { o: ShopOrder; me: ManagedRep; p: RepProfile; load: () => Promise<void>; from?: string; seen?: { visits: number; noshow: number } }) {
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -48,6 +55,7 @@ export function Request({ o, me, p, load, from }: { o: ShopOrder; me: ManagedRep
       <T style={{ color: B.ink }}>{what(o)}, {sum(o)}</T>
       <Small>{[o.name, prettyPhone(o.phone), o.address].filter(Boolean).join(' · ')}</Small>
       {!!from && <Small color={B.green}>נשלח אליך מ{from}. אצלם לא היה מקום.</Small>}
+      {!!seen && <Small color={seen.noshow > 0 ? B.amber : B.green}>{before(seen)}</Small>}
       {!!o.note && <Small color={B.ink}>״{o.note}״</Small>}
       {!!o.phone && <Small>בקשה מספר {o.id}. אם הגיעה בוואטסאפ הודעה עם המספר הזה מ-{prettyPhone(o.phone)}, הטלפון באמת של מי שביקש.</Small>}
       <Field label="הודעה ללקוח (לא חובה)" value={reply} onChangeText={setReply} maxLength={300} placeholder={o.kind === 'booking' ? 'נתראה' : 'מוכן בעוד 30 דקות'} />
@@ -115,6 +123,65 @@ function Tomorrow({ list, remind }: { list: ShopOrder[]; remind: (o: ShopOrder) 
   );
 }
 
+/** Appointments that already started: one tap says whether they came. */
+function Passed({ list, mark }: { list: ShopPassed[]; mark: (id: number, status: 'done' | 'noshow') => void }) {
+  const shown = list.slice(0, 6);
+  return (
+    <Panel style={{ gap: 8 }}>
+      <H size={18}>הגיעו?</H>
+      <Small>תורים שכבר התחילו. תור שלא יסומן ייספר כתור שהתקיים.</Small>
+      {shown.map((o) => (
+        <View key={o.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 8 }}>
+          <View style={{ flex: 1 }}>
+            <T w="500" style={{ color: B.ink }}>{timeOf(o.starts_at)} {o.name}</T>
+            <Small>{dayLabel(dateOf(o.starts_at))}, {o.what}</Small>
+          </View>
+          <Action kind="side" label="הגיעו" onPress={() => mark(o.id, 'done')} />
+          <Action kind="text" label="לא הגיעו" onPress={() => mark(o.id, 'noshow')} />
+        </View>
+      ))}
+      {list.length > shown.length && <Small>ועוד {list.length - shown.length}.</Small>}
+    </Panel>
+  );
+}
+
+/** Appointments nobody came to, only as the owner marked them. */
+function Shows({ s }: { s: ShopShows }) {
+  if (s.missed === 0) return null;
+  const both = s.reminded.n >= 10 && s.not.n >= 10; // fewer than that says nothing
+  return (
+    <Panel style={{ gap: 4 }}>
+      <H size={20}>{s.missed === 1 ? 'תור אחד' : `${s.missed} תורים`} בלי הגעה ב-30 הימים האחרונים, {money(s.missed_sum)}</H>
+      <T style={{ color: B.ink }}>מתוך {s.n} תורים שכבר עברו. נספר רק מה שסימנת ״לא הגיעו״.</T>
+      {both && <Small>עם תזכורת: {s.reminded.missed} מתוך {s.reminded.n} לא הגיעו. בלי תזכורת: {s.not.missed} מתוך {s.not.n}.</Small>}
+    </Panel>
+  );
+}
+
+/** Customers who asked, when they booked, to hear when it's time again. */
+function Due({ list, stats, invite, drop }: { list: ShopDue[]; stats?: ShopBoard['invites']; invite: (d: ShopDue) => void; drop: (d: ShopDue) => void }) {
+  const [sure, setSure] = useState<number | null>(null);
+  if (list.length === 0 && !stats?.sent) return null;
+  return (
+    <Panel style={{ gap: 8 }}>
+      <H size={18}>הגיע הזמן שלהם</H>
+      <Small>לקוחות שביקשו, כשקבעו, לשמוע ממך כשמגיע הזמן לתור הבא. אחרי תור ראשון הם מופיעים כאן אחרי 4 שבועות, ואחרי כמה תורים לפי הקצב שלהם.</Small>
+      {list.map((d) => (
+        <View key={d.id} style={{ gap: 6, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 8 }}>
+          <T w="500" style={{ color: B.ink }}>{d.name}</T>
+          <Small>{d.what}, לפני {weeks(d.days)}{d.visits > 1 ? `. בדרך כלל כל ${weeks(d.gap)}` : ''}</Small>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Action kind="side" label="להזמין בוואטסאפ" onPress={() => invite(d)} />
+            <Action kind="text" label={sure === d.id ? 'בטוח? להוציא' : 'להוציא מהרשימה'} onPress={() => { if (sure !== d.id) setSure(d.id); else drop(d); }} />
+          </View>
+        </View>
+      ))}
+      {list.length === 0 && <Small color={B.ink}>הרשימה ריקה כרגע.</Small>}
+      {!!stats?.sent && <Small>ב-90 הימים האחרונים {stats.sent === 1 ? 'נפתחה הזמנה אחת' : `נפתחו ${stats.sent} הזמנות`} בוואטסאפ. {stats.back === 0 ? `עוד לא נקבע ${stats.sent === 1 ? 'אחריה' : 'אחריהן'} תור.` : `${stats.sent === 1 ? 'אחריה' : stats.back === 1 ? 'אחרי אחת מהן' : `אחרי ${stats.back} מהן`} נקבע תור, ${money(stats.sum)}.`}</Small>}
+    </Panel>
+  );
+}
+
 /** Somebody asks to be partners. */
 export function PartnerAsk({ x, me, load }: { x: ShopPartner; me: ManagedRep; load: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -168,21 +235,29 @@ function Partners({ p, me, list, load }: { p: RepProfile; me: ManagedRep; list: 
 
 export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; board: ShopBoard; load: () => Promise<void> }) {
   const fresh = waiting(board);
-  const ahead = board.next.filter((o) => o.status === 'confirmed' && o.starts_at && Date.parse(o.ends_at ?? o.starts_at) > Date.now() - 36e5);
+  // an appointment that started moves to "did they come?"; other things stay an hour after their time
+  const ahead = board.next.filter((o) => o.status === 'confirmed' && o.starts_at && (o.kind === 'booking' ? Date.parse(o.starts_at) > Date.now() : Date.parse(o.ends_at ?? o.starts_at) > Date.now() - 36e5));
+  const passed = board.passed ?? [];
+  const due = board.due ?? [];
   const now = board.recent.filter((o) => o.kind === 'order' && o.status === 'confirmed' && !o.starts_at);
   const days = [...new Set(ahead.map((o) => dateOf(o.starts_at as string)))];
   const tomorrow = dateOf(new Date(Date.now() + 864e5));
-  const past = board.recent.filter((o) => ['done', 'declined', 'cancelled'].includes(o.status)).slice(0, 12);
+  const past = board.recent.filter((o) => ['done', 'declined', 'cancelled', 'noshow'].includes(o.status)).slice(0, 12);
   const act = async (body: Record<string, unknown>) => { await shop({ ...body, slug: me.slug, key: me.key }).catch(() => undefined); haptic.success(); await load(); };
   const soon = ahead.filter((o) => o.kind === 'booking' && o.phone && dateOf(o.starts_at as string) === tomorrow);
   const remind = (o: ShopOrder) => {
     wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}.${o.here ? `\nלאשר הגעה או לבטל: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`);
     void act({ action: 'reminded', id: o.id });
   };
+  const invite = (d: ShopDue) => {
+    void Linking.openURL(`https://wa.me/${d.phone}?text=${encodeURIComponent(`היי ${d.name}, כאן ${p.name}. עברו ${weeks(d.days)} מהתור האחרון (${d.what}). אם מתאים לקבוע שוב: ${repLink(p.slug)}${d.ids.length ? `&go=${d.ids.join(',')}` : ''}\nביקשת שנזכיר לך. אם לא צריך יותר, אפשר לכתוב לי.`)}`);
+    void act({ action: 'invited', id: d.id });
+  };
   return (
     <View style={{ gap: 12 }}>
       <Week w={board.week} />
       <Missed m={board.missed} />
+      {!!board.shows && <Shows s={board.shows} />}
       {partnerAsks(board).map((x) => <PartnerAsk key={`p${x.id}`} x={x} me={me} load={load} />)}
       {opened(board).map(({ o, who }) => (
         <Panel key={`f${o.id}`} style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
@@ -196,9 +271,11 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
           ))}
         </Panel>
       ))}
-      {fresh.length === 0 && ahead.length === 0 && now.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
-      {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} from={sentBy(board, o)} />)}
+      {fresh.length === 0 && ahead.length === 0 && now.length === 0 && passed.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
+      {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} from={sentBy(board, o)} seen={o.phone ? board.seen?.[o.phone] : undefined} />)}
+      {passed.length > 0 && <Passed list={passed} mark={(id, status) => { void act({ action: 'decide', id, status }); }} />}
       {soon.length > 0 && <Tomorrow list={soon} remind={remind} />}
+      <Due list={due} stats={board.invites} invite={invite} drop={(d) => { void act({ action: 'invited', id: d.id, stop: true }); }} />
       {now.length > 0 && <H size={18}>בהכנה</H>}
       {now.map((o) => <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }} />)}
       {days.map((d) => (
@@ -211,7 +288,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
                 <Action kind="text" label="לפתוח" onPress={() => { void act({ action: 'unblock', id: o.id }); }} />
               </Panel>
             )
-            : <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
+            : <Row key={o.id} o={o} onDone={o.kind === 'booking' ? undefined : () => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
                 onRemind={soon.includes(o) ? () => remind(o) : undefined} />))}
         </View>
       ))}
@@ -238,12 +315,12 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
         </Panel>
       )}
       {past.length > 0 && <H size={17}>לפני כן</H>}
-      {past.map((o) => <Small key={o.id}>{{ done: 'הסתיים', declined: 'נדחה', cancelled: 'בוטל', new: '', confirmed: '' }[o.status]}: {o.name}, {what(o)}, {o.starts_at ? when(o) : ago(o.created_at)}</Small>)}
+      {past.map((o) => <Small key={o.id}>{{ done: 'הסתיים', declined: 'נדחה', cancelled: 'בוטל', noshow: 'לא הגיעו', new: '', confirmed: '' }[o.status]}: {o.name}, {what(o)}, {o.starts_at ? when(o) : ago(o.created_at)}</Small>)}
     </View>
   );
 }
 
-function Row({ o, onDone, onRemind }: { o: ShopOrder; onDone: () => void; onRemind?: () => void }) {
+function Row({ o, onDone, onRemind }: { o: ShopOrder; onDone?: () => void; onRemind?: () => void }) {
   return (
     <Panel style={{ gap: 4, paddingVertical: 12 }}>
       <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -256,7 +333,7 @@ function Row({ o, onDone, onRemind }: { o: ShopOrder; onDone: () => void; onRemi
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
         {!!o.phone && <Action kind="text" label={prettyPhone(o.phone)} onPress={() => { void Linking.openURL(`tel:+${o.phone}`); }} />}
         {onRemind && <Action kind="text" label={o.reminded_at ? 'לשלוח שוב' : 'לשלוח תזכורת'} onPress={onRemind} />}
-        <Action kind="text" label="הסתיים" onPress={onDone} />
+        {onDone && <Action kind="text" label="הסתיים" onPress={onDone} />}
       </View>
     </Panel>
   );

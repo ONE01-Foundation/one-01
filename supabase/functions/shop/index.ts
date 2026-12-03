@@ -1,14 +1,16 @@
 // shop — what a business sells, its calendar, and the requests customers send.
 //   public:  catalog · slots · place · mine · cancel · wait · leave · here (the link in a reminder: "I'll come" or cancel)
-//   owner:   board · setup · item · items · drop · parse · decide · reminded · block · unblock · unwait · partner · partnered   (slug + management key)
+//   owner:   board · setup · item · items · drop · parse · decide · reminded · invited · block · unblock · unwait · partner · partnered   (slug + management key)
 // A wanted hour that isn't free is counted (which hour, never who), and partners are asked for the same service.
+// After an appointment the owner may mark "didn't come". A customer who ticked "tell me when it's time again"
+// shows up on the owner's board when their usual gap has passed; the owner invites by WhatsApp, by hand.
 //   GET ?cal=<slug>.<secret>   the owner's calendar, for Google or Apple
 // Prices, sums and free times come from rules.ts and the database, never from
 // the AI or from what the browser sends. No card details, no online payment.
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import {
-  addDays, type Busy, cleanItem, cleanShop, closest, days, freeSeats, ics, instant, type Item, missed, missing, money, openNow, PARSE_PROMPT, parsedItems,
-  priceLines, type Priced, type Shop, slotsOn, total, twin, wall, week,
+  addDays, type Busy, cleanItem, cleanShop, closest, days, due, freeSeats, history, ics, instant, invites, type Item, missed, missing, money, openNow, PARSE_PROMPT,
+  parsedItems, passed, priceLines, type Priced, type Shop, shows, slotsOn, total, twin, type Visit, wall, week,
 } from './rules.ts'
 
 const CORS = {
@@ -149,6 +151,7 @@ async function place(b: Body, ip: string) {
   const row: Body = {
     profile_id: p.id, ref_hash: await sha(ref), kind: length > 0 ? 'booking' : 'order', lines, total: t.sum, open_total: t.open,
     name, phone, note: demo ? '' : clip(b.note, 300), via,
+    again_ok: !demo && length > 0 && b.again === true, // only a box the customer ticked
   }
   const date = clip(b.date, 10)
   const time = clip(b.time, 5)
@@ -335,7 +338,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
     case 'board': {
       const p = await owned(b, ip)
       const since = new Date(Date.now() - DAY * 1000).toISOString()
-      const [items, waits, seven, gone, pairs, next, recent] = await Promise.all([
+      const [items, waits, seven, gone, pairs, next, recent, visits] = await Promise.all([
         itemsOf(p.id),
         must(db.from('rep_waits').select('id, what, ids, minutes, date, name, phone, created_at').eq('profile_id', p.id).gte('date', wall(new Date()).date).order('date').order('id').limit(200)),
         must(db.from('rep_orders').select('total, created_at').eq('profile_id', p.id).neq('kind', 'block').in('status', ['new', 'confirmed', 'done']).gte('created_at', new Date(Date.now() - 7 * DAY * 1000).toISOString()).limit(1000)),
@@ -343,7 +346,15 @@ async function route(b: Body, ip: string): Promise<unknown> {
         must(db.from('rep_partners').select('id, from_id, to_id, status, a:rep_profiles!rep_partners_from_id_fkey(slug, name), b:rep_profiles!rep_partners_to_id_fkey(slug, name)').or(pairOf(p.id)).order('id').limit(40)),
         must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).gte('starts_at', since).in('status', ['new', 'confirmed', 'done']).order('starts_at').limit(300)),
         must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).neq('kind', 'block').order('id', { ascending: false }).limit(60)),
+        // a year of appointments with a phone: who came, who didn't, who is due again
+        must(db.from('rep_orders').select('id, phone, name, lines, total, starts_at, created_at, status, reminded_at, again_ok, invited_at').eq('profile_id', p.id).eq('kind', 'booking')
+          .not('phone', 'is', null).in('status', ['new', 'confirmed', 'done', 'noshow']).gte('starts_at', new Date(Date.now() - 365 * DAY * 1000).toISOString()).order('starts_at', { ascending: false }).limit(3000)) as Promise<Visit[]>,
       ])
+      const at = new Date()
+      const asking = [...new Set((recent as { status: string; phone: string | null }[]).filter((o) => o.status === 'new' && o.phone).map((o) => o.phone as string))]
+      const seen = Object.fromEntries(Object.entries(history(visits, asking, at)).filter(([, h]) => h.visits + h.noshow > 0))
+      const live = new Set((items as { id: number; state: string }[]).filter((x) => x.state !== 'off').map((x) => x.id))
+      const again = due(visits, at).map((d) => ({ ...d, ids: d.ids.filter((x) => live.has(x)) }))
       // only people who really booked are counted, in both directions
       const swaps = pairs.length === 0 ? [] : await must(db.from('rep_orders').select('profile_id, via').or(`profile_id.eq.${p.id},via.eq.${p.id}`).not('via', 'is', null).in('status', ['new', 'confirmed', 'done']).limit(2000)) as { profile_id: number; via: number }[]
       // deno-lint-ignore no-explicit-any
@@ -357,7 +368,9 @@ async function route(b: Body, ip: string): Promise<unknown> {
       })
       // deno-lint-ignore no-explicit-any
       for (const o of next as any[]) if (o.kind === 'booking') o.here = await hereCode(p, o.id)
-      return { mode: p.mode, shop: p.shop, items, next, recent, waits, partners, missed: missed(gone), week: week(seven, p.shop), cal: `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
+      return {
+        mode: p.mode, shop: p.shop, items, next, recent, waits, partners, missed: missed(gone), week: week(seven, p.shop),
+        passed: passed(visits, at), shows: shows(visits, at), seen, due: again, invites: invites(visits, at), cal: `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
     }
     case 'setup': {
       const p = await owned(b, ip)
@@ -389,9 +402,13 @@ async function route(b: Body, ip: string): Promise<unknown> {
     case 'decide': {
       const p = await owned(b, ip)
       const status = String(b.status)
-      if (!['confirmed', 'declined', 'done'].includes(status)) throw new Fail('status')
-      const { data, error } = await db.from('rep_orders').update({ status, reply: clip(b.reply, 300), updated_at: now() })
-        .eq('id', Number(b.id) || 0).eq('profile_id', p.id).neq('kind', 'block').neq('status', 'cancelled').select('id')
+      if (!['confirmed', 'declined', 'done', 'noshow'].includes(status)) throw new Fail('status')
+      let q = db.from('rep_orders').update({ status, ...(typeof b.reply === 'string' ? { reply: clip(b.reply, 300) } : {}), updated_at: now() })
+        .eq('id', Number(b.id) || 0).eq('profile_id', p.id).neq('kind', 'block').neq('status', 'cancelled')
+      // "didn't come" only for an appointment that already started; a mistaken mark can go back to "came"
+      if (status === 'noshow') q = q.eq('kind', 'booking').lt('starts_at', now()).in('status', ['confirmed', 'done'])
+      else if (status !== 'done') q = q.neq('status', 'noshow')
+      const { data, error } = await q.select('id')
       if (error?.code === '23P01') throw new Fail('taken', 409) // the time went to somebody else meanwhile
       if (error) throw new Fail('server', 500)
       if (data.length === 0) throw new Fail('late', 409)
@@ -402,6 +419,14 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const done = await must(db.from('rep_orders').update({ reminded_at: now() }).eq('id', Number(b.id) || 0).eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed']).select('reminded_at'))
       if (done.length === 0) throw new Fail('late', 409)
       return { reminded_at: done[0].reminded_at }
+    }
+    case 'invited': { // the owner opened "time again?" in WhatsApp; or, with stop, the customer asked not to hear again
+      const p = await owned(b, ip)
+      const row = await must(db.from('rep_orders').select('id, phone').eq('id', Number(b.id) || 0).eq('profile_id', p.id).eq('kind', 'booking').maybeSingle())
+      if (!row?.phone) throw new Fail('late', 409)
+      if (b.stop === true) await must(db.from('rep_orders').update({ again_ok: false }).eq('profile_id', p.id).eq('phone', row.phone))
+      else await must(db.from('rep_orders').update({ invited_at: now() }).eq('id', row.id))
+      return { ok: true }
     }
     case 'block': {
       const p = await owned(b, ip)

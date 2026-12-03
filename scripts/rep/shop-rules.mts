@@ -57,3 +57,35 @@ ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261
   ok('a partner that needs a choice, or sold out, is not offered', m.twin(['תספורת גבר'], [it('תספורת גברים')])?.length === 1 && m.twin(['תספורת גבר'], [it('תספורת גבר', { options: [{ name: 'אורך', min: 1, max: 1, choices: [] }] })]) === null && m.twin(['תספורת גבר', 'צבע'], [it('תספורת גבר')]) === null);
   ok('the nearest free times, in order', m.closest(['09:00', '16:30', '17:15', '18:00'], '17:00').join() === '16:30,17:15,18:00');
 }
+
+/* ── after the appointment: who came, and who is due again ── */
+{
+  const m = await import(new URL('../../supabase/functions/shop/rules.ts', import.meta.url).href);
+  const now = new Date('2026-12-04T10:00:00Z');
+  const ago = (d: number) => new Date(now.getTime() - d * 864e5).toISOString();
+  let id = 0;
+  const v = (phone: string, d: number, x: object = {}) => ({ id: ++id, phone, name: 'n' + phone, lines: [{ id: 7, name: 'cut' }], total: 6000, starts_at: ago(d), created_at: ago(d + 3), status: 'done', reminded_at: null, again_ok: false, invited_at: null, ...x });
+
+  const month = [v('1', 2, { status: 'noshow' }), v('1', 5, { reminded_at: ago(6) }), v('2', 10, { status: 'confirmed' }), v('3', 40, { status: 'noshow' }), v('4', -2, { status: 'confirmed' }), v('5', 3, { status: 'cancelled' })];
+  const s = m.shows(month, now);
+  ok('no-shows: 30 days, started only, only what the owner marked', s.n === 3 && s.missed === 1 && s.missed_sum === 6000 && s.reminded.n === 1 && s.reminded.missed === 0 && s.not.n === 2 && s.not.missed === 1, s);
+
+  const h = m.history([v('1', 30), v('1', 60), v('1', 90, { status: 'noshow' }), v('1', -1, { status: 'new' }), v('2', 5, { status: 'cancelled' })], ['1', '2'], now);
+  ok('history: earlier visits and no-shows, nothing upcoming or cancelled', h['1'].visits === 2 && h['1'].noshow === 1 && h['2'].visits === 0 && h['2'].noshow === 0, h);
+
+  const p = m.passed([v('1', 0.5, { status: 'confirmed' }), v('2', 0.2, { status: 'confirmed' }), v('3', 2, { status: 'confirmed' }), v('4', 0.3, { status: 'done' }), v('5', -0.1, { status: 'confirmed' })], now);
+  ok('to mark: started in the last 36 hours, not marked, oldest first', p.length === 2 && p[0].phone === '1' && p[1].phone === '2' && p[0].what === 'cut', p);
+
+  const D = (rows: object[]) => m.due(rows, now);
+  ok('due: asked to hear, one visit, after the usual 4 weeks', D([v('1', 30, { again_ok: true })]).length === 1 && D([v('1', 20, { again_ok: true })]).length === 0);
+  ok('due: never without asking, never twice, never after half a year', D([v('1', 30)]).length === 0 && D([v('1', 30, { again_ok: true, invited_at: ago(1) })]).length === 0 && D([v('1', 200, { again_ok: true })]).length === 0);
+  ok('due: not when something is already booked', D([v('1', 30, { again_ok: true }), v('1', -3, { status: 'new' })]).length === 0);
+  ok('due: the last visit decides', D([v('1', 60, { again_ok: true }), v('1', 30)]).length === 0);
+  const own = D([v('1', 50), v('1', 36), v('1', 22), v('1', 15, { again_ok: true })]);
+  ok('due: their own pace (median of their gaps), with what they had', own.length === 1 && own[0].gap === 14 && own[0].days === 15 && own[0].visits === 4 && own[0].what === 'cut' && own[0].ids.join() === '7', own);
+  ok('due: a gap is never under a week', D([v('1', 8), v('1', 7, { again_ok: true })])[0]?.gap === 7 && D([v('1', 9), v('1', 6, { again_ok: true })]).length === 0);
+  ok('due: a no-show is not a visit', D([v('1', 30, { again_ok: true }), v('1', 10, { status: 'noshow' })]).length === 1);
+
+  const i = m.invites([v('1', 40, { invited_at: ago(10) }), v('1', -2, { status: 'new', created_at: ago(5) }), v('2', 40, { invited_at: ago(12) }), v('2', -1, { status: 'cancelled', created_at: ago(3) }), v('3', 40, { invited_at: ago(200) })], now);
+  ok('invitations: 90 days, back = booked again after it', i.sent === 2 && i.back === 1 && i.sum === 6000, i);
+}

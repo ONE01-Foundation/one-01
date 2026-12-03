@@ -14,12 +14,23 @@ export interface ShopRules {
 export interface ShopOrder {
   id: number; kind: 'booking' | 'order' | 'block'; lines: { name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
   starts_at: string | null; ends_at: string | null; seat: number; how: 'pickup' | 'delivery' | null; address: string; name: string; phone: string | null;
-  note: string; reply: string; status: 'new' | 'confirmed' | 'declined' | 'cancelled' | 'done'; created_at: string; via: number | null;
+  note: string; reply: string; status: 'new' | 'confirmed' | 'declined' | 'cancelled' | 'done' | 'noshow'; created_at: string; via: number | null;
   /** the customer pressed "I'll come" in the reminder link */ coming_at: string | null;
   /** the owner opened a reminder for it in WhatsApp */ reminded_at: string | null;
   /** code for that link, on upcoming appointments */ here?: string;
 }
-export interface ShopBoard { mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string; waits: ShopWait[]; partners: ShopPartner[]; missed: ShopMissed; week: { n: number; sum: number; closed: number; closed_sum: number } }
+export interface ShopBoard {
+  mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string; waits: ShopWait[]; partners: ShopPartner[]; missed: ShopMissed;
+  week: { n: number; sum: number; closed: number; closed_sum: number };
+  /** appointments that started in the last 36 hours and nobody marked: did they come? */ passed?: ShopPassed[];
+  /** 30 days of appointments that started, and how many the owner marked "didn't come" */ shows?: ShopShows;
+  /** for phones that are asking now: earlier visits here, and no-shows */ seen?: Record<string, { visits: number; noshow: number }>;
+  /** customers who asked to hear when it's time again, and it is */ due?: ShopDue[];
+  /** 90 days of invitations, and how many booked again after one */ invites?: { sent: number; back: number; sum: number };
+}
+export interface ShopPassed { id: number; name: string; phone: string; what: string; starts_at: string; total: number }
+export interface ShopShows { n: number; missed: number; missed_sum: number; reminded: { n: number; missed: number }; not: { n: number; missed: number } }
+export interface ShopDue { id: number; name: string; phone: string; what: string; ids: number[]; days: number; gap: number; visits: number }
 /** A business that customers are sent to, and sends back. `sent` and `got` count only people who booked. */
 export interface ShopPartner { id: number; other: number; slug: string; name: string; status: 'asked' | 'on'; mine: boolean; sent: number; got: number }
 /** Hours people asked for in the last 30 days and didn't get. No people in it. */

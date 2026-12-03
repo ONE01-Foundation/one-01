@@ -232,6 +232,77 @@ export function week(rows: { total: number; created_at: string }[], shop: Shop):
   return { n: rows.length, sum: sum(rows), closed: off.length, closed_sum: sum(off) }
 }
 
+/* ── after the appointment: who came, and who is due again ── */
+
+export interface Visit {
+  id: number; phone: string; name: string; lines: { id: number; name: string }[]; total: number
+  starts_at: string; created_at: string; status: string; reminded_at: string | null; again_ok: boolean; invited_at: string | null
+}
+const past = (r: Visit, now: Date) => Date.parse(r.starts_at) < now.getTime()
+const came = (r: Visit) => r.status === 'confirmed' || r.status === 'done' // not marked otherwise, so it took place
+
+/**
+ * The last 30 days of appointments that already started, and how many of them
+ * the owner marked "didn't come". Nothing is guessed: an appointment nobody
+ * marked is just not a no-show, so the numbers are what the owner reported.
+ */
+export function shows(rows: Visit[], now: Date) {
+  const month = rows.filter((r) => past(r, now) && Date.parse(r.starts_at) > now.getTime() - 30 * 864e5 && ['confirmed', 'done', 'noshow'].includes(r.status))
+  const miss = (l: Visit[]) => l.filter((r) => r.status === 'noshow')
+  const part = (l: Visit[]) => ({ n: l.length, missed: miss(l).length })
+  return {
+    n: month.length, missed: miss(month).length, missed_sum: miss(month).reduce((n, r) => n + r.total, 0),
+    reminded: part(month.filter((r) => r.reminded_at)), not: part(month.filter((r) => !r.reminded_at)),
+  }
+}
+
+/** Appointments that started in the last day and a half and nobody marked yet: did they come? */
+export function passed(rows: Visit[], now: Date) {
+  return rows.filter((r) => r.status === 'confirmed' && past(r, now) && Date.parse(r.starts_at) > now.getTime() - 36 * 36e5)
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
+    .map((r) => ({ id: r.id, name: r.name, phone: r.phone, what: r.lines.map((l) => l.name).join(' + '), starts_at: r.starts_at, total: r.total }))
+}
+
+/** What this business already knows about a phone: earlier visits, and times nobody came. */
+export function history(rows: Visit[], phones: string[], now: Date): Record<string, { visits: number; noshow: number }> {
+  const out: Record<string, { visits: number; noshow: number }> = {}
+  for (const ph of phones) {
+    const mine = rows.filter((r) => r.phone === ph && past(r, now))
+    out[ph] = { visits: mine.filter(came).length, noshow: mine.filter((r) => r.status === 'noshow').length }
+  }
+  return out
+}
+
+const median = (l: number[]) => { const s = [...l].sort((a, b) => a - b); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2 }
+/**
+ * Customers who asked, when they booked, to hear when it's time again, whose
+ * usual gap has passed and who have nothing booked. Their own gap when they
+ * came at least twice; otherwise `usual` days.
+ */
+export function due(rows: Visit[], now: Date, usual = 28) {
+  const out: { id: number; name: string; phone: string; what: string; ids: number[]; days: number; gap: number; visits: number }[] = []
+  for (const ph of new Set(rows.map((r) => r.phone))) {
+    const mine = rows.filter((r) => r.phone === ph).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
+    if (mine.some((r) => !past(r, now) && (r.status === 'new' || r.status === 'confirmed'))) continue // already coming
+    const visits = mine.filter((r) => past(r, now) && came(r))
+    const last = visits.at(-1)
+    if (!last || !last.again_ok || last.invited_at) continue
+    const gaps = visits.slice(1).map((r, i) => (Date.parse(r.starts_at) - Date.parse(visits[i].starts_at)) / 864e5)
+    const gap = Math.round(Math.min(120, Math.max(7, gaps.length ? median(gaps) : usual)))
+    const days = Math.floor((now.getTime() - Date.parse(last.starts_at)) / 864e5)
+    if (days < gap || days > 180) continue
+    out.push({ id: last.id, name: last.name, phone: ph, what: last.lines.map((l) => l.name).join(' + '), ids: last.lines.map((l) => l.id).filter(Boolean), days, gap, visits: visits.length })
+  }
+  return out.sort((a, b) => b.days / b.gap - a.days / a.gap).slice(0, 30)
+}
+
+/** Invitations of the last 90 days, and how many of those people booked again after one. */
+export function invites(rows: Visit[], now: Date): { sent: number; back: number; sum: number } {
+  const sent = rows.filter((r) => r.invited_at && Date.parse(r.invited_at) > now.getTime() - 90 * 864e5)
+  const back = sent.map((r) => rows.find((x) => x.phone === r.phone && Date.parse(x.created_at) > Date.parse(r.invited_at as string) && ['new', 'confirmed', 'done'].includes(x.status))).filter((x): x is Visit => !!x)
+  return { sent: sent.length, back: back.length, sum: back.reduce((n, r) => n + r.total, 0) }
+}
+
 /* ── from a menu to a list ── */
 
 export const PARSE_PROMPT = `תקבל טקסט של תפריט, מחירון או רשימת מוצרים של עסק אחד. הפק ממנו פריטים למכירה. רק מה שכתוב.

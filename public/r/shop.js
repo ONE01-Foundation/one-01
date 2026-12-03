@@ -212,7 +212,7 @@ window.ONEshop = function (one) {
   }
   function checkout(o) {
     var lines = o.lines, me = get(WK, {}), booking = minutes(lines) > 0, sh = cat.shop;
-    var st = { date: o.day || null, time: o.time || null, how: sh.pickup ? 'pickup' : 'delivery', asap: !booking && cat.open && !o.time, name: me.name || '', phone: me.phone || '', address: me.address || '', note: '' };
+    var st = { date: o.day || null, time: o.time || null, how: sh.pickup ? 'pickup' : 'delivery', asap: !booking && cat.open && !o.time, name: me.name || '', phone: me.phone || '', address: me.address || '', note: '', again: false };
     var s = sheet(booking ? 'לקבוע תור' : 'ההזמנה שלך'), list = el('div', 'ls'), timeBox = el('div'), sumEl = el('p', 'sum'), err = el('p', 'oops'), go; err.hidden = true; err.setAttribute('role', 'alert');
     function ready() {
       var t = sum(lines), fee = !booking && st.how === 'delivery' ? sh.fee : 0, low = fee !== undefined && !booking && st.how === 'delivery' && t.s < sh.min;
@@ -242,7 +242,7 @@ window.ONEshop = function (one) {
     go = button('go wide', booking ? (sh.auto ? 'לקבוע את התור' : 'לשלוח בקשה לתור') : 'לשלוח את ההזמנה', function () {
       go.disabled = true; err.hidden = true; go.textContent = 'שולח…';
       set(WK, { name: st.name, phone: st.phone, address: st.address });
-      call({ action: 'place', lines: lines, date: st.asap ? undefined : st.date, time: st.asap ? undefined : st.time, how: booking ? undefined : st.how, name: st.name, phone: st.phone, address: st.address, note: st.note, token: one.token() || undefined, by: BY, miss: misses }).then(function (d) {
+      call({ action: 'place', lines: lines, date: st.asap ? undefined : st.date, time: st.asap ? undefined : st.time, how: booking ? undefined : st.how, name: st.name, phone: st.phone, address: st.address, note: st.note, again: booking && st.again === true, token: one.token() || undefined, by: BY, miss: misses }).then(function (d) {
         set(OK, [{ ref: d.ref, slug: slug }].concat(get(OK, [])).slice(0, 20)); set(MK, []); misses = [];
         if (lines === cart) { cart = []; save(); }
         s.d.close(); one.show('chat'); status(); one.down();
@@ -267,6 +267,13 @@ window.ONEshop = function (one) {
       s.body.appendChild(field('שם', st.name, { autocomplete: 'name', maxlength: 60 }, function (v) { st.name = v; ready(); }));
       s.body.appendChild(field('טלפון', st.phone, { type: 'tel', autocomplete: 'tel', inputmode: 'tel', dir: 'ltr', maxlength: 20 }, function (v) { st.phone = v; ready(); }));
       s.body.appendChild(field('הערה (לא חובה)', '', { rows: 2, maxlength: 300 }, function (v) { st.note = v; }));
+      if (booking) { // asked, never assumed: unticked every time
+        var tick = el('label', 'tick'), box = el('input'), says = el('span', '', 'להזכיר לי כשיגיע הזמן לתור הבא (הודעה מהעסק בוואטסאפ, אפשר לבטל בכל רגע)');
+        box.type = 'checkbox'; box.checked = false; says.id = 'again-say'; box.setAttribute('aria-labelledby', 'again-say');
+        box.onchange = function () { st.again = box.checked; };
+        tick.appendChild(box); tick.appendChild(says);
+        s.body.appendChild(tick);
+      }
     }
     s.body.appendChild(sumEl);
     s.body.appendChild(el('p', 'quiet', 'התשלום הוא מול העסק. כאן לא משלמים ולא מכניסים כרטיס.' + (booking && sh.auto ? '' : ' הבקשה תקפה אחרי שהעסק מאשר.')));
@@ -367,7 +374,7 @@ window.ONEshop = function (one) {
 
   /* ── what was sent, and what the business said ── */
   var seen = '';
-  var SAY = { new: 'מחכה לאישור של העסק', confirmed: 'אושר', declined: 'העסק לא יכול הפעם', cancelled: 'בוטל', done: 'הסתיים' };
+  var SAY = { new: 'מחכה לאישור של העסק', confirmed: 'אושר', declined: 'העסק לא יכול הפעם', cancelled: 'בוטל', done: 'הסתיים', noshow: 'לא התקיים' };
   function status() {
     var refs = get(OK, []).filter(function (x) { return x.slug === slug; }).map(function (x) { return x.ref; });
     if (!refs.length) return;
