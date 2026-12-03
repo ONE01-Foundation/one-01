@@ -6,7 +6,7 @@ import { claimLink, rep, repLink, siteOrigin, prettyPhone, RepError, type RepCon
 import { useBizStore, type ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Catalog } from './Catalog';
-import { Orders, Request, useShop, waiting as asked } from './Orders';
+import { Orders, PartnerAsk, partnerAsks, Request, sentBy, useShop, waiting as asked } from './Orders';
 import { Pictures, useMedia } from './Pictures';
 import { Alerts, NetworkTab, Plan, useOwnerNet } from './Network';
 import { Action, ago, B, CopyAction, Face, Facts, Field, H, Oops, Panel, Small, Tick } from './kit';
@@ -75,7 +75,8 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
   const p = home.profile;
   const leads = home.conversations.filter((c) => c.status === 'lead');
   const requests = asked(sells.board);
-  const waiting = leads.length + home.questions.length + requests.length;
+  const pals = partnerAsks(sells.board);
+  const waiting = leads.length + home.questions.length + requests.length + pals.length;
   const mode = sells.board?.mode ?? null;
   const talk = home.conversations.find((c) => c.id === open);
   const tabs: [Tab, string][] = [['wait', waiting ? `מחכה לי (${waiting})` : 'מחכה לי'], ...(mode ? [['orders', mode === 'service' ? 'יומן' : 'הזמנות'] as [Tab, string]] : []), ['items', mode === 'service' ? 'שירותים' : mode === 'shop' ? 'פריטים' : 'מכירה'], ['talks', 'שיחות'], ['know', 'ידע'], ['net', 'רשת'], ['share', 'שיתוף']];
@@ -107,7 +108,8 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
         <View style={{ gap: 12 }}>
           <Alerts compact who={{ slug: me.slug, key: me.key }} count={own.data?.devices} onChange={() => { void own.load(); }} />
           {waiting === 0 && <Panel><H size={18}>אין כלום שמחכה לך</H><Small>כשלקוח ישאל משהו שהנציג לא יודע, או ירצה להתקדם, זה יופיע כאן.</Small></Panel>}
-          {requests.map((o) => <Request key={`o${o.id}`} o={o} me={me} p={p} load={sells.load} />)}
+          {requests.map((o) => <Request key={`o${o.id}`} o={o} me={me} p={p} load={sells.load} from={sells.board ? sentBy(sells.board, o) : undefined} />)}
+          {pals.map((x) => <PartnerAsk key={`p${x.id}`} x={x} me={me} load={sells.load} />)}
           {home.questions.map((q) => <Ask key={q.id} q={q} go={go} onOpen={q.conversation_id ? () => setOpen(q.conversation_id) : undefined} />)}
           {leads.map((c) => <Lead key={c.id} c={c} p={p} go={go} onOpen={() => setOpen(c.id)} />)}
         </View>

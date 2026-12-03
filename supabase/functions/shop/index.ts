@@ -1,13 +1,14 @@
 // shop — what a business sells, its calendar, and the requests customers send.
 //   public:  catalog · slots · place · mine · cancel · wait · leave
-//   owner:   board · setup · item · items · drop · parse · decide · block · unblock · unwait   (slug + management key)
+//   owner:   board · setup · item · items · drop · parse · decide · block · unblock · unwait · partner · partnered   (slug + management key)
+// A wanted hour that isn't free is counted (which hour, never who), and partners are asked for the same service.
 //   GET ?cal=<slug>.<secret>   the owner's calendar, for Google or Apple
 // Prices, sums and free times come from rules.ts and the database, never from
 // the AI or from what the browser sends. No card details, no online payment.
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import {
-  addDays, type Busy, cleanItem, cleanShop, days, freeSeats, ics, instant, type Item, money, openNow, PARSE_PROMPT, parsedItems,
-  priceLines, type Shop, slotsOn, total, wall, week,
+  addDays, type Busy, cleanItem, cleanShop, closest, days, freeSeats, ics, instant, type Item, missed, missing, money, openNow, PARSE_PROMPT, parsedItems,
+  priceLines, type Priced, type Shop, slotsOn, total, twin, wall, week,
 } from './rules.ts'
 
 const CORS = {
@@ -42,8 +43,9 @@ async function must(q: PromiseLike<{ data: any; error: { message: string } | nul
 const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.split(String.fromCharCode(0)).join('').trim().slice(0, max) : '')
 const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map((x) => x.toString(16).padStart(2, '0')).join('')
 const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
+const hit = (bucket: string, seconds: number, max: number): Promise<boolean> => must(db.rpc('rep_hit', { p_bucket: bucket, p_seconds: seconds, p_limit: max }))
 async function limit(bucket: string, seconds: number, max: number) {
-  if (!(await must(db.rpc('rep_hit', { p_bucket: bucket, p_seconds: seconds, p_limit: max })))) throw new Fail('slow_down', 429)
+  if (!(await hit(bucket, seconds, max))) throw new Fail('slow_down', 429)
 }
 const now = () => new Date().toISOString()
 function phoneOf(v: unknown): string | null {
@@ -83,7 +85,46 @@ const busyOf = async (p: P, from: Date, to: Date): Promise<Busy[]> =>
       .lt('starts_at', to.toISOString()).gt('ends_at', from.toISOString()).limit(2000),
   )
 const span = (date: string): [Date, Date] => [new Date(Date.parse(`${date}T00:00:00Z`) - DAY * 1000), new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY * 1000)]
-const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at'
+const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via'
+
+/* ───────── partners ───────── */
+
+const pairOf = (id: number) => `from_id.eq.${id},to_id.eq.${id}`
+async function partnersOf(id: number): Promise<number[]> {
+  const rows = await must(db.from('rep_partners').select('from_id, to_id').eq('status', 'on').or(pairOf(id)).limit(20)) as { from_id: number; to_id: number }[]
+  return rows.map((r) => (r.from_id === id ? r.to_id : r.from_id))
+}
+
+/** The same service on the same day at businesses this one agreed with, with their own prices and free times. */
+async function elsewhere(p: P, lines: Priced[], date: string, time: string | null, at: Date) {
+  const ids = await partnersOf(p.id)
+  if (ids.length === 0) return []
+  const [them, stock] = await Promise.all([
+    must(db.from('rep_profiles').select('id, slug, name, status, plan_until, mode, shop, key_hash').in('id', ids).eq('mode', 'service').eq('status', p.status).gt('plan_until', now())) as Promise<P[]>,
+    must(db.from('rep_items').select('id, profile_id, kind, section, name, about, price, minutes, options, state').in('profile_id', ids).eq('state', 'on').limit(600)) as Promise<(Item & { profile_id: number })[]>,
+  ])
+  const found = await Promise.all(them.map(async (raw) => {
+    const t: P = { ...raw, shop: cleanShop(raw.shop as unknown as Body) }
+    const items = twin(lines.map((l) => l.name), stock.filter((i) => i.profile_id === t.id))
+    if (!items || date > addDays(wall(at).date, t.shop.ahead)) return null
+    const length = items.reduce((n, i) => n + (i.minutes ?? 0), 0)
+    const times = closest(slotsOn(date, t.shop, length, await busyOf(t, ...span(date)), at), time)
+    if (times.length === 0) return null
+    return {
+      slug: t.slug, name: t.name, address: t.shop.address, ids: items.map((i) => i.id), what: items.map((i) => i.name).join(' + '), minutes: length,
+      price: items.some((i) => i.price === null) ? null : items.reduce((n, i) => n + (i.price ?? 0), 0), date, times,
+    }
+  }))
+  return found.filter((x) => x !== null).slice(0, 3)
+}
+
+const REFS = (v: unknown) => (Array.isArray(v) ? v : []).map((x) => clip(x, 32)).filter((x) => /^[0-9a-f]{32}$/.test(x)).slice(0, 5)
+/** Booked after all, here or at the partner they were sent to: then it isn't lost. */
+async function settle(p: P, via: number | null, refs: string[]) {
+  if (refs.length === 0) return
+  await must(db.from('rep_misses').update({ status: 'won' }).in('ref', refs).eq('profile_id', p.id).eq('status', 'open'))
+  if (via) await must(db.from('rep_misses').update({ status: 'sent' }).in('ref', refs).eq('profile_id', via).eq('status', 'open'))
+}
 
 async function place(b: Body, ip: string) {
   const p = await selling(b.slug)
@@ -99,10 +140,15 @@ async function place(b: Body, ip: string) {
   const length = lines.reduce((n, l) => n + l.minutes, 0)
   const t = total(lines)
   const at = new Date()
+  // who sent them, only if the two really agreed
+  const by = clip(b.by, 40)
+  const sender = by ? await must(db.from('rep_profiles').select('id').eq('slug', by).maybeSingle()) : null
+  const via: number | null = sender && (await partnersOf(p.id)).includes(sender.id) ? sender.id : null
+  const refs = REFS(b.miss)
   const ref = hex(crypto.getRandomValues(new Uint8Array(20)))
   const row: Body = {
     profile_id: p.id, ref_hash: await sha(ref), kind: length > 0 ? 'booking' : 'order', lines, total: t.sum, open_total: t.open,
-    name, phone, note: demo ? '' : clip(b.note, 300),
+    name, phone, note: demo ? '' : clip(b.note, 300), via,
   }
   const date = clip(b.date, 10)
   const time = clip(b.time, 5)
@@ -117,7 +163,10 @@ async function place(b: Body, ip: string) {
     Object.assign(row, { starts_at: start.toISOString(), ends_at: end.toISOString(), status: p.shop.auto ? 'confirmed' : 'new' })
     for (const seat of freeSeats(busy, p.shop.seats, start.getTime(), end.getTime())) {
       const { data, error } = await db.from('rep_orders').insert({ ...row, seat }).select(ORDER).single()
-      if (!error) return await told(p, b, ref, data)
+      if (!error) {
+        await settle(p, via, refs)
+        return await told(p, b, ref, data)
+      }
       if (error.code !== '23P01') { // anything but "somebody was faster"
         console.error('[shop] book', error.message)
         throw new Fail('server', 500)
@@ -202,7 +251,22 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const length = lines.reduce((n, l) => n + l.minutes, 0)
       const at = new Date()
       const busy = length > 0 ? await busyOf(p, at, new Date(at.getTime() + (p.shop.ahead + 2) * DAY * 1000)) : []
-      return { minutes: length, days: days(p.shop, length, busy, at) }
+      const free = days(p.shop, length, busy, at)
+      const day = clip(b.day, 10)
+      const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.time)) ? String(b.time) : null
+      if (length === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) || day > addDays(wall(at).date, 60)) return { minutes: length, days: free }
+      // they asked for one certain time. Is it there?
+      const there = free.find((x) => x.date === day)?.slots ?? (day <= addDays(wall(at).date, p.shop.ahead) ? slotsOn(day, p.shop, length, busy, at) : [])
+      const why = missing(p.shop, day, time, there, length, at)
+      if (!why) return { minutes: length, days: free }
+      const ref = hex(crypto.getRandomValues(new Uint8Array(16)))
+      const [others, counted] = await Promise.all([
+        elsewhere(p, lines, day, time, at),
+        // one person looking for an hour is one, however many hours they try today; a demo has no customers to miss
+        p.status === 'live' ? hit(`miss:${p.id}:${ip}`, DAY, 1) : false,
+      ])
+      if (counted) await must(db.from('rep_misses').insert({ profile_id: p.id, ref, kind: why, date: day, time, price: total(lines).sum }))
+      return { minutes: length, days: free, why, others, miss: counted ? ref : undefined }
     }
     case 'place':
       return await place(b, ip)
@@ -221,7 +285,6 @@ async function route(b: Body, ip: string): Promise<unknown> {
       if (done.length === 0) throw new Fail('late', 409)
       return { ok: true }
     }
-
     case 'wait': { // the day is full: hear about it if somebody cancels
       const p = await selling(b.slug)
       await limit(`wait:${ip}`, DAY, 10)
@@ -253,14 +316,27 @@ async function route(b: Body, ip: string): Promise<unknown> {
     case 'board': {
       const p = await owned(b, ip)
       const since = new Date(Date.now() - DAY * 1000).toISOString()
-      const [items, waits, seven, next, recent] = await Promise.all([
+      const [items, waits, seven, gone, pairs, next, recent] = await Promise.all([
         itemsOf(p.id),
         must(db.from('rep_waits').select('id, what, ids, minutes, date, name, phone, created_at').eq('profile_id', p.id).gte('date', wall(new Date()).date).order('date').order('id').limit(200)),
         must(db.from('rep_orders').select('total, created_at').eq('profile_id', p.id).neq('kind', 'block').in('status', ['new', 'confirmed', 'done']).gte('created_at', new Date(Date.now() - 7 * DAY * 1000).toISOString()).limit(1000)),
+        must(db.from('rep_misses').select('kind, date, time, price, status').eq('profile_id', p.id).neq('status', 'won').gte('created_at', new Date(Date.now() - 30 * DAY * 1000).toISOString()).limit(1000)),
+        must(db.from('rep_partners').select('id, from_id, to_id, status, a:rep_profiles!rep_partners_from_id_fkey(slug, name), b:rep_profiles!rep_partners_to_id_fkey(slug, name)').or(pairOf(p.id)).order('id').limit(40)),
         must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).gte('starts_at', since).in('status', ['new', 'confirmed', 'done']).order('starts_at').limit(300)),
         must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).neq('kind', 'block').order('id', { ascending: false }).limit(60)),
       ])
-      return { mode: p.mode, shop: p.shop, items, next, recent, waits, week: week(seven, p.shop), cal: `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
+      // only people who really booked are counted, in both directions
+      const swaps = pairs.length === 0 ? [] : await must(db.from('rep_orders').select('profile_id, via').or(`profile_id.eq.${p.id},via.eq.${p.id}`).not('via', 'is', null).in('status', ['new', 'confirmed', 'done']).limit(2000)) as { profile_id: number; via: number }[]
+      // deno-lint-ignore no-explicit-any
+      const partners = pairs.map((r: any) => {
+        const mine = r.from_id === p.id
+        const other = mine ? r.to_id : r.from_id
+        return {
+          id: r.id, other, ...(mine ? r.b : r.a), status: r.status, mine,
+          sent: swaps.filter((x) => x.via === p.id && x.profile_id === other).length, got: swaps.filter((x) => x.via === other && x.profile_id === p.id).length,
+        }
+      })
+      return { mode: p.mode, shop: p.shop, items, next, recent, waits, partners, missed: missed(gone), week: week(seven, p.shop), cal: `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
     }
     case 'setup': {
       const p = await owned(b, ip)
@@ -319,6 +395,29 @@ async function route(b: Body, ip: string): Promise<unknown> {
     case 'unwait': {
       const p = await owned(b, ip)
       await must(db.from('rep_waits').delete().eq('id', Number(b.id) || 0).eq('profile_id', p.id))
+      return { ok: true }
+    }
+    case 'partner': { // ask another business; if it already asked, that's a yes
+      const p = await owned(b, ip)
+      if (p.status !== 'live' || p.mode !== 'service') throw new Fail('not_live')
+      await limit(`partner:${p.id}`, DAY, 10)
+      const to = clip(b.to, 300).match(/([a-z0-9][a-z0-9-]{2,39})\/?\s*$/)?.[1] ?? ''
+      const other = to ? await must(db.from('rep_profiles').select('id, status, mode').eq('slug', to).maybeSingle()) : null
+      if (!other || other.id === p.id) throw new Fail('no_partner', 404)
+      if (other.status !== 'live' || other.mode !== 'service') throw new Fail('partner_kind')
+      const have = await must(db.from('rep_partners').select('id, from_id, status').or(`and(from_id.eq.${p.id},to_id.eq.${other.id}),and(from_id.eq.${other.id},to_id.eq.${p.id})`).maybeSingle())
+      if (!have) await must(db.from('rep_partners').insert({ from_id: p.id, to_id: other.id }))
+      else if (have.status === 'asked' && have.from_id === other.id) await must(db.from('rep_partners').update({ status: 'on' }).eq('id', have.id))
+      return { ok: true }
+    }
+    case 'partnered': { // a yes only from the one who was asked; either side can end it
+      const p = await owned(b, ip)
+      const row = await must(db.from('rep_partners').select('id, to_id').eq('id', Number(b.id) || 0).or(pairOf(p.id)).maybeSingle())
+      if (!row) throw new Fail('not_found', 404)
+      if (b.ok === true) {
+        if (row.to_id !== p.id) throw new Fail('wrong_key', 403)
+        await must(db.from('rep_partners').update({ status: 'on' }).eq('id', row.id))
+      } else await must(db.from('rep_partners').delete().eq('id', row.id))
       return { ok: true }
     }
     case 'unblock': {

@@ -2,8 +2,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
-import { prettyPhone, repLink, type RepProfile } from '../../services/rep';
-import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopBoard, type ShopOrder, type ShopWait } from '../../services/shop';
+import { prettyPhone, repLink, siteOrigin, type RepProfile } from '../../services/rep';
+import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopBoard, type ShopMissed, type ShopOrder, type ShopPartner, type ShopWait } from '../../services/shop';
 import type { ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Action, ago, B, CopyAction, Field, H, Oops, Panel, Small } from './kit';
@@ -29,7 +29,7 @@ const sum = (o: ShopOrder) => `${money(o.total)}${o.open_total ? ' ועוד בת
 const wa = (o: ShopOrder, text: string) => { void Linking.openURL(`https://wa.me/${o.phone}?text=${encodeURIComponent(text)}`); };
 
 /** One request that waits for a yes or a no. */
-export function Request({ o, me, p, load }: { o: ShopOrder; me: ManagedRep; p: RepProfile; load: () => Promise<void> }) {
+export function Request({ o, me, p, load, from }: { o: ShopOrder; me: ManagedRep; p: RepProfile; load: () => Promise<void>; from?: string }) {
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -47,6 +47,7 @@ export function Request({ o, me, p, load }: { o: ShopOrder; me: ManagedRep; p: R
       <H size={19}>{when(o)}</H>
       <T style={{ color: B.ink }}>{what(o)}, {sum(o)}</T>
       <Small>{[o.name, prettyPhone(o.phone), o.address].filter(Boolean).join(' · ')}</Small>
+      {!!from && <Small color={B.green}>נשלח אליך מ{from}. אצלם לא היה מקום.</Small>}
       {!!o.note && <Small color={B.ink}>״{o.note}״</Small>}
       {!!o.phone && <Small>בקשה מספר {o.id}. אם הגיעה בוואטסאפ הודעה עם המספר הזה מ-{prettyPhone(o.phone)}, הטלפון באמת של מי שביקש.</Small>}
       <Field label="הודעה ללקוח (לא חובה)" value={reply} onChangeText={setReply} maxLength={300} placeholder={o.kind === 'booking' ? 'נתראה' : 'מוכן בעוד 30 דקות'} />
@@ -78,6 +79,76 @@ function Week({ w }: { w: ShopBoard['week'] }) {
   );
 }
 
+/** The name of the partner a request came from. */
+export const sentBy = (b: ShopBoard, o: ShopOrder) => (o.via ? b.partners.find((x) => x.other === o.via)?.name : undefined);
+export const partnerAsks = (b: ShopBoard | null) => b?.partners.filter((x) => x.status === 'asked' && !x.mine) ?? [];
+
+const DOW = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+const PART = { day: '', am: ' בבוקר', noon: ' בצהריים', pm: ' אחרי 16:00' };
+function Missed({ m }: { m: ShopMissed }) {
+  if (m.n === 0) return null;
+  return (
+    <Panel style={{ gap: 6 }}>
+      <H size={20}>{m.n === 1 ? 'פעם אחת ביקשו שעה שלא הייתה' : `${m.n} פעמים ביקשו שעה שלא הייתה`}</H>
+      {m.groups.map((g) => (
+        <T key={`${g.dow}${g.part}${g.kind}`} style={{ color: B.ink }}>יום {DOW[g.dow]}{PART[g.part]}: {g.n === 1 ? 'פעם אחת' : `${g.n} פעמים`}, {g.kind === 'closed' ? 'והיה סגור' : 'והיה מלא'}</T>
+      ))}
+      <Small>ב-30 הימים האחרונים. אם כולם היו קובעים: {money(m.sum).replace(' ', '\u00a0')}.{m.sent > 0 ? ` ${m.sent === 1 ? 'אחת מהן נקבעה' : `${m.sent} מהן נקבעו`} אצל שותף שלך.` : ''} מי שניסה כמה שעות באותו יום נספר פעם אחת, ומי שקבע אצלך בסוף לא נספר.</Small>
+    </Panel>
+  );
+}
+
+/** Somebody asks to be partners. */
+export function PartnerAsk({ x, me, load }: { x: ShopPartner; me: ManagedRep; load: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const say = async (ok: boolean) => { setBusy(true); await shop({ action: 'partnered', slug: me.slug, key: me.key, id: x.id, ok }).catch(() => undefined); haptic.success(); await load(); setBusy(false); };
+  return (
+    <Panel style={{ gap: 8, borderWidth: 1, borderColor: '#EBCF8E' }}>
+      <T w="500" style={{ color: B.amber, fontSize: 14 }}>הצעת שותפות</T>
+      <H size={19}>{x.name}</H>
+      <Small color={B.ink}>כשאין להם מקום, הם ישלחו אליך לקוחות. כשאין לך, יוצע ללקוחות שלך מקום אצלם. אפשר לסיים בכל רגע.</Small>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Action label="להסכים" disabled={busy} onPress={() => { void say(true); }} />
+        <Action kind="side" label="לא עכשיו" disabled={busy} onPress={() => { void say(false); }} />
+        <Action kind="text" label="לראות אותם" onPress={() => { void Linking.openURL(repLink(x.slug)); }} />
+      </View>
+    </Panel>
+  );
+}
+
+function Partners({ p, me, list, load }: { p: RepProfile; me: ManagedRep; list: ShopPartner[]; load: () => Promise<void> }) {
+  const [to, setTo] = useState('');
+  const [end, setEnd] = useState<number | null>(null); // a second tap, because only both sides together can start again
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const run = async (body: Record<string, unknown>) => {
+    setBusy(true); setErr(null);
+    try { await shop({ ...body, slug: me.slug, key: me.key }); haptic.success(); setTo(''); await load(); } catch (e) { haptic.warning(); setErr(e instanceof Error ? e.message : String(e)); }
+    setBusy(false);
+  };
+  return (
+    <Panel style={{ gap: 10 }}>
+      <H size={18}>שותפים: כשאצלך מלא</H>
+      <Small>במקום ״אין מקום״, הלקוח רואה את אותו שירות אצל עסק שבחרת, עם שעה פנויה. וגם להפך. נספרים רק לקוחות שבאמת קבעו.</Small>
+      {list.filter((x) => x.status === 'on' || x.mine).map((x) => (
+        <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 8 }}>
+          <View style={{ flex: 1 }}>
+            <T w="500" style={{ color: B.ink }}>{x.name}</T>
+            <Small>{x.status === 'asked' ? 'מחכה לתשובה שלהם' : `שלחת ${x.sent}, קיבלת ${x.got}`}</Small>
+          </View>
+          <Action kind="text" label={x.status === 'asked' ? 'לבטל' : end === x.id ? 'בטוח? לסיים' : 'לסיים'} disabled={busy} onPress={() => { if (x.status === 'on' && end !== x.id) setEnd(x.id); else void run({ action: 'partnered', id: x.id, ok: false }); }} />
+        </View>
+      ))}
+      <Field label="הקישור של העסק השני" value={to} onChangeText={setTo} autoCapitalize="none" autoCorrect={false} maxLength={300} placeholder="להדביק כאן" />
+      <Oops text={err} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Action label={busy ? 'שולח…' : 'להציע שותפות'} disabled={busy || to.trim().length < 3} onPress={() => { void run({ action: 'partner', to: to.trim() }); }} />
+        <Action kind="side" label="עוד אין להם נציג" onPress={() => { void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(`היי, כאן ${p.name}. כשאצלי מלא, אני רוצה לשלוח אליך לקוחות, וגם להפך. זה עובד דרך הנציגים שלנו, ולהקים אחד לוקח דקה: ${siteOrigin()}/biz\nאחרי זה צריך רק לשלוח לי את הקישור שלך.`)}`); }} />
+      </View>
+    </Panel>
+  );
+}
+
 export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; board: ShopBoard; load: () => Promise<void> }) {
   const fresh = waiting(board);
   const ahead = board.next.filter((o) => o.status === 'confirmed' && o.starts_at && Date.parse(o.ends_at ?? o.starts_at) > Date.now() - 36e5);
@@ -89,6 +160,8 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
   return (
     <View style={{ gap: 12 }}>
       <Week w={board.week} />
+      <Missed m={board.missed} />
+      {partnerAsks(board).map((x) => <PartnerAsk key={`p${x.id}`} x={x} me={me} load={load} />)}
       {opened(board).map(({ o, who }) => (
         <Panel key={`f${o.id}`} style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
           <H size={18}>התפנתה שעה: {when(o)}</H>
@@ -102,7 +175,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
         </Panel>
       ))}
       {fresh.length === 0 && ahead.length === 0 && now.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
-      {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} />)}
+      {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} from={sentBy(board, o)} />)}
       {now.length > 0 && <H size={18}>בהכנה</H>}
       {now.map((o) => <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }} />)}
       {days.map((d) => (
@@ -131,6 +204,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
           ))}
         </Panel>
       )}
+      {board.mode === 'service' && p.status === 'live' && <Partners p={p} me={me} list={board.partners} load={load} />}
       {board.mode === 'service' && <Block me={me} load={load} />}
       {board.mode === 'service' && (
         <Panel style={{ gap: 8 }}>

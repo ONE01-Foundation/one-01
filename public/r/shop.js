@@ -8,9 +8,12 @@ window.ONEshop = function (one) {
   var el = one.el, slug = one.slug, accent = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#0B6B4F';
   var API = one.API.replace('/rep?', '/shop?');
   var cat = null, cart = [], mode = null, food = false;
-  var CK = 'one_cart_' + slug, OK = 'one_orders', WK = 'one_me';
+  // who sent them here, and the hours they asked for and didn't get (a count, never a person)
+  var url = new URLSearchParams(location.search), BY = url.get('by') || undefined, misses;
+  var CK = 'one_cart_' + slug, OK = 'one_orders', WK = 'one_me', MK = 'one_miss_' + slug;
   function get(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
   function set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  misses = get(MK, []).concat(url.get('m') || []).slice(-5);
   function call(b) { b.slug = b.slug || slug; return one.call(b, API); }
   function money(a) { return (a / 100).toFixed(a % 100 === 0 ? 0 : 2) + ' ₪'; }
   function button(cls, txt, fn) { var b = el('button', cls, txt); b.type = 'button'; b.onclick = fn; return b; }
@@ -239,8 +242,8 @@ window.ONEshop = function (one) {
     go = button('go wide', booking ? (sh.auto ? 'לקבוע את התור' : 'לשלוח בקשה לתור') : 'לשלוח את ההזמנה', function () {
       go.disabled = true; err.hidden = true; go.textContent = 'שולח…';
       set(WK, { name: st.name, phone: st.phone, address: st.address });
-      call({ action: 'place', lines: lines, date: st.asap ? undefined : st.date, time: st.asap ? undefined : st.time, how: booking ? undefined : st.how, name: st.name, phone: st.phone, address: st.address, note: st.note, token: one.token() || undefined }).then(function (d) {
-        set(OK, [{ ref: d.ref, slug: slug }].concat(get(OK, [])).slice(0, 20));
+      call({ action: 'place', lines: lines, date: st.asap ? undefined : st.date, time: st.asap ? undefined : st.time, how: booking ? undefined : st.how, name: st.name, phone: st.phone, address: st.address, note: st.note, token: one.token() || undefined, by: BY, miss: misses }).then(function (d) {
+        set(OK, [{ ref: d.ref, slug: slug }].concat(get(OK, [])).slice(0, 20)); set(MK, []); misses = [];
         if (lines === cart) { cart = []; save(); }
         s.d.close(); one.show('chat'); status(); one.down();
       }).catch(function (e) {
@@ -269,6 +272,20 @@ window.ONEshop = function (one) {
     s.body.appendChild(el('p', 'quiet', 'התשלום הוא מול העסק. כאן לא משלמים ולא מכניסים כרטיס.' + (booking && sh.auto ? '' : ' הבקשה תקפה אחרי שהעסק מאשר.')));
     s.body.appendChild(err); s.body.appendChild(go);
     drawLines(); slots(); ready();
+  }
+
+  /* ── no room here: the same service at a business this one agreed with ── */
+  function partners(d) {
+    var box = el('div', 'pals'); box.appendChild(el('p', '', d.others.length === 1 ? 'יש מקום אצל עסק שותף:' : 'יש מקום אצל עסקים שותפים:'));
+    d.others.forEach(function (o) {
+      var row = el('div', 'pal'), top = el('div', 'l'), t = el('div', 't');
+      t.appendChild(el('strong', '', o.name)); t.appendChild(el('span', 'quiet', [o.what, o.minutes + ' דק׳', o.address].filter(Boolean).join(' · ')));
+      top.appendChild(t); top.appendChild(el('span', 'pr', o.price === null ? 'בתיאום' : money(o.price))); row.appendChild(top);
+      var times = el('div', 'pills times'); times.appendChild(el('span', 'quiet', dayName(o.date)));
+      o.times.forEach(function (x) { var a = el('a', '', x); a.href = '/r/?' + o.slug + '&go=' + o.ids.join(',') + '&day=' + o.date + '&time=' + x + '&by=' + slug + (misses.length ? '&m=' + misses[misses.length - 1] : ''); a.setAttribute('aria-label', o.name + ', ' + dayName(o.date) + ', ' + x); times.appendChild(a); });
+      row.appendChild(times); box.appendChild(row);
+    });
+    return box;
   }
 
   /* ── what the conversation understood ── */
@@ -309,11 +326,13 @@ window.ONEshop = function (one) {
     var open = function (time, day) { checkout({ lines: lines, day: day || st.day, time: time || st.time }); };
     if (minutes(lines) && lines.every(whole)) {
       box.appendChild(el('p', 'quiet', 'בודק שעות פנויות…'));
-      call({ action: 'slots', lines: lines }).then(function (d) {
+      call({ action: 'slots', lines: lines, day: st.day || undefined, time: st.time || undefined }).then(function (d) {
+        if (d.miss) { misses = misses.concat(d.miss).slice(-5); set(MK, misses); }
+        if (d.others && d.others.length) c.appendChild(partners(d));
         box.replaceChildren();
         if (!d.days.length) { box.appendChild(el('p', 'quiet', 'אין כרגע שעות פנויות.')); box.appendChild(button('tx', 'להודיע לי אם מתפנה', function () { waitFor(lines, st.day); })); return; }
         var day = d.days.find(function (x) { return x.date === st.day; }), first = day || d.days[0], hit = day && st.time && day.slots.indexOf(st.time) > -1;
-        box.appendChild(el('p', hit ? 'yes' : '', hit ? dayName(first.date) + ' ב-' + st.time + ' פנוי' : st.day && !day ? dayName(st.day) + ' אין מקום. הכי קרוב: ' + dayName(first.date) : st.time ? dayName(first.date) + ' ב-' + st.time + ' לא פנוי. הכי קרוב:' : dayName(first.date) + ':'));
+        box.appendChild(el('p', hit ? 'yes' : '', hit ? dayName(first.date) + ' ב-' + st.time + ' פנוי' : st.day && !day ? dayName(st.day) + ' אין מקום. הכי קרוב: ' + dayName(first.date) : st.time ? dayName(first.date) + ' ב-' + st.time + (d.why === 'closed' ? ' סגור' : ' לא פנוי') + '. הכי קרוב:' : dayName(first.date) + ':'));
         var some = (hit ? [st.time] : []).concat(near(first.slots, st.time).filter(function (x) { return x !== st.time; }).slice(0, hit ? 3 : 5)).sort();
         box.appendChild(chips(some, function (i) { return hit && some[i] === st.time; }, function (i) { open(some[i], first.date); }));
         if (hit) box.appendChild(button('go wide', 'לקחת את ' + st.time, function () { open(st.time, first.date); }));

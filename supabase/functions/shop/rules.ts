@@ -164,6 +164,66 @@ export function openNow(shop: Shop, now: Date): boolean {
   return (shop.hours[w.dow] ?? []).some(([a, b]) => w.min >= mins(a) && w.min < mins(b))
 }
 
+/* ── an hour somebody asked for and didn't get ── */
+
+/** Why a wanted time can't be had. Null when it can, or when there is something free right next to it. */
+export function missing(shop: Shop, date: string, time: string | null, slots: string[], length: number, now: Date): 'full' | 'closed' | null {
+  if (date < wall(now).date) return null
+  const windows = shop.hours[new Date(`${date}T12:00:00Z`).getUTCDay()] ?? []
+  if (Object.keys(shop.hours).length === 0) return null // no hours were written, so nobody can say
+  if (!time) {
+    if (slots.length > 0) return null
+    const last = Math.max(-1, ...windows.map(([, b]) => mins(b) - length))
+    const at = last >= 0 ? instant(date, last) : null
+    return at && at.getTime() > now.getTime() ? 'full' : 'closed'
+  }
+  const t = mins(time)
+  if (slots.some((s) => Math.abs(mins(s) - t) < shop.step)) return null
+  if (!windows.some(([a, b]) => t >= mins(a) && t + length <= mins(b))) return 'closed'
+  const at = instant(date, t)
+  return at && at.getTime() > now.getTime() + shop.notice * 60_000 ? 'full' : null // too late to ask isn't a full day
+}
+
+export interface MissRow { kind: string; date: string; time: string | null; price: number; status: string }
+export interface MissGroup { dow: number; part: 'day' | 'am' | 'noon' | 'pm'; kind: 'full' | 'closed'; n: number; sum: number }
+/** What was asked for and not had, grouped the way an owner thinks: which day, which part of it. */
+export function missed(rows: MissRow[]): { n: number; sum: number; sent: number; groups: MissGroup[] } {
+  const groups: MissGroup[] = []
+  for (const r of rows) {
+    const dow = new Date(`${r.date}T12:00:00Z`).getUTCDay()
+    const h = r.time ? mins(r.time) / 60 : -1
+    const part = h < 0 ? 'day' : h < 12 ? 'am' : h < 16 ? 'noon' : 'pm'
+    let g = groups.find((x) => x.dow === dow && x.part === part && x.kind === r.kind)
+    if (!g) groups.push(g = { dow, part, kind: r.kind === 'full' ? 'full' : 'closed', n: 0, sum: 0 })
+    g.n++
+    g.sum += r.price
+  }
+  return { n: rows.length, sum: rows.reduce((n, r) => n + r.price, 0), sent: rows.filter((r) => r.status === 'sent').length, groups: groups.sort((a, b) => b.n - a.n || b.sum - a.sum).slice(0, 5) }
+}
+
+/* ── the same service at a partner ── */
+
+const wordsOf = (s: string) => s.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1)
+/** The same word, or its plural. */
+const near = (a: string, b: string): boolean => {
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a]
+  return s === l || (s.length >= 3 && (l === s + 'ים' || l === s + 'ות' || l === s + 's' || (/[תה]$/.test(s) && l === s.slice(0, -1) + 'ות')))
+}
+/** "תספורת גבר" is "תספורת גברים", and is not "תספורת" or "תספורת ילד": every word has to find its pair. */
+export function alike(a: string, b: string): boolean {
+  const x = wordsOf(a)
+  const y = wordsOf(b)
+  return x.length > 0 && x.length === y.length && x.every((w) => y.some((v) => near(w, v))) && y.every((w) => x.some((v) => near(w, v)))
+}
+/** The partner's items for the same request, only those that need no choice. Null when one has no match. */
+export function twin(names: string[], items: Item[]): Item[] | null {
+  const out = names.map((n) => items.find((i) => i.state === 'on' && i.kind === 'service' && i.options.every((o) => o.min === 0) && alike(n, i.name)))
+  return out.every(Boolean) ? out as Item[] : null
+}
+/** The free times nearest to the wanted one. */
+export const closest = (slots: string[], time: string | null, n = 3): string[] =>
+  (time ? [...slots].sort((a, b) => Math.abs(mins(a) - mins(time)) - Math.abs(mins(b) - mins(time))) : slots).slice(0, n).sort()
+
 /** The last seven days in numbers the owner can check: real requests only, and how many came while closed. */
 export function week(rows: { total: number; created_at: string }[], shop: Shop): { n: number; sum: number; closed: number; closed_sum: number } {
   const set = Object.keys(shop.hours).length > 0 // without opening hours nobody can say it was closed

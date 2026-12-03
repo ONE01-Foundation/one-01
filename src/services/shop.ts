@@ -14,9 +14,13 @@ export interface ShopRules {
 export interface ShopOrder {
   id: number; kind: 'booking' | 'order' | 'block'; lines: { name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
   starts_at: string | null; ends_at: string | null; seat: number; how: 'pickup' | 'delivery' | null; address: string; name: string; phone: string | null;
-  note: string; reply: string; status: 'new' | 'confirmed' | 'declined' | 'cancelled' | 'done'; created_at: string;
+  note: string; reply: string; status: 'new' | 'confirmed' | 'declined' | 'cancelled' | 'done'; created_at: string; via: number | null;
 }
-export interface ShopBoard { mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string; waits: ShopWait[]; week: { n: number; sum: number; closed: number; closed_sum: number } }
+export interface ShopBoard { mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string; waits: ShopWait[]; partners: ShopPartner[]; missed: ShopMissed; week: { n: number; sum: number; closed: number; closed_sum: number } }
+/** A business that customers are sent to, and sends back. `sent` and `got` count only people who booked. */
+export interface ShopPartner { id: number; other: number; slug: string; name: string; status: 'asked' | 'on'; mine: boolean; sent: number; got: number }
+/** Hours people asked for in the last 30 days and didn't get. No people in it. */
+export interface ShopMissed { n: number; sum: number; sent: number; groups: { dow: number; part: 'day' | 'am' | 'noon' | 'pm'; kind: 'full' | 'closed'; n: number; sum: number }[] }
 /** Somebody who wants to hear if a full day opens up. */
 export interface ShopWait { id: number; what: string; ids: string; minutes: number; date: string; name: string; phone: string; created_at: string }
 

@@ -39,3 +39,21 @@ const parsed = r.parsedItems(JSON.stringify({ items: [{ name: 'פיצה מרגר
 ok('menu import: invented item dropped, invented price removed and hidden until the owner writes one', parsed.items.length === 3 && parsed.items[0].price === 5900 && parsed.items[1].price === null && parsed.items[1].state === 'off' && parsed.unpriced === 2, parsed);
 const cal = r.ics('סטודיו', [{ id: 1, starts_at: '2026-12-03T07:00:00Z', ends_at: '2026-12-03T07:30:00Z', title: 'תספורת; דנה, ' + 'א'.repeat(80), text: 'א\nב' }]);
 ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261203T070000Z') && cal.includes('תספורת\\; דנה\\,') && cal.split('\r\n').every((l: string) => new TextEncoder().encode(l).length <= 75));
+
+/* ── an hour nobody got, and the same service at a partner ── */
+{
+  const m = await import(new URL('../../supabase/functions/shop/rules.ts', import.meta.url).href);
+  const shop = m.cleanShop({ hours: { 4: [['09:00', '19:00']], 5: [['09:00', '14:00']] }, step: 15, notice: 60 });
+  const now = new Date('2026-12-03T08:00:00Z'); // Thursday 10:00 in Israel
+  const why = (date: string, time: string | null, slots: string[], len = 30) => m.missing(shop, date, time, slots, len, now);
+  ok('a free hour, or one next to it, is not missed', why('2026-12-03', '17:00', ['17:00']) === null && why('2026-12-03', '17:10', ['17:00']) === null && why('2026-12-03', null, ['11:00']) === null);
+  ok('taken is full; after closing, or on a closed day, is closed', why('2026-12-03', '17:00', ['11:00']) === 'full' && why('2026-12-04', '17:00', ['09:00']) === 'closed' && why('2026-12-05', null, []) === 'closed' && why('2026-12-03', null, []) === 'full');
+  ok('too long to fit before closing is closed, too late to ask is nothing', why('2026-12-03', '18:45', [], 30) === 'closed' && why('2026-12-03', '10:15', ['12:00']) === null && why('2026-12-01', '10:00', []) === null);
+  ok('a business without written hours is never told it was closed', m.missing(m.cleanShop({}), '2026-12-04', '17:00', [], 30, now) === null);
+  const sum = m.missed([{ kind: 'closed', date: '2026-12-04', time: '17:00', price: 9000, status: 'open' }, { kind: 'closed', date: '2026-12-11', time: '16:30', price: 9000, status: 'sent' }, { kind: 'full', date: '2026-12-03', time: '10:00', price: 5000, status: 'open' }]);
+  ok('missed hours are grouped by day and part of day, biggest first', sum.n === 3 && sum.sum === 23000 && sum.sent === 1 && sum.groups[0].dow === 5 && sum.groups[0].part === 'pm' && sum.groups[0].n === 2 && sum.groups.length === 2, sum);
+  ok('the same service under a close name, and nothing else', m.alike('תספורת גבר', 'תספורת גברים') && m.alike('תספורת וזקן', 'תספורת וזקן') && !m.alike('תספורת גבר', 'תספורת') && !m.alike('תספורת גבר', 'תספורת ילד') && !m.alike('צבע', 'צבע וגוונים') && !m.alike('תספורת גבר', 'תספורת גברת') && m.alike('טיפול פנים', 'טיפולים פנים'));
+  const it = (name: string, x: object = {}) => ({ id: 1, kind: 'service', section: '', name, about: '', price: 1, minutes: 30, options: [], state: 'on', ...x });
+  ok('a partner that needs a choice, or sold out, is not offered', m.twin(['תספורת גבר'], [it('תספורת גברים')])?.length === 1 && m.twin(['תספורת גבר'], [it('תספורת גבר', { options: [{ name: 'אורך', min: 1, max: 1, choices: [] }] })]) === null && m.twin(['תספורת גבר', 'צבע'], [it('תספורת גבר')]) === null);
+  ok('the nearest free times, in order', m.closest(['09:00', '16:30', '17:15', '18:00'], '17:00').join() === '16:30,17:15,18:00');
+}
