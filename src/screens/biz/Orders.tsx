@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
 import { prettyPhone, repLink, siteOrigin, type RepProfile } from '../../services/rep';
-import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopAsk, type ShopBoard, type ShopBooked, type ShopDue, type ShopMissed, type ShopOrder, type ShopPartner, type ShopPassed, type ShopShows, type ShopWait } from '../../services/shop';
+import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopAsk, type ShopBoard, type ShopBooked, type ShopCard, type ShopDue, type ShopMissed, type ShopOrder, type ShopPartner, type ShopPassed, type ShopShows, type ShopWait } from '../../services/shop';
 import type { ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Action, ago, B, CopyAction, Field, H, Oops, Panel, Small } from './kit';
@@ -224,6 +224,27 @@ function Reviews({ r, link, where, ask }: { r: NonNullable<ShopBoard['reviews']>
   );
 }
 
+/** Punch cards that ran out or passed their last day, still open: tell the customer, then close it. */
+function Ended({ list, p, close }: { list: ShopCard[]; p: RepProfile; close: (c: ShopCard) => void }) {
+  if (list.length === 0) return null;
+  return (
+    <Panel style={{ gap: 8 }}>
+      <H size={18}>כרטיסיות שנגמרו</H>
+      <Small>נספרים ביקורים שהתקיימו מאז שנפתחה. ביקור נוסף על אותו שירות כבר לא עליה.</Small>
+      {list.map((c) => (
+        <View key={c.id} style={{ gap: 6, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 8 }}>
+          <T w="500" style={{ color: B.ink }}>{c.name}</T>
+          <Small>{c.what}: נוצלו {c.used} מתוך {c.total}{c.over ? `, ועוד ${c.over === 1 ? 'ביקור אחד' : `${c.over} ביקורים`} אחרי שנגמרה` : ''}{c.until && c.used < c.total ? `. התוקף עבר ב-${day(c.until)}` : ''}.</Small>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Action kind="side" label="לעדכן בוואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/${c.phone}?text=${encodeURIComponent(`היי ${c.name}, כאן ${p.name}. לעדכונך, הכרטיסייה (${c.what}, ${c.total} פעמים) ${c.used >= c.total ? 'נוצלה עד הסוף' : 'הגיעה לסוף התוקף'}.`)}`); }} />
+            <Action kind="text" label="לסגור אותה" onPress={() => close(c)} />
+          </View>
+        </View>
+      ))}
+    </Panel>
+  );
+}
+
 /** Somebody asks to be partners. */
 export function PartnerAsk({ x, me, load }: { x: ShopPartner; me: ManagedRep; load: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -343,6 +364,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
       {soon.length > 0 && <Tomorrow list={soon} remind={remind} />}
       <Due list={due} stats={board.invites} invite={invite} drop={(d) => { void act({ action: 'invited', id: d.id, stop: true }); }} />
       {!!board.reviews && <Reviews r={board.reviews} link={board.shop.review ?? ''} where={board.mode === 'service' ? 'שירותים' : 'פריטים'} ask={review} />}
+      <Ended list={(board.cards ?? []).filter((c) => c.ended)} p={p} close={(c) => { void act({ action: 'uncard', id: c.id }); }} />
       {now.length > 0 && <H size={18}>בהכנה</H>}
       {now.map((o) => <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }} />)}
       {days.map((d) => (
@@ -355,7 +377,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
                 <Action kind="text" label="לפתוח" onPress={() => { void act({ action: 'unblock', id: o.id }); }} />
               </Panel>
             )
-            : <Row key={o.id} o={o} onDone={o.kind === 'booking' ? undefined : () => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
+            : <Row key={o.id} o={o} card={o.kind === 'booking' ? cardFor(board.cards, o) : undefined} onDone={o.kind === 'booking' ? undefined : () => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
                 onRemind={soon.includes(o) ? () => remind(o) : undefined} onCancel={o.kind === 'booking' ? (all, tell) => cancel(o, all, tell) : undefined}
                 shift={o.kind === 'booking' ? shift(o) : undefined} onMoved={(to) => moved(o, to)} />))}
         </View>
@@ -389,7 +411,16 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
 }
 
 type Shift = (x: { date: string; time?: string }) => Promise<{ times?: string[]; order?: ShopOrder }>;
-function Row({ o, onDone, onRemind, onCancel, shift, onMoved }: { o: ShopOrder; onDone?: () => void; onRemind?: () => void; onCancel?: (all: boolean, tell: boolean) => void; shift?: Shift; onMoved?: (to: ShopOrder) => void }) {
+/** The customer's open punch card, when this appointment is one of its services. */
+export const cardFor = (cards: ShopCard[] | undefined, o: { phone: string | null; lines: { id?: number }[] }) =>
+  (o.phone ? cards?.find((c) => c.phone === o.phone && o.lines.some((l) => !!l.id && c.items.includes(l.id))) : undefined);
+/** "בכרטיסייה: נוצלו 4 מתוך 10", or that it ran out, so the owner knows whether to charge. */
+export const cardLine = (c: ShopCard) => (c.ended
+  ? `הכרטיסייה נגמרה (${c.used} מתוך ${c.total}${c.until && c.used < c.total ? `, התוקף עבר ב-${day(c.until)}` : ''}). הביקור הזה לא עליה.`
+  : `בכרטיסייה: נוצלו ${c.used} מתוך ${c.total}.`);
+const day = (date: string) => { const [, m, d] = date.split('-').map(Number); return `${d}.${m}`; };
+
+function Row({ o, card, onDone, onRemind, onCancel, shift, onMoved }: { o: ShopOrder; card?: ShopCard; onDone?: () => void; onRemind?: () => void; onCancel?: (all: boolean, tell: boolean) => void; shift?: Shift; onMoved?: (to: ShopOrder) => void }) {
   const [sure, setSure] = useState(false);
   const [moving, setMoving] = useState(false);
   return (
@@ -401,6 +432,7 @@ function Row({ o, onDone, onRemind, onCancel, shift, onMoved }: { o: ShopOrder; 
       </View>
       <Small>{[what(o), o.how === 'delivery' ? `משלוח: ${o.address}` : o.how === 'pickup' ? 'איסוף' : '', o.series ? 'תור קבוע' : '', o.note].filter(Boolean).join(' · ')}</Small>
       {!!movedBy(o) && <Small color={B.amber}>{movedBy(o)}</Small>}
+      {!!card && <Small color={card.ended ? B.amber : B.green}>{cardLine(card)}</Small>}
       {o.coming_at ? <Small color={B.green}>אישרו הגעה {ago(o.coming_at)}</Small> : !!o.reminded_at && <Small>תזכורת נפתחה בוואטסאפ {ago(o.reminded_at)}</Small>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
         {!!o.phone && <Action kind="text" label={prettyPhone(o.phone)} onPress={() => { void Linking.openURL(`tel:+${o.phone}`); }} />}

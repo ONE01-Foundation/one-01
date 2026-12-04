@@ -331,7 +331,7 @@ export function toAsk(rows: Served[], asked: Set<string>, now: Date) {
 
 /* ── the people a business deals with ── */
 
-export interface Dealt { id: number; kind: string; name: string; phone: string; lines: { name: string }[]; total: number; starts_at: string | null; created_at: string; status: string; again_ok: boolean | null }
+export interface Dealt { id: number; kind: string; name: string; phone: string; lines: { id?: number; name: string }[]; total: number; starts_at: string | null; created_at: string; status: string; again_ok: boolean | null }
 /**
  * One line per phone, from what is already in the orders: how many times they
  * came (an unmarked appointment that started counts, as everywhere), what they
@@ -357,6 +357,29 @@ export function customers(rows: Dealt[], now: Date) {
     }
   })
   return out.sort((a, b) => b.key - a.key).slice(0, 500).map(({ key: _, ...c }) => c)
+}
+
+/* ── punch cards ── */
+
+export interface Card { id: number; phone: string; name: string; items: number[]; what: string; total: number; price: number; manual: number; until: string | null; created_at: string; closed_at: string | null }
+export interface Punch { id: number; kind?: string; phone: string | null; lines: { id?: number }[]; starts_at: string | null; status: string }
+/** Does this appointment use something the card covers? */
+export const covers = (c: Card, r: Punch) => r.lines.some((l) => !!l.id && c.items.map(Number).includes(Number(l.id)))
+/**
+ * What a card used: every visit of that phone that took place (marked "came", or an unmarked appointment that
+ * started) with a covered service, from its opening until it closed or its last day, one punch a visit; then
+ * the owner's own corrections. `over`: visits past the end, which the card didn't pay for.
+ */
+export function punches(c: Card, rows: Punch[], now: Date): { used: number; over: number; ids: number[]; ended: boolean } {
+  const from = Date.parse(c.created_at)
+  const to = c.closed_at ? Date.parse(c.closed_at) : Infinity
+  const ids = rows.filter((r) => (r.kind ?? 'booking') === 'booking' && r.phone === c.phone && r.starts_at && covers(c, r)
+    && Date.parse(r.starts_at) >= from && Date.parse(r.starts_at) < to && Date.parse(r.starts_at) <= now.getTime()
+    && (!c.until || wall(new Date(r.starts_at)).date <= c.until)
+    && (r.status === 'done' || r.status === 'confirmed'))
+    .sort((a, b) => Date.parse(a.starts_at as string) - Date.parse(b.starts_at as string)).map((r) => r.id)
+  const n = Math.max(0, ids.length + c.manual)
+  return { used: Math.min(c.total, n), over: Math.max(0, n - c.total), ids, ended: n >= c.total || (!!c.until && wall(now).date > c.until) }
 }
 
 /* ── from a menu to a list ── */

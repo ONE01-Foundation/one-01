@@ -37,6 +37,15 @@ export interface ShopBoard {
   /** 90 days of invitations, and how many booked again after one */ invites?: { sent: number; back: number; sum: number };
   /** served this week and never asked for a review (everybody, not only happy ones); `sent`: opened in WhatsApp in 30 days */
   reviews?: { ask: ShopAsk[]; sent: number };
+  /** open punch cards, with what they used counted from the calendar */ cards?: ShopCard[];
+}
+/**
+ * A punch card sold at the business (paid there, not through ONE). `used` counts visits that took place
+ * between its opening and closing (or last day), plus `manual` corrections; `over`: visits past the end.
+ */
+export interface ShopCard {
+  id: number; phone: string; name: string; items: number[]; what: string; total: number; price: number; manual: number; until: string | null;
+  created_at: string; closed_at: string | null; used: number; over: number; ids: number[]; ended: boolean;
 }
 export interface ShopAsk { id: number; name: string; phone: string; what: string; at: string }
 /** One line per phone, from the orders of the last year. `visits` and `spent` count only what took place. */

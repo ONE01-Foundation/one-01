@@ -118,7 +118,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
         !sells.board ? (sells.err ? <Oops text={sells.err} /> : <Small>טוען…</Small>)
           : tab === 'orders' ? <Orders p={p} me={me} board={sells.board} load={sells.load} /> : <Catalog p={p} me={me} board={sells.board} load={sells.load} />
       ) : tab === 'people' && mode ? (
-        <Customers p={p} me={me} mode={mode} />
+        <Customers p={p} me={me} mode={mode} items={sells.board?.items ?? []} />
       ) : tab === 'talks' ? (
         <View style={{ gap: 8 }}>
           {home.conversations.length === 0 && <Panel><H size={18}>עוד לא דיברו איתו</H><Small>אפשר לפתוח את הקישור ולנסות, או לשתף אותו.</Small></Panel>}

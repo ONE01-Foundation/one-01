@@ -118,3 +118,19 @@ ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261
   ok('customers: the newest name, the next appointment, the last visit, their own "tell me again"', a.name === 'n1' && Date.parse(a.next) === Date.parse(ago(-5)) && Date.parse(a.last) === Date.parse(ago(10)) && a.again === true, a);
   ok('customers: an order counts once it is done; most recent first', b.visits === 1 && b.spent === 5000 && c[0].phone === '1' && a.history.length === 5, b);
 }
+{
+  const m = await import(new URL('../../supabase/functions/shop/rules.ts', import.meta.url).href);
+  const now = new Date('2026-12-10T12:00:00Z');
+  const ago = (d: number) => new Date(now.getTime() - d * 864e5).toISOString();
+  let id = 0;
+  const v = (d: number, x: object = {}) => ({ id: ++id, phone: '9725', lines: [{ id: 7, name: 'cut' }], starts_at: ago(d), status: 'done', ...x });
+  const card = (x: object = {}) => ({ id: 1, phone: '9725', name: 'n', items: [7], what: 'cut', total: 3, price: 24000, manual: 0, until: null, created_at: ago(20), closed_at: null, ...x });
+  const P = (c: object, rows: object[]) => m.punches(c, rows, now);
+  ok('cards: visits after it opened that took place (marked or started), one a visit', P(card(), [v(25), v(15), v(10, { status: 'confirmed' }), v(5, { status: 'noshow' }), v(-2, { status: 'confirmed' })]).used === 2);
+  ok('cards: only covered services, only this phone', P(card(), [v(10, { lines: [{ id: 8 }] }), v(10, { phone: '9726' }), v(9, { lines: [{ id: 8 }, { id: 7 }] })]).used === 1);
+  ok('cards: the owner\'s corrections, never below zero', P(card({ manual: 1 }), [v(10)]).used === 2 && P(card({ manual: -3 }), [v(10)]).used === 0);
+  const full = P(card(), [v(15), v(12), v(10), v(8)]);
+  ok('cards: past the end is counted apart, and it says it ended', full.used === 3 && full.over === 1 && full.ended === true && full.ids.length === 4);
+  ok('cards: not after it closed or after its last day', P(card({ closed_at: ago(11) }), [v(15), v(10)]).used === 1 && P(card({ until: ago(11).slice(0, 10) }), [v(15), v(10)]).used === 1 && P(card({ until: ago(11).slice(0, 10) }), []).ended === true);
+  ok('cards: does an appointment use it', m.covers(card(), v(1)) && !m.covers(card(), v(1, { lines: [{ name: 'x' }] })));
+}

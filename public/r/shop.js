@@ -382,6 +382,10 @@ window.ONEshop = function (one) {
     var c = el('div', 'deal');
     function draw(d) {
       c.replaceChildren(el('p', '', 'התור שלך ב' + d.business), el('strong', '', d.what), el('p', 'quiet', [whenOf(d.starts_at), d.address, money(d.total) + (d.open_total ? ' ועוד בתיאום' : '')].filter(Boolean).join(' · ')));
+      if (d.card) { // their own punch card at this business: counted from visits that took place
+        var u = d.card.until ? d.card.until.split('-') : null;
+        c.appendChild(el('p', 'quiet', 'בכרטיסייה שלך (' + d.card.what + '): נוצלו ' + d.card.used + ' מתוך ' + d.card.total + (d.card.used >= d.card.total ? '. היא נגמרה.' : u ? ', בתוקף עד ' + Number(u[2]) + '.' + Number(u[1]) + '.' : '.')));
+      }
       if (d.status === 'cancelled') { c.appendChild(el('p', 'yes', 'התור בוטל, והשעה פנויה לאחרים.')); c.appendChild(button('tx', 'לקבוע שעה אחרת', function () { one.show('cat'); })); return; }
       if (!d.can) c.appendChild(el('p', 'quiet', 'אי אפשר לשנות כאן את התור הזה. כדאי לכתוב לעסק.'));
       else {
