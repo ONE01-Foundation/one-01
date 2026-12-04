@@ -27,6 +27,9 @@ const what = (o: ShopOrder) => o.lines.map((l) => `${l.qty > 1 ? `${l.qty} × ` 
 const when = (o: ShopOrder) => (o.starts_at ? `${dayLabel(dateOf(o.starts_at))} ב-${timeOf(o.starts_at)}` : 'כמה שיותר מהר');
 const sum = (o: ShopOrder) => `${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''}`;
 const wa = (o: ShopOrder, text: string) => { void Linking.openURL(`https://wa.me/${o.phone}?text=${encodeURIComponent(text)}`); };
+const at = (iso: string) => `${dayLabel(dateOf(iso))} ב-${timeOf(iso)}`;
+/** Said only when the customer moved it; an owner's own move isn't news to the owner. */
+const movedBy = (o: ShopOrder) => (o.moved_at && o.moved_from ? `הועבר מ${at(o.moved_from)} דרך הקישור, ${ago(o.moved_at)}.` : '');
 
 /** What this business already knows about a phone, in words the owner reported. */
 const before = (s: { visits: number; noshow: number }) => {
@@ -52,6 +55,7 @@ export function Request({ o, me, p, load, from, seen }: { o: ShopOrder; me: Mana
         <T style={{ color: B.soft, fontSize: 14 }}>{ago(o.created_at)}</T>
       </View>
       <H size={19}>{when(o)}</H>
+      {!!movedBy(o) && <Small color={B.amber}>{movedBy(o)}</Small>}
       <T style={{ color: B.ink }}>{what(o)}, {sum(o)}</T>
       <Small>{[o.name, prettyPhone(o.phone), o.address].filter(Boolean).join(' · ')}</Small>
       {!!from && <Small color={B.green}>נשלח אליך מ{from}. אצלם לא היה מקום.</Small>}
@@ -69,11 +73,22 @@ export function Request({ o, me, p, load, from, seen }: { o: ShopOrder; me: Mana
   );
 }
 
-/** Hours that were cancelled and are still free, with whoever waits for that day. */
-const opened = (b: ShopBoard): { o: ShopOrder; who: ShopWait[] }[] => b.recent
-  .filter((o) => o.kind === 'booking' && o.status === 'cancelled' && o.starts_at && o.ends_at && Date.parse(o.starts_at) > Date.now())
-  .filter((o) => !b.next.some((x) => x.seat === o.seat && x.starts_at && x.ends_at && Date.parse(x.starts_at) < Date.parse(o.ends_at as string) && Date.parse(x.ends_at) > Date.parse(o.starts_at as string)))
-  .map((o) => ({ o, who: b.waits.filter((w) => w.date === dateOf(o.starts_at as string)) })).filter((x) => x.who.length > 0);
+/** An hour that became free: a cancelled appointment, or where a moved one was. `seat` null: any chair taken then hides it. */
+interface Freed { key: string; starts_at: string; ends_at: string; seat: number | null }
+/** Hours that were let go and are still free, with whoever waits for that day. */
+const opened = (b: ShopBoard): { o: Freed; who: ShopWait[] }[] => {
+  const let_go: Freed[] = [
+    ...b.recent.filter((o) => o.kind === 'booking' && o.status === 'cancelled' && o.starts_at && o.ends_at)
+      .map((o) => ({ key: `c${o.id}`, starts_at: o.starts_at as string, ends_at: o.ends_at as string, seat: o.seat })),
+    ...b.next.filter((o) => o.kind === 'booking' && o.moved_from && o.starts_at && o.ends_at)
+      .map((o) => ({ key: `m${o.id}`, starts_at: o.moved_from as string, ends_at: new Date(Date.parse(o.moved_from as string) + Date.parse(o.ends_at as string) - Date.parse(o.starts_at as string)).toISOString(), seat: null })),
+  ];
+  return let_go
+    .filter((f, i) => Date.parse(f.starts_at) > Date.now() && let_go.findIndex((g) => g.starts_at === f.starts_at) === i)
+    .sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at))
+    .filter((f) => !b.next.some((x) => (f.seat === null || x.seat === f.seat) && x.starts_at && x.ends_at && Date.parse(x.starts_at) < Date.parse(f.ends_at) && Date.parse(x.ends_at) > Date.parse(f.starts_at)))
+    .map((o) => ({ o, who: b.waits.filter((w) => w.date === dateOf(o.starts_at)) })).filter((x) => x.who.length > 0);
+};
 
 const tell = (w: ShopWait, text: string) => { void Linking.openURL(`https://wa.me/${w.phone}?text=${encodeURIComponent(text)}`); };
 
@@ -235,6 +250,7 @@ function Partners({ p, me, list, load }: { p: RepProfile; me: ManagedRep; list: 
 
 export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; board: ShopBoard; load: () => Promise<void> }) {
   const [cuts, setCuts] = useState(0);
+  const [shifted, setShifted] = useState<ShopOrder | null>(null);
   const fresh = waiting(board);
   // an appointment that started moves to "did they come?"; other things stay an hour after their time
   const ahead = board.next.filter((o) => o.status === 'confirmed' && o.starts_at && (o.kind === 'booking' ? Date.parse(o.starts_at) > Date.now() : Date.parse(o.ends_at ?? o.starts_at) > Date.now() - 36e5));
@@ -247,14 +263,17 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
   const act = async (body: Record<string, unknown>) => { await shop({ ...body, slug: me.slug, key: me.key }).catch(() => undefined); haptic.success(); await load(); };
   const soon = ahead.filter((o) => o.kind === 'booking' && o.phone && dateOf(o.starts_at as string) === tomorrow);
   const remind = (o: ShopOrder) => {
-    wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}.${o.here ? `\nלאשר הגעה או לבטל: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`);
+    wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}.${o.here ? `\nלאשר הגעה, להחליף שעה או לבטל: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`);
     void act({ action: 'reminded', id: o.id });
   };
   const cancel = (o: ShopOrder, all: boolean, tell: boolean) => {
     if (tell) wa(o, `היי ${o.name}, כאן ${p.name}. התור ${when(o)} בוטל. אפשר לקבוע שעה אחרת כאן: ${repLink(p.slug)}`);
-    setCuts((n) => n + 1);
+    setCuts((n) => n + 1); setShifted(null);
     void act({ action: 'unbook', id: o.id, all });
   };
+  const shift = (o: ShopOrder) => (x: { date: string; time?: string }) => shop<{ times?: string[]; order?: ShopOrder }>({ action: 'shift', slug: me.slug, key: me.key, id: o.id, ...x });
+  // the message goes from its own button: a window opened after waiting for the server is often blocked
+  const moved = (o: ShopOrder, to: ShopOrder) => { setShifted({ ...to, here: o.here }); setCuts((n) => n + 1); void load(); };
   const invite = (d: ShopDue) => {
     void Linking.openURL(`https://wa.me/${d.phone}?text=${encodeURIComponent(`היי ${d.name}, כאן ${p.name}. עברו ${weeks(d.days)} מהתור האחרון (${d.what}). אם מתאים לקבוע שוב: ${repLink(p.slug)}${d.ids.length ? `&go=${d.ids.join(',')}` : ''}\nביקשת שנזכיר לך. אם לא צריך יותר, אפשר לכתוב לי.`)}`);
     void act({ action: 'invited', id: d.id });
@@ -266,17 +285,26 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
       {!!board.shows && <Shows s={board.shows} />}
       {partnerAsks(board).map((x) => <PartnerAsk key={`p${x.id}`} x={x} me={me} load={load} />)}
       {opened(board).map(({ o, who }) => (
-        <Panel key={`f${o.id}`} style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
-          <H size={18}>התפנתה שעה: {when(o)}</H>
+        <Panel key={`f${o.key}`} style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
+          <H size={18}>התפנתה שעה: {at(o.starts_at)}</H>
           <Small>{who.length === 1 ? 'לקוח אחד מחכה' : `${who.length} לקוחות מחכים`} ליום הזה. מי שנכנס לקישור ראשון תופס.</Small>
           {who.map((w) => (
             <View key={w.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <T style={{ flex: 1, color: B.ink }}>{w.name}, {w.what}, {w.minutes} דק׳</T>
-              <Action kind="side" label="להציע בוואטסאפ" onPress={() => tell(w, `היי ${w.name}, כאן ${p.name}. התפנתה שעה ${when(o)}, ל${w.what}. מי שקובע ראשון תופס: ${repLink(p.slug)}&go=${w.ids}&day=${w.date}&time=${timeOf(o.starts_at as string)}`)} />
+              <Action kind="side" label="להציע בוואטסאפ" onPress={() => tell(w, `היי ${w.name}, כאן ${p.name}. התפנתה שעה ${at(o.starts_at)}, ל${w.what}. מי שקובע ראשון תופס: ${repLink(p.slug)}&go=${w.ids}&day=${w.date}&time=${timeOf(o.starts_at)}`)} />
             </View>
           ))}
         </Panel>
       ))}
+      {!!shifted?.starts_at && (
+        <Panel style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
+          <H size={18}>הועבר: {shifted.name}, {when(shifted)}</H>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {!!shifted.phone && <Action kind="side" label="לכתוב בוואטסאפ על השעה החדשה" onPress={() => wa(shifted, `היי ${shifted.name}, כאן ${p.name}. התור שלך הועבר: ${what(shifted)}, ${when(shifted)}${board.shop.address ? `, ${board.shop.address}` : ''}.${shifted.here ? `\nלאשר הגעה, להחליף שעה או לבטל: ${repLink(p.slug)}&here=${shifted.here}` : ''}`)} />}
+            <Action kind="text" label="סגירה" onPress={() => setShifted(null)} />
+          </View>
+        </Panel>
+      )}
       {board.mode === 'service' && <AddBooking p={p} me={me} items={board.items} cuts={cuts} address={board.shop.address} load={load} />}
       {fresh.length === 0 && ahead.length === 0 && now.length === 0 && passed.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
       {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} from={sentBy(board, o)} seen={o.phone ? board.seen?.[o.phone] : undefined} />)}
@@ -296,7 +324,8 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
               </Panel>
             )
             : <Row key={o.id} o={o} onDone={o.kind === 'booking' ? undefined : () => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
-                onRemind={soon.includes(o) ? () => remind(o) : undefined} onCancel={o.kind === 'booking' ? (all, tell) => cancel(o, all, tell) : undefined} />))}
+                onRemind={soon.includes(o) ? () => remind(o) : undefined} onCancel={o.kind === 'booking' ? (all, tell) => cancel(o, all, tell) : undefined}
+                shift={o.kind === 'booking' ? shift(o) : undefined} onMoved={(to) => moved(o, to)} />))}
         </View>
       ))}
       {board.waits.length > 0 && (
@@ -327,8 +356,10 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
   );
 }
 
-function Row({ o, onDone, onRemind, onCancel }: { o: ShopOrder; onDone?: () => void; onRemind?: () => void; onCancel?: (all: boolean, tell: boolean) => void }) {
+type Shift = (x: { date: string; time?: string }) => Promise<{ times?: string[]; order?: ShopOrder }>;
+function Row({ o, onDone, onRemind, onCancel, shift, onMoved }: { o: ShopOrder; onDone?: () => void; onRemind?: () => void; onCancel?: (all: boolean, tell: boolean) => void; shift?: Shift; onMoved?: (to: ShopOrder) => void }) {
   const [sure, setSure] = useState(false);
+  const [moving, setMoving] = useState(false);
   return (
     <Panel style={{ gap: 4, paddingVertical: 12 }}>
       <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -337,13 +368,16 @@ function Row({ o, onDone, onRemind, onCancel }: { o: ShopOrder; onDone?: () => v
         <T style={{ color: B.ink }}>{sum(o)}</T>
       </View>
       <Small>{[what(o), o.how === 'delivery' ? `משלוח: ${o.address}` : o.how === 'pickup' ? 'איסוף' : '', o.series ? 'תור קבוע' : '', o.note].filter(Boolean).join(' · ')}</Small>
+      {!!movedBy(o) && <Small color={B.amber}>{movedBy(o)}</Small>}
       {o.coming_at ? <Small color={B.green}>אישרו הגעה {ago(o.coming_at)}</Small> : !!o.reminded_at && <Small>תזכורת נפתחה בוואטסאפ {ago(o.reminded_at)}</Small>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
         {!!o.phone && <Action kind="text" label={prettyPhone(o.phone)} onPress={() => { void Linking.openURL(`tel:+${o.phone}`); }} />}
         {onRemind && <Action kind="text" label={o.reminded_at ? 'לשלוח שוב' : 'לשלוח תזכורת'} onPress={onRemind} />}
         {onDone && <Action kind="text" label="הסתיים" onPress={onDone} />}
-        {onCancel && !sure && <Action kind="text" label="לבטל" onPress={() => setSure(true)} />}
+        {shift && !moving && !sure && <Action kind="text" label="להזיז" onPress={() => setMoving(true)} />}
+        {onCancel && !sure && !moving && <Action kind="text" label="לבטל" onPress={() => setSure(true)} />}
       </View>
+      {shift && moving && <MoveBox o={o} shift={shift} close={() => setMoving(false)} done={(to) => { setMoving(false); onMoved?.(to); }} />}
       {onCancel && sure && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Action kind="danger" label="לבטל את התור" onPress={() => { setSure(false); onCancel(false, false); }} />
@@ -353,6 +387,55 @@ function Row({ o, onDone, onRemind, onCancel }: { o: ShopOrder; onDone?: () => v
         </View>
       )}
     </Panel>
+  );
+}
+
+/** Another time for an appointment: the free times of a day, or any hour the owner writes. */
+function MoveBox({ o, shift, close, done }: { o: ShopOrder; shift: Shift; close: () => void; done: (to: ShopOrder) => void }) {
+  const days = Array.from({ length: 14 }, (_, i) => dateOf(new Date(Date.now() + i * 864e5)));
+  const was = o.starts_at as string;
+  const [day, setDay] = useState(Math.max(0, days.indexOf(dateOf(was))));
+  const [times, setTimes] = useState<string[] | null>(null);
+  const [time, setTime] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setTimes(null);
+    shift({ date: days[day] })
+      .then((r) => { if (live) setTimes((r.times ?? []).filter((t) => !(days[day] === dateOf(was) && t === timeOf(was)))); })
+      .catch(() => { if (live) setTimes([]); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day]);
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await shift({ date: days[day], time: time.trim().padStart(5, '0') });
+      haptic.success();
+      if (r.order) done(r.order);
+    } catch (e) { haptic.warning(); setErr(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  return (
+    <View style={{ gap: 8, marginTop: 6 }}>
+      <Small color={B.ink}>להעביר ל:</Small>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {days.map((d, i) => <Action key={d} kind={i === day ? 'main' : 'side'} label={dayLabel(d)} onPress={() => { setDay(i); setTime(''); }} style={{ paddingHorizontal: 12 }} />)}
+      </View>
+      {times === null ? <Small>בודק שעות פנויות…</Small> : times.length === 0
+        ? <Small>אין ביום הזה שעה פנויה בשעות הפתיחה. אפשר לכתוב שעה אחרת.</Small>
+        : (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {times.map((t) => <Action key={t} kind={t === time ? 'main' : 'side'} label={t} onPress={() => setTime(t)} style={{ paddingHorizontal: 10, minWidth: 64 }} />)}
+          </View>
+        )}
+      <Field label="שעה" value={time} onChangeText={setTime} placeholder="16:30" maxLength={5} keyboardType="numbers-and-punctuation" />
+      <Oops text={err} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Action label={busy ? 'מעביר…' : time ? `להעביר ל-${time.trim()}` : 'להעביר'} disabled={busy || !/^\d{1,2}:\d{2}$/.test(time.trim())} onPress={() => { void save(); }} />
+        <Action kind="text" label="לא" onPress={close} />
+      </View>
+    </View>
   );
 }
 
@@ -445,7 +528,7 @@ function AddBooking({ p, me, items, cuts, address, load }: { p: RepProfile; me: 
 function Booked({ x, p, address, close }: { x: { made: NonNullable<ShopBooked['made']>; skipped: NonNullable<ShopBooked['skipped']>; name: string; phone: string; what: string }; p: RepProfile; address: string; close: () => void }) {
   const first = x.made[0];
   const at = `${dayLabel(dateOf(first.starts_at))} ב-${timeOf(first.starts_at)}`;
-  const text = `היי ${x.name}, כאן ${p.name}. נקבע לך תור: ${x.what}, ${at}${address ? `, ${address}` : ''}.${x.made.length > 1 ? `\nוגם: ${x.made.slice(1).map((m) => short(dateOf(m.starts_at))).join(', ')}, באותה שעה.` : ''}\nלאשר הגעה או לבטל: ${repLink(p.slug)}&here=${first.here}`;
+  const text = `היי ${x.name}, כאן ${p.name}. נקבע לך תור: ${x.what}, ${at}${address ? `, ${address}` : ''}.${x.made.length > 1 ? `\nוגם: ${x.made.slice(1).map((m) => short(dateOf(m.starts_at))).join(', ')}, באותה שעה.` : ''}\nלאשר הגעה, להחליף שעה או לבטל: ${repLink(p.slug)}&here=${first.here}`;
   return (
     <Panel style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
       <H size={18}>{x.made.length === 1 ? `נקבע: ${x.name}, ${at}` : `נקבעו ${x.made.length} תורים ל${x.name}`}</H>

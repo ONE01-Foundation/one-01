@@ -21,6 +21,8 @@ export interface ShopOrder {
   /** the owner made it by phone or in person */ by_owner?: boolean;
   /** shared by a regular's appointments, so they can be cancelled together */ series?: string | null;
   cancelled_by?: 'customer' | 'business' | null;
+  /** where it was before its last move */ moved_from?: string | null;
+  /** when the customer moved it (an owner's move leaves this empty) */ moved_at?: string | null;
 }
 /** What `book` answers: without a time the free times of that day; with one, what was booked and what wasn't. */
 export interface ShopBooked { times?: string[]; minutes?: number; made?: { id: number; starts_at: string; here: string }[]; skipped?: { date: string; why: 'taken' | 'time' }[]; series?: string | null }

@@ -352,7 +352,32 @@ window.ONEshop = function (one) {
     one.log.appendChild(c); one.down();
   }
 
-  /* ── the link in the business's reminder: "I'll come", or cancel and free the hour ── */
+  /* ── another time for the same appointment. The old hour stays theirs until the new one is held. ── */
+  function moveTo(load, send, done) {
+    var s = sheet('להחליף שעה'), st = { date: null, time: null }, box = el('div'), err = el('p', 'oops'), go;
+    err.hidden = true; err.setAttribute('role', 'alert');
+    s.body.appendChild(el('p', 'quiet', 'השעה הנוכחית נשארת שלך עד שהחדשה נקבעת.'));
+    box.appendChild(el('p', 'quiet', 'בודק שעות פנויות…'));
+    function ready() { go.disabled = !st.time; go.textContent = st.time ? 'להעביר ל' + dayName(st.date) + ' ב-' + st.time : 'לבחור שעה'; }
+    go = button('go wide', 'לבחור שעה', function () {
+      go.disabled = true; err.hidden = true;
+      send(st.date, st.time).then(function (d) { s.d.close(); done(d); }).catch(function (e) {
+        err.hidden = false; err.textContent = e.message === 'late' ? 'כבר אי אפשר לשנות כאן את התור. כדאי לכתוב לעסק.' : why(e);
+        if (e.message === 'taken') { st.time = null; fill(); } else ready();
+      });
+    });
+    function fill() {
+      load().then(function (d) { // the hour they have now is not "another time"
+        var at = d.now ? new Date(d.now) : null, day = at && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(at), hm = at && new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' }).format(at);
+        var list = d.days.map(function (x) { return { date: x.date, slots: x.slots.filter(function (t) { return !(x.date === day && t === hm); }) }; }).filter(function (x) { return x.slots.length; });
+        timePicker(box, list, st, ready); ready();
+      }).catch(function (e) { box.replaceChildren(el('p', 'oops', e.message === 'late' ? 'כבר אי אפשר לשנות כאן את התור. כדאי לכתוב לעסק.' : why(e))); });
+    }
+    s.body.appendChild(box); s.body.appendChild(err); s.body.appendChild(go);
+    go.disabled = true; fill();
+  }
+
+  /* ── the link in the business's reminder: "I'll come", another time, or cancel and free the hour ── */
   function coming(code) {
     var c = el('div', 'deal');
     function draw(d) {
@@ -362,6 +387,11 @@ window.ONEshop = function (one) {
       else {
         if (d.coming_at) c.appendChild(el('p', 'yes', 'אישרת הגעה. העסק רואה את זה.'));
         else c.appendChild(button('go wide', 'אני אגיע', function () { send('yes', this); }));
+        c.appendChild(button('tx', 'להחליף שעה', function () {
+          moveTo(function () { return call({ action: 'here', code: code, answer: 'times' }); },
+            function (date, time) { return call({ action: 'here', code: code, answer: 'move', date: date, time: time }); },
+            function (d) { draw(d); c.appendChild(el('p', 'yes', 'התור הועבר. העסק רואה את השעה החדשה.')); one.down(); });
+        }));
         var no = button('tx', 'לבטל את התור', function () { if (no.dataset.sure) send('cancel', no); else { no.dataset.sure = '1'; no.textContent = 'בטוח? לבטל את התור'; } });
         c.appendChild(no);
       }
@@ -392,7 +422,7 @@ window.ONEshop = function (one) {
     if (!refs.length) return;
     call({ action: 'mine', refs: refs }).then(function (d) {
       var cut = Date.now() - 2 * 864e5, list = d.orders.filter(function (o) { return Date.parse(o.starts_at || o.created_at) > cut && o.status !== 'cancelled'; }).sort(function (a, b) { return a.id - b.id; });
-      var now = JSON.stringify(list.map(function (o) { return [o.id, o.status, o.reply]; }));
+      var now = JSON.stringify(list.map(function (o) { return [o.id, o.status, o.reply, o.starts_at]; }));
       if (now === seen) return;
       var grew = seen !== ''; seen = now;
       document.querySelectorAll('.order').forEach(function (n) { n.remove(); });
@@ -412,6 +442,13 @@ window.ONEshop = function (one) {
           var v = el('a', 'tx', 'לאמת את המספר בוואטסאפ');
           v.href = 'https://wa.me/' + o.business_phone + '?text=' + encodeURIComponent('היי, כאן ' + o.name + '. זו בקשה מספר ' + o.id + ': ' + o.lines.map(function (l) { return l.name; }).join(' + ') + (o.starts_at ? ', ' + whenOf(o.starts_at) : '') + '.');
           v.target = '_blank'; v.rel = 'noopener'; acts.appendChild(v);
+        }
+        if (o.kind === 'booking' && (o.status === 'new' || o.status === 'confirmed') && Date.parse(o.starts_at) > Date.now()) {
+          acts.appendChild(button('tx', 'להחליף שעה', function () {
+            moveTo(function () { return call({ action: 'times', ref: o.ref }); },
+              function (date, time) { return call({ action: 'move', ref: o.ref, date: date, time: time }); },
+              function () { status(); });
+          }));
         }
         if (o.status === 'new' || o.status === 'confirmed') {
           var b = button('tx', 'לבטל', function () {

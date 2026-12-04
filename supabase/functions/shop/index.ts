@@ -1,8 +1,10 @@
 // shop — what a business sells, its calendar, and the requests customers send.
-//   public:  catalog · slots · place · mine · cancel · wait · leave · here (the link in a reminder: "I'll come" or cancel)
-//   owner:   board · setup · item · items · drop · parse · decide · reminded · invited · book · unbook · block · unblock · unwait · partner · partnered   (slug + management key)
+//   public:  catalog · slots · place · mine · cancel · times · move · wait · leave · here (the link in a reminder: "I'll come", another time, or cancel)
+//   owner:   board · setup · item · items · drop · parse · decide · reminded · invited · book · unbook · shift · block · unblock · unwait · partner · partnered   (slug + management key)
 // `book` is an appointment the owner made by phone or in person (once, or a regular every few weeks): the same
 // calendar, so nothing is booked twice, but never counted as a request through ONE.
+// An appointment can move instead of being cancelled: a customer to a free time within the hours, the owner to
+// any time nothing else holds. The old hour is let go only when the new one is held.
 // A wanted hour that isn't free is counted (which hour, never who), and partners are asked for the same service.
 // After an appointment the owner may mark "didn't come". A customer who ticked "tell me when it's time again"
 // shows up on the owner's board when their usual gap has passed; the owner invites by WhatsApp, by hand.
@@ -65,9 +67,10 @@ async function bySlug(slug: unknown): Promise<P> {
   if (!p) throw new Fail('not_found', 404)
   return { ...p, shop: cleanShop(p.shop) }
 }
+const active = (p: P) => !!p.mode && ['live', 'demo'].includes(p.status) && new Date(p.plan_until).getTime() >= Date.now()
 async function selling(slug: unknown): Promise<P> {
   const p = await bySlug(slug)
-  if (!p.mode || !['live', 'demo'].includes(p.status) || new Date(p.plan_until).getTime() < Date.now()) throw new Fail('inactive', 403)
+  if (!active(p)) throw new Fail('inactive', 403)
   return p
 }
 async function owned(b: Body, ip: string): Promise<P> {
@@ -83,13 +86,57 @@ const itemsOf = async (id: number): Promise<Item[]> =>
   (await must(db.from('rep_items').select('id, kind, section, name, about, price, minutes, options, state, photo').eq('profile_id', id).order('id').limit(300)))
     // deno-lint-ignore no-explicit-any
     .map((x: any) => ({ ...x, photo: photo(x.photo) }))
-const busyOf = async (p: P, from: Date, to: Date): Promise<Busy[]> =>
+const busyOf = async (p: P, from: Date, to: Date): Promise<(Busy & { id: number })[]> =>
   await must(
-    db.from('rep_orders').select('starts_at, ends_at, seat').eq('profile_id', p.id).in('kind', ['booking', 'block']).in('status', ['new', 'confirmed', 'done'])
+    db.from('rep_orders').select('id, starts_at, ends_at, seat').eq('profile_id', p.id).in('kind', ['booking', 'block']).in('status', ['new', 'confirmed', 'done'])
       .lt('starts_at', to.toISOString()).gt('ends_at', from.toISOString()).limit(2000),
   )
 const span = (date: string): [Date, Date] => [new Date(Date.parse(`${date}T00:00:00Z`) - DAY * 1000), new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY * 1000)]
-const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at, reminded_at, by_owner, series, cancelled_by'
+const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at, reminded_at, by_owner, series, cancelled_by, moved_from, moved_at'
+
+/* ───────── another time for the same appointment ───────── */
+
+interface Held { id: number; kind: string; status: string; starts_at: string; ends_at: string; seat: number }
+const HELD = 'id, kind, status, starts_at, ends_at, seat'
+const movable = (o: Held | null): o is Held => !!o && o.kind === 'booking' && ['new', 'confirmed'].includes(o.status) && Date.parse(o.starts_at) > Date.now()
+const lengthOf = (o: Held) => Math.round((Date.parse(o.ends_at) - Date.parse(o.starts_at)) / 60_000)
+/** Free times for this appointment. Its own hour doesn't count as taken, so it can also shift by a little. */
+async function timesFor(p: P, o: Held) {
+  const at = new Date()
+  const busy = (await busyOf(p, at, new Date(at.getTime() + (p.shop.ahead + 2) * DAY * 1000))).filter((x) => x.id !== o.id)
+  return { minutes: lengthOf(o), now: o.starts_at, days: days(p.shop, lengthOf(o), busy, at) }
+}
+/** Moves it and keeps everything else; one update, so the old hour is let go only when the new one is held. */
+async function moveTo(p: P, o: Held, b: Body, by: 'customer' | 'business') {
+  const date = clip(b.date, 10)
+  const time = clip(b.time, 5)
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(date) && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? instant(date, Number(time.slice(0, 2)) * 60 + Number(time.slice(3))) : null
+  if (!start) throw new Fail('time')
+  const at = new Date()
+  const length = lengthOf(o)
+  const busy = (await busyOf(p, ...span(date))).filter((x) => x.id !== o.id)
+  // a customer gets what anybody could book now; the owner may write any hour, as in `book`
+  if (by === 'customer') {
+    if (date > addDays(wall(at).date, p.shop.ahead) || !slotsOn(date, p.shop, length, busy, at).includes(time)) throw new Fail('taken', 409)
+  } else if (start.getTime() < at.getTime() - DAY * 1000 || date > addDays(wall(at).date, 400)) throw new Fail('time')
+  if (start.getTime() === Date.parse(o.starts_at)) return await must(db.from('rep_orders').select(ORDER).eq('id', o.id).single())
+  const end = new Date(start.getTime() + length * 60_000)
+  const seats = freeSeats(busy, p.shop.seats, start.getTime(), end.getTime()).sort((a, z) => Number(z === o.seat) - Number(a === o.seat))
+  for (const seat of seats) {
+    const { data, error } = await db.from('rep_orders').update({
+      starts_at: start.toISOString(), ends_at: end.toISOString(), seat, moved_from: o.starts_at, moved_at: by === 'customer' ? now() : null,
+      coming_at: null, reminded_at: null, updated_at: now(), // "I'll come" and the reminder were for the old hour
+    }).eq('id', o.id).in('status', ['new', 'confirmed']).select(ORDER).maybeSingle()
+    if (error?.code === '23P01') continue // somebody was faster for that chair
+    if (error) {
+      console.error('[shop] move', error.message)
+      throw new Fail('server', 500)
+    }
+    if (!data) throw new Fail('late', 409)
+    return data
+  }
+  throw new Fail('taken', 409)
+}
 
 /* ───────── partners ───────── */
 
@@ -292,6 +339,17 @@ async function route(b: Body, ip: string): Promise<unknown> {
       if (done.length === 0) throw new Fail('late', 409)
       return { ok: true }
     }
+    case 'times': // another time for something booked from this browser
+    case 'move': {
+      await limit(`mine:${ip}`, 60, 40)
+      const p = await bySlug(b.slug)
+      const o = await must(db.from('rep_orders').select(`${HELD}, profile_id`).eq('ref_hash', await sha(clip(b.ref, 80))).eq('profile_id', p.id).maybeSingle())
+      if (!movable(o)) throw new Fail('late', 409)
+      if (!active(p)) throw new Fail('inactive', 403)
+      if (b.action === 'times') return await timesFor(p, o)
+      await limit(`move:${ip}`, DAY, 20)
+      return { order: await moveTo(p, o, b, 'customer') }
+    }
     case 'wait': { // the day is full: hear about it if somebody cancels
       const p = await selling(b.slug)
       await limit(`wait:${ip}`, DAY, 10)
@@ -319,10 +377,17 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const code = clip(b.code, 40)
       const id = Number(code.split('.')[0]) || 0
       if (!id || code !== await hereCode(p, id)) throw new Fail('not_found', 404)
-      const row = await must(db.from('rep_orders').select('id, lines, total, open_total, starts_at, ends_at, status, coming_at, again_ok, phone').eq('id', id).eq('profile_id', p.id).eq('kind', 'booking').maybeSingle())
+      const row = await must(db.from('rep_orders').select('id, kind, seat, lines, total, open_total, starts_at, ends_at, status, coming_at, again_ok, phone').eq('id', id).eq('profile_id', p.id).eq('kind', 'booking').maybeSingle())
       if (!row) throw new Fail('not_found', 404)
       const open = ['new', 'confirmed'].includes(row.status) && Date.parse(row.starts_at) > Date.now()
       if (b.answer === 'yes' && open) row.coming_at = (await must(db.from('rep_orders').update({ coming_at: now() }).eq('id', id).select('coming_at').single())).coming_at
+      if (b.answer === 'times' || b.answer === 'move') { // another time instead of cancelling
+        if (!open) throw new Fail('late', 409)
+        if (!active(p)) throw new Fail('inactive', 403)
+        if (b.answer === 'times') return await timesFor(p, row)
+        await limit(`move:${ip}`, DAY, 20)
+        Object.assign(row, await moveTo(p, row, b, 'customer'))
+      }
       if (b.answer === 'cancel') {
         if (!open) throw new Fail('late', 409)
         await must(db.from('rep_orders').update({ status: 'cancelled', cancelled_by: 'customer', updated_at: now() }).eq('id', id))
@@ -487,6 +552,17 @@ async function route(b: Body, ip: string): Promise<unknown> {
       }
       if (made.length === 0) throw new Fail(skipped[0]?.why ?? 'taken', 409)
       return { made, skipped, series: made.length > 1 ? series : null }
+    }
+    case 'shift': { // the owner moves an appointment. Without a time: the free times of that day, its own hour not in the way
+      const p = await owned(b, ip)
+      const o = await must(db.from('rep_orders').select(HELD).eq('id', Number(b.id) || 0).eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed']).maybeSingle()) as Held | null
+      if (!o) throw new Fail('late', 409)
+      if (!b.time) {
+        const date = clip(b.date, 10)
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))) throw new Fail('time')
+        return { minutes: lengthOf(o), times: slotsOn(date, { ...p.shop, notice: 0 }, lengthOf(o), (await busyOf(p, ...span(date))).filter((x) => x.id !== o.id), new Date()) }
+      }
+      return { order: await moveTo(p, o, b, 'business') }
     }
     case 'unbook': { // the business cancels; with all, also the rest of a regular's appointments from this one on
       const p = await owned(b, ip)
