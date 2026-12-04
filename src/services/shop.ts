@@ -11,6 +11,7 @@ export interface ShopRules {
   hours: Record<string, [string, string][]>; step: number; notice: number; ahead: number; seats: number; auto: boolean;
   pickup: boolean; delivery: boolean; fee: number; min: number; area: string; address: string;
   /** the owner's own link for writing a review (Google); '' = none */ review?: string;
+  /** hours before a confirmed appointment after which customers can't cancel or move it alone; 0 = until it starts */ cutoff?: number;
   /** named people, each on a chair of their own; empty = `seats` chairs with no names */ staff?: ShopStaff[];
 }
 /** One person on the team. `not`: services they don't do (a new service is everybody's). `hours` null = the business hours. */
@@ -43,6 +44,7 @@ export interface ShopBoard {
   reviews?: { ask: ShopAsk[]; sent: number };
   /** open punch cards, with what they used counted from the calendar */ cards?: ShopCard[];
   /** a calendar link for each person on the team, with only their appointments */ cals?: { seat: number; name: string; url: string }[];
+  /** the owner's own notes, by phone, for the people on the board */ notes?: Record<string, string>;
 }
 /**
  * A punch card sold at the business (paid there, not through ONE). `used` counts visits that took place
@@ -131,4 +133,4 @@ export const STARTERS: Record<ShopMode, { label: string; items: [string, string,
 };
 
 /** The rules a new business starts with: the owner approves each request, and customers collect. No opening hours are assumed. */
-export const SHOP_RULES: ShopRules = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', staff: [] };
+export const SHOP_RULES: ShopRules = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', cutoff: 0, staff: [] };

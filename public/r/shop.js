@@ -20,7 +20,8 @@ window.ONEshop = function (one) {
   var ERR = {
     taken: 'השעה הזאת נתפסה בינתיים. אפשר לבחור אחרת.', phone: 'מספר הטלפון לא נראה תקין.', name: 'חסר שם.', address: 'חסרה כתובת למשלוח.', min: 'ההזמנה קטנה מהמינימום למשלוח.',
     closed_now: 'העסק סגור עכשיו. אפשר לבחור שעה.', time: 'צריך לבחור שעה פנויה.', options: 'באחד הפריטים חסרה בחירה.', item_gone: 'אחד הפריטים כבר לא נמכר.', item_out: 'אחד הפריטים אזל.',
-    slow_down: 'נשלחו הרבה בקשות היום מהחיבור הזה.', inactive: 'אי אפשר לשלוח בקשות כרגע.', late: 'כבר אי אפשר לבטל כאן. כדאי לכתוב לעסק.', how: 'אפשרות המסירה הזאת לא זמינה.'
+    slow_down: 'נשלחו הרבה בקשות היום מהחיבור הזה.', inactive: 'אי אפשר לשלוח בקשות כרגע.', late: 'כבר אי אפשר לבטל כאן. כדאי לכתוב לעסק.', how: 'אפשרות המסירה הזאת לא זמינה.',
+    cutoff: 'לפי מדיניות הביטול של העסק, כבר מאוחר מדי לשנות כאן. אפשר לכתוב לעסק.', staff: 'איש הצוות הזה לא נותן את השירות הזה.'
   };
   function why(e) { return ERR[e.message] || 'משהו לא עבד. כדאי לבדוק את החיבור ולנסות שוב.'; }
 
@@ -32,6 +33,9 @@ window.ONEshop = function (one) {
     return (d === today ? 'היום' : d === plus(today, 1) ? 'מחר' : w) + ' ' + t.getUTCDate() + '.' + (t.getUTCMonth() + 1);
   }
   function on(d) { return (d === today || d === plus(today, 1) ? '' : 'ב') + dayName(d); }
+  /* ── the business's cancellation policy ── */
+  function policy(h) { return 'אפשר לבטל או להזיז בעצמך עד ' + (h === 1 ? 'שעה' : h === 2 ? 'שעתיים' : h + ' שעות') + ' לפני התור. אחרי זה, דרך העסק.'; }
+  function isLocked(at) { return !!at && Date.now() >= Date.parse(at); }
   function whenOf(iso) { var t = new Date(iso), f = function (o) { return new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Jerusalem' }, o)).format(t); }; return dayName(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(t)) + ', ' + f({ hour: '2-digit', minute: '2-digit' }); }
 
   /* ── pictures ── a file that starts with art- was drawn by ONE, and that is always said */
@@ -286,6 +290,7 @@ window.ONEshop = function (one) {
     }
     s.body.appendChild(sumEl);
     s.body.appendChild(el('p', 'quiet', 'התשלום הוא מול העסק. כאן לא משלמים ולא מכניסים כרטיס.' + (booking && sh.auto ? '' : ' הבקשה תקפה אחרי שהעסק מאשר.')));
+    if (booking && sh.cutoff) s.body.appendChild(el('p', 'quiet', policy(sh.cutoff)));
     s.body.appendChild(err); s.body.appendChild(go);
     drawLines(); slots(); ready();
   }
@@ -363,30 +368,38 @@ window.ONEshop = function (one) {
 
   /* ── another time for the same appointment. The old hour stays theirs until the new one is held. ── */
   function moveTo(load, send, done) {
-    var s = sheet('להחליף שעה'), st = { date: null, time: null }, box = el('div'), err = el('p', 'oops'), go;
+    var s = sheet('להחליף שעה'), st = { date: null, time: null, seat: 0, other: '' }, who = el('div'), box = el('div'), err = el('p', 'oops'), go;
     err.hidden = true; err.setAttribute('role', 'alert');
     s.body.appendChild(el('p', 'quiet', 'השעה הנוכחית נשארת שלך עד שהחדשה נקבעת.'));
-    box.appendChild(el('p', 'quiet', 'בודק שעות פנויות…'));
-    function ready() { go.disabled = !st.time; go.textContent = st.time ? 'להעביר ל' + dayName(st.date) + ' ב-' + st.time : 'לבחור שעה'; }
+    function ready() { go.disabled = !st.time; go.textContent = st.time ? 'להעביר ל' + dayName(st.date) + ' ב-' + st.time + (st.other ? ', אצל ' + st.other : '') : 'לבחור שעה'; }
     go = button('go wide', 'לבחור שעה', function () {
       go.disabled = true; err.hidden = true;
-      send(st.date, st.time).then(function (d) { s.d.close(); done(d); }).catch(function (e) {
+      send(st.date, st.time, st.seat).then(function (d) { s.d.close(); done(d); }).catch(function (e) {
         err.hidden = false; err.textContent = e.message === 'late' ? 'כבר אי אפשר לשנות כאן את התור. כדאי לכתוב לעסק.' : why(e);
         if (e.message === 'taken') { st.time = null; fill(); } else ready();
       });
     });
     function fill() {
-      load().then(function (d) { // the hour they have now is not "another time"; with a team, the same person
-        if (d.who && !s.body.querySelector('.who')) s.body.insertBefore(el('p', 'quiet who', 'השעות הפנויות אצל ' + d.who + '. לאיש צוות אחר אפשר לבטל ולקבוע מחדש, או לכתוב לעסק.'), box);
+      box.replaceChildren(el('p', 'quiet', 'בודק שעות פנויות…'));
+      load(st.seat).then(function (d) {
+        // with a team: the same person, or another one who does all of it
+        var team = d.staff && d.staff.length ? d.staff : [];
+        if (!st.seat) st.seat = d.seat || 0;
+        st.other = team.length && st.seat !== d.was ? d.who : '';
+        who.replaceChildren();
+        if (team.length > 1) { who.appendChild(el('h3', '', 'אצל מי')); who.appendChild(chips(team.map(function (x) { return x.name; }), function (i) { return team[i].seat === st.seat; }, function (i) { st.seat = team[i].seat; st.time = null; fill(); })); }
+        else if (d.who) who.appendChild(el('p', 'quiet', 'אצל ' + d.who));
+        // the hour they have now is not "another time", unless it's with another person
+        var same = !team.length || st.seat === d.was;
         var at = d.now ? new Date(d.now) : null, day = at && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(at), hm = at && new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' }).format(at);
-        var list = d.days.map(function (x) { return { date: x.date, slots: x.slots.filter(function (t) { return !(x.date === day && t === hm); }) }; }).filter(function (x) { return x.slots.length; });
+        var list = d.days.map(function (x) { return { date: x.date, slots: x.slots.filter(function (t) { return !(same && x.date === day && t === hm); }) }; }).filter(function (x) { return x.slots.length; });
+        if (!list.length) { box.replaceChildren(el('p', 'quiet', st.other ? 'אין שעות פנויות אצל ' + st.other + ' בימים הקרובים.' : 'אין כרגע שעות פנויות אחרות.')); ready(); return; }
         timePicker(box, list, st, ready); ready();
       }).catch(function (e) { box.replaceChildren(el('p', 'oops', e.message === 'late' ? 'כבר אי אפשר לשנות כאן את התור. כדאי לכתוב לעסק.' : why(e))); });
     }
-    s.body.appendChild(box); s.body.appendChild(err); s.body.appendChild(go);
+    s.body.appendChild(who); s.body.appendChild(box); s.body.appendChild(err); s.body.appendChild(go);
     go.disabled = true; fill();
   }
-
   /* ── the link in the business's reminder: "I'll come", another time, or cancel and free the hour ── */
   function coming(code) {
     var c = el('div', 'deal');
@@ -401,13 +414,17 @@ window.ONEshop = function (one) {
       else {
         if (d.coming_at) c.appendChild(el('p', 'yes', 'אישרת הגעה. העסק רואה את זה.'));
         else c.appendChild(button('go wide', 'אני אגיע', function () { send('yes', this); }));
+        if (d.locked) { c.appendChild(el('p', 'quiet', 'לפי מדיניות הביטול של העסק, שינוי או ביטול עכשיו רק דרך העסק.')); }
+        else {
+        if (d.lock_at) c.appendChild(el('p', 'quiet', 'אפשר לשנות או לבטל כאן עד ' + whenOf(d.lock_at) + '.'));
         c.appendChild(button('tx', 'להחליף שעה', function () {
-          moveTo(function () { return call({ action: 'here', code: code, answer: 'times' }); },
-            function (date, time) { return call({ action: 'here', code: code, answer: 'move', date: date, time: time }); },
+          moveTo(function (seat) { return call({ action: 'here', code: code, answer: 'times', seat: seat || undefined }); },
+            function (date, time, seat) { return call({ action: 'here', code: code, answer: 'move', date: date, time: time, seat: seat || undefined }); },
             function (d) { draw(d); c.appendChild(el('p', 'yes', 'התור הועבר. העסק רואה את השעה החדשה.')); one.down(); });
         }));
         var no = button('tx', 'לבטל את התור', function () { if (no.dataset.sure) send('cancel', no); else { no.dataset.sure = '1'; no.textContent = 'בטוח? לבטל את התור'; } });
         c.appendChild(no);
+        }
       }
       if (d.can_again) { // somebody who booked by phone never saw this box; it is theirs to tick
         var tick = el('label', 'tick'), box = el('input'), says = el('span', '', 'להזכיר לי כשיגיע הזמן לתור הבא (הודעה מהעסק בוואטסאפ, אפשר לבטל בכל רגע)');
@@ -436,7 +453,8 @@ window.ONEshop = function (one) {
     if (!refs.length) return;
     call({ action: 'mine', refs: refs }).then(function (d) {
       var cut = Date.now() - 2 * 864e5, list = d.orders.filter(function (o) { return Date.parse(o.starts_at || o.created_at) > cut && o.status !== 'cancelled'; }).sort(function (a, b) { return a.id - b.id; });
-      var now = JSON.stringify(list.map(function (o) { return [o.id, o.status, o.reply, o.starts_at]; }));
+      // the seat too (another person at the same hour changes only that), and the policy closing while the page is open
+      var now = JSON.stringify(list.map(function (o) { return [o.id, o.status, o.reply, o.starts_at, o.seat, o.lock_at, isLocked(o.lock_at)]; }));
       if (now === seen) return;
       var grew = seen !== ''; seen = now;
       document.querySelectorAll('.order').forEach(function (n) { n.remove(); });
@@ -457,14 +475,17 @@ window.ONEshop = function (one) {
           v.href = 'https://wa.me/' + o.business_phone + '?text=' + encodeURIComponent('היי, כאן ' + o.name + '. זו בקשה מספר ' + o.id + ': ' + o.lines.map(function (l) { return l.name; }).join(' + ') + (o.starts_at ? ', ' + whenOf(o.starts_at) : '') + '.');
           v.target = '_blank'; v.rel = 'noopener'; acts.appendChild(v);
         }
-        if (o.kind === 'booking' && (o.status === 'new' || o.status === 'confirmed') && Date.parse(o.starts_at) > Date.now()) {
+        var shut = isLocked(o.lock_at);
+        if (shut && Date.parse(o.starts_at) > Date.now()) c.appendChild(el('p', 'quiet', 'לפי מדיניות הביטול של העסק, שינוי או ביטול עכשיו רק דרך העסק.'));
+        else if (o.lock_at && Date.parse(o.starts_at) > Date.now()) c.appendChild(el('p', 'quiet', 'אפשר לשנות או לבטל כאן עד ' + whenOf(o.lock_at) + '.'));
+        if (!shut && o.kind === 'booking' && (o.status === 'new' || o.status === 'confirmed') && Date.parse(o.starts_at) > Date.now()) {
           acts.appendChild(button('tx', 'להחליף שעה', function () {
-            moveTo(function () { return call({ action: 'times', ref: o.ref }); },
-              function (date, time) { return call({ action: 'move', ref: o.ref, date: date, time: time }); },
+            moveTo(function (seat) { return call({ action: 'times', ref: o.ref, seat: seat || undefined }); },
+              function (date, time, seat) { return call({ action: 'move', ref: o.ref, date: date, time: time, seat: seat || undefined }); },
               function () { status(); });
           }));
         }
-        if (o.status === 'new' || o.status === 'confirmed') {
+        if (!shut && (o.status === 'new' || o.status === 'confirmed')) {
           var b = button('tx', 'לבטל', function () {
             if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'לבטל? לחיצה נוספת מבטלת'; return; }
             b.disabled = true; call({ action: 'cancel', ref: o.ref }).then(status).catch(function (e) { b.textContent = why(e); });

@@ -154,3 +154,14 @@ ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261
   const plain = m.cleanShop({ hours: { 4: [['09:00', '18:00']] }, seats: 3 });
   ok('no team: numbered chairs in the business hours, as before', plain.staff.length === 0 && m.chairs(plain).length === 3 && m.chairs(plain, [8]).length === 3 && m.seatsOf(plain).join() === '1,2,3' && m.staffName(plain, 1) === null);
 }
+
+{ // cancellation policy, and a vacation as whole days
+  const m = r;
+  const pol = m.cleanShop({ cutoff: 24 });
+  const b = (status: string, h: number) => ({ kind: 'booking', status, starts_at: new Date(Date.parse('2026-12-10T10:00:00Z') + h * 36e5).toISOString() });
+  const at = new Date('2026-12-10T10:00:00Z');
+  ok('policy: cleaned to 0..72 hours, none by default', pol.cutoff === 24 && m.cleanShop({ cutoff: 500 }).cutoff === 72 && m.cleanShop({}).cutoff === 0 && m.cleanShop({ cutoff: -3 }).cutoff === 0);
+  ok('policy: a confirmed appointment locks that many hours before', m.lockAt(pol, b('confirmed', 30)) === '2026-12-10T16:00:00.000Z' && m.locked(pol, b('confirmed', 23), at) && !m.locked(pol, b('confirmed', 25), at));
+  ok('policy: a request not answered yet, an order, or no policy never lock', !m.locked(pol, b('new', 1), at) && m.lockAt(pol, { ...b('confirmed', 1), kind: 'order' }) === null && m.lockAt(m.cleanShop({}), b('confirmed', 1)) === null);
+  ok('vacation: whole days, both ends, at most 31', m.spanDays('2026-12-24', '2026-12-26')?.join() === '2026-12-24,2026-12-25,2026-12-26' && m.spanDays('2026-12-24', '2026-12-24')?.length === 1 && m.spanDays('2026-12-26', '2026-12-24') === null && m.spanDays('2026-12-01', '2027-01-15') === null && m.spanDays('2026-02-30', '2026-03-02') === null && m.spanDays('2026-12-31', '2027-01-02')?.length === 3);
+}

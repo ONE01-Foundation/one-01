@@ -20,6 +20,8 @@ export interface Shop {
   pickup: boolean; delivery: boolean; fee: number; min: number; area: string; address: string
   /** where customers write a review (the owner's own Google link); '' = none */
   review: string
+  /** hours before a confirmed appointment after which the customer can't cancel or move it alone; 0 = until it starts */
+  cutoff: number
   /** named people, each on a chair of their own; empty = `seats` chairs with no names */
   staff: Staff[]
 }
@@ -55,7 +57,7 @@ export function cleanItem(v: Record<string, unknown>, kind: Item['kind']): Omit<
   }
 }
 
-export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', staff: [] }
+export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', cutoff: 0, staff: [] }
 function cleanHours(v: unknown): Shop['hours'] {
   const hours: Shop['hours'] = {}
   const given = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
@@ -90,8 +92,24 @@ export function cleanShop(v: Record<string, unknown>): Shop {
     seats: staff.length || int(v.seats, 1, 10, 1), staff,
     auto: v.auto === true, delivery, pickup: v.pickup !== false || !delivery,
     fee: int(v.fee, 0, 1000_00, 0), min: int(v.min, 0, 10_000_00, 0), area: clip(v.area, 120), address: clip(v.address, 120),
+    cutoff: int(v.cutoff, 0, 72, 0),
     review: /^https:\/\/[^\s<>"']{4,300}$/.test(clip(v.review, 300)) ? clip(v.review, 300) : '',
   }
+}
+
+/* ── the business's cancellation policy ── */
+
+/**
+ * From when a customer can no longer cancel or move an appointment by themselves. Only a confirmed booking:
+ * a request the business hasn't answered yet can always be taken back. Null = no limit.
+ */
+export function lockAt(shop: Shop, o: { kind: string; status: string; starts_at: string | null }): string | null {
+  if (!shop.cutoff || o.kind !== 'booking' || o.status !== 'confirmed' || !o.starts_at) return null
+  return new Date(Date.parse(o.starts_at) - shop.cutoff * 3600_000).toISOString()
+}
+export const locked = (shop: Shop, o: { kind: string; status: string; starts_at: string | null }, now: Date) => {
+  const t = lockAt(shop, o)
+  return !!t && now.getTime() >= Date.parse(t)
 }
 
 /* ── who does it ── */
@@ -160,6 +178,18 @@ export function instant(date: string, minute: number): Date | null {
   return null
 }
 export const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10)
+
+/** Whole days from one date to another, both included: a vacation. Null when the range is wrong or longer than `max`. */
+export function spanDays(from: string, to: string, max = 31): string[] | null {
+  const ok = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(`${d}T12:00:00Z`)) && new Date(`${d}T12:00:00Z`).toISOString().slice(0, 10) === d
+  if (!ok(from) || !ok(to) || to < from) return null
+  const out: string[] = []
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    if (out.length >= max) return null
+    out.push(d)
+  }
+  return out
+}
 
 /* ── room ── */
 

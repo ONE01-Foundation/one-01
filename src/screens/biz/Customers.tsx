@@ -31,6 +31,7 @@ const owed = (cards: ShopCard[]) => {
 export function Customers({ p, me, mode, items }: { p: RepProfile; me: ManagedRep; mode: ShopMode; items: ShopItem[] }) {
   const [list, setList] = useState<ShopCustomer[] | null>(null);
   const [cards, setCards] = useState<ShopCard[]>([]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
@@ -38,8 +39,8 @@ export function Customers({ p, me, mode, items }: { p: RepProfile; me: ManagedRe
   const [fresh, setFresh] = useState(false);
   const load = useCallback(async () => {
     try {
-      const r = await shop<{ customers: ShopCustomer[]; cards?: ShopCard[] }>({ action: 'customers', slug: me.slug, key: me.key });
-      setList(r.customers); setCards(r.cards ?? []); setErr(null);
+      const r = await shop<{ customers: ShopCustomer[]; cards?: ShopCard[]; notes?: Record<string, string> }>({ action: 'customers', slug: me.slug, key: me.key });
+      setList(r.customers); setCards(r.cards ?? []); setNotes(r.notes ?? {}); setErr(null);
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   }, [me.slug, me.key]);
   useEffect(() => { void load(); }, [load]);
@@ -92,6 +93,7 @@ export function Customers({ p, me, mode, items }: { p: RepProfile; me: ManagedRe
               <Small>{[c.visits ? unit(c.visits) : mode === 'service' ? 'עוד לא היה ביקור' : 'עוד לא הושלמה הזמנה', c.spent ? money(c.spent) : '', c.last ? `אחרון ${day(c.last)}` : ''].filter(Boolean).join(' · ')}</Small>
               {!!c.next && <Small color={B.green}>התור הבא: {dayLabel(dateOf(c.next))} ב-{timeOf(c.next)}</Small>}
               {!!card && <Small color={card.ended ? B.amber : B.green}>כרטיסייה: {card.used} מתוך {card.total}{card.ended ? ', נגמרה' : ''}</Small>}
+              {!!notes[c.phone] && !on && <Small color={B.ink}>ההערה שלך: {notes[c.phone].length > 70 ? `${notes[c.phone].slice(0, 70)}…` : notes[c.phone]}</Small>}
               {(c.noshow > 0 || c.cancelled > 0) && <Small color={B.amber}>{[c.noshow ? (c.noshow === 1 ? 'פעם אחת לא הגיעו' : `${c.noshow} פעמים לא הגיעו`) : '', c.cancelled ? (c.cancelled === 1 ? 'ביטול אחד' : `${c.cancelled} ביטולים`) : ''].filter(Boolean).join(' · ')}</Small>}
             </Pressable>
             {on && (
@@ -106,6 +108,7 @@ export function Customers({ p, me, mode, items }: { p: RepProfile; me: ManagedRe
                 {c.history.length >= 6 && <Small>מוצגים {c.history.length} האחרונים.</Small>}
                 {c.again && <Small>ביקשו לשמוע ממך כשמגיע הזמן לתור הבא.</Small>}
                 <Small>לקוח מאז {day(c.since)}.</Small>
+                <Note key={notes[c.phone] ?? ''} text={notes[c.phone] ?? ''} save={(note) => act({ action: 'note', phone: c.phone, note })} />
                 {mode === 'service' && <CardBox c={c} card={card} old={old} services={services} act={act} />}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   <Action kind="side" label="וואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/${c.phone}?text=${encodeURIComponent(`היי ${c.name}, כאן ${p.name}.`)}`); }} />
@@ -117,6 +120,19 @@ export function Customers({ p, me, mode, items }: { p: RepProfile; me: ManagedRe
         );
       })}
       {found.length > more && <Action kind="text" label={`להציג עוד ${Math.min(50, found.length - more)}`} onPress={() => setMore(more + 50)} style={{ alignSelf: 'flex-start' }} />}
+    </View>
+  );
+}
+
+/** The owner's own line about a customer. Only the business sees it; it shows next to their appointments. */
+function Note({ text, save }: { text: string; save: (note: string) => Promise<void> }) {
+  const [v, setV] = useState(text);
+  const [busy, setBusy] = useState(false);
+  const changed = v.trim() !== text;
+  return (
+    <View style={{ gap: 6 }}>
+      <Field label="הערה פנימית (רק לעסק)" value={v} onChangeText={setV} maxLength={300} multiline placeholder="מעדיפה צבע בהיר · מגיע תמיד עם הילד" hint="הלקוח לא רואה אותה. היא מופיעה ליד התורים שלו. כדאי לא לכתוב כאן מידע רפואי." />
+      {changed && <Action kind="side" label={busy ? 'שומר…' : v.trim() ? 'לשמור הערה' : 'למחוק את ההערה'} disabled={busy} onPress={() => { setBusy(true); void save(v.trim()).finally(() => setBusy(false)); }} style={{ alignSelf: 'flex-start' }} />}
     </View>
   );
 }

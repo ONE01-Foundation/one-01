@@ -229,6 +229,10 @@ function Rules({ mode, rules, items, me, run, busy, err }: { mode: ShopMode; rul
           hint={badLink ? 'צריך קישור מלא שמתחיל ב-https://' : 'מעתיקים אותו מהפרופיל של העסק בגוגל, מהכפתור לבקשת ביקורות. אחרי תור הוא נשלח רק כשלוחצים לבקש.'} />
         <Field label={mode === 'service' ? 'כמה דקות מראש צריך לקבוע' : 'כמה דקות לוקח להכין הזמנה לשעה מסוימת'} value={String(r.notice)} onChangeText={(v) => set({ notice: num(v) })} keyboardType="number-pad" />
         <Field label="כמה ימים קדימה אפשר" value={String(r.ahead)} onChangeText={(v) => set({ ahead: num(v) })} keyboardType="number-pad" />
+        {mode === 'service' && (
+          <Field label="עד כמה שעות לפני התור לקוחות יכולים לבטל או להזיז בעצמם" value={String(r.cutoff ?? 0)} onChangeText={(v) => set({ cutoff: Math.min(72, num(v)) })} keyboardType="number-pad"
+            hint={(r.cutoff ?? 0) > 0 ? `הלקוחות רואים את זה כשהם קובעים. פחות מ-${r.cutoff} שעות לפני תור שאישרת, הם מתבקשים לכתוב לך. בקשה שעוד לא אישרת אפשר תמיד לבטל.` : '0 = עד התור עצמו. עד 72 שעות.'} />
+        )}
         <Small>התשלום הוא מול העסק. ONE לא גובה ולא שומרת כרטיסים.</Small>
       </Panel>
       {mode === 'service' && <Team team={team} setTeam={setTeam} rules={r} items={items} />}
