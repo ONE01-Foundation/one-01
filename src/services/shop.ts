@@ -12,13 +12,18 @@ export interface ShopRules {
   pickup: boolean; delivery: boolean; fee: number; min: number; area: string; address: string;
 }
 export interface ShopOrder {
-  id: number; kind: 'booking' | 'order' | 'block'; lines: { name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
+  id: number; kind: 'booking' | 'order' | 'block'; lines: { id?: number; name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
   starts_at: string | null; ends_at: string | null; seat: number; how: 'pickup' | 'delivery' | null; address: string; name: string; phone: string | null;
   note: string; reply: string; status: 'new' | 'confirmed' | 'declined' | 'cancelled' | 'done' | 'noshow'; created_at: string; via: number | null;
   /** the customer pressed "I'll come" in the reminder link */ coming_at: string | null;
   /** the owner opened a reminder for it in WhatsApp */ reminded_at: string | null;
   /** code for that link, on upcoming appointments */ here?: string;
+  /** the owner made it by phone or in person */ by_owner?: boolean;
+  /** shared by a regular's appointments, so they can be cancelled together */ series?: string | null;
+  cancelled_by?: 'customer' | 'business' | null;
 }
+/** What `book` answers: without a time the free times of that day; with one, what was booked and what wasn't. */
+export interface ShopBooked { times?: string[]; minutes?: number; made?: { id: number; starts_at: string; here: string }[]; skipped?: { date: string; why: 'taken' | 'time' }[]; series?: string | null }
 export interface ShopBoard {
   mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string; waits: ShopWait[]; partners: ShopPartner[]; missed: ShopMissed;
   week: { n: number; sum: number; closed: number; closed_sum: number };

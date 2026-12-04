@@ -358,11 +358,23 @@ window.ONEshop = function (one) {
     function draw(d) {
       c.replaceChildren(el('p', '', 'התור שלך ב' + d.business), el('strong', '', d.what), el('p', 'quiet', [whenOf(d.starts_at), d.address, money(d.total) + (d.open_total ? ' ועוד בתיאום' : '')].filter(Boolean).join(' · ')));
       if (d.status === 'cancelled') { c.appendChild(el('p', 'yes', 'התור בוטל, והשעה פנויה לאחרים.')); c.appendChild(button('tx', 'לקבוע שעה אחרת', function () { one.show('cat'); })); return; }
-      if (!d.can) { c.appendChild(el('p', 'quiet', 'אי אפשר לשנות כאן את התור הזה. כדאי לכתוב לעסק.')); return; }
-      if (d.coming_at) c.appendChild(el('p', 'yes', 'אישרת הגעה. העסק רואה את זה.'));
-      else c.appendChild(button('go wide', 'אני אגיע', function () { send('yes', this); }));
-      var no = button('tx', 'לבטל את התור', function () { if (no.dataset.sure) send('cancel', no); else { no.dataset.sure = '1'; no.textContent = 'בטוח? לבטל את התור'; } });
-      c.appendChild(no);
+      if (!d.can) c.appendChild(el('p', 'quiet', 'אי אפשר לשנות כאן את התור הזה. כדאי לכתוב לעסק.'));
+      else {
+        if (d.coming_at) c.appendChild(el('p', 'yes', 'אישרת הגעה. העסק רואה את זה.'));
+        else c.appendChild(button('go wide', 'אני אגיע', function () { send('yes', this); }));
+        var no = button('tx', 'לבטל את התור', function () { if (no.dataset.sure) send('cancel', no); else { no.dataset.sure = '1'; no.textContent = 'בטוח? לבטל את התור'; } });
+        c.appendChild(no);
+      }
+      if (d.can_again) { // somebody who booked by phone never saw this box; it is theirs to tick
+        var tick = el('label', 'tick'), box = el('input'), says = el('span', '', 'להזכיר לי כשיגיע הזמן לתור הבא (הודעה מהעסק בוואטסאפ, אפשר לבטל בכל רגע)');
+        box.type = 'checkbox'; box.checked = d.again_ok === true; says.id = 'here-again'; box.setAttribute('aria-labelledby', 'here-again');
+        box.onchange = function () {
+          box.disabled = true;
+          call({ action: 'here', code: code, answer: box.checked ? 'again' : 'noagain' }).then(draw)
+            .catch(function (e) { box.disabled = false; box.checked = !box.checked; c.appendChild(el('p', 'oops', why(e))); });
+        };
+        tick.appendChild(box); tick.appendChild(says); c.appendChild(tick);
+      }
     }
     function send(answer, b) {
       b.disabled = true;
