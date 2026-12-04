@@ -6,12 +6,13 @@ import { claimLink, rep, repLink, siteOrigin, prettyPhone, RepError, type RepCon
 import { useBizStore, type ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Catalog } from './Catalog';
+import { Customers } from './Customers';
 import { Orders, PartnerAsk, partnerAsks, Request, sentBy, useShop, waiting as asked } from './Orders';
 import { Pictures, useMedia } from './Pictures';
 import { Alerts, NetworkTab, Plan, useOwnerNet } from './Network';
 import { Action, ago, B, CopyAction, Face, Facts, Field, H, Oops, Panel, Small, Tick } from './kit';
 
-type Tab = 'wait' | 'orders' | 'items' | 'talks' | 'know' | 'net' | 'share';
+type Tab = 'wait' | 'orders' | 'people' | 'items' | 'talks' | 'know' | 'net' | 'share';
 type Go = <R>(body: Record<string, unknown>) => Promise<R | null>;
 
 export const expired = (p: RepProfile) => new Date(p.plan_until).getTime() < Date.now();
@@ -79,7 +80,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
   const waiting = leads.length + home.questions.length + requests.length + pals.length;
   const mode = sells.board?.mode ?? null;
   const talk = home.conversations.find((c) => c.id === open);
-  const tabs: [Tab, string][] = [['wait', waiting ? `מחכה לי (${waiting})` : 'מחכה לי'], ...(mode ? [['orders', mode === 'service' ? 'יומן' : 'הזמנות'] as [Tab, string]] : []), ['items', mode === 'service' ? 'שירותים' : mode === 'shop' ? 'פריטים' : 'מכירה'], ['talks', 'שיחות'], ['know', 'ידע'], ['net', 'רשת'], ['share', 'שיתוף']];
+  const tabs: [Tab, string][] = [['wait', waiting ? `מחכה לי (${waiting})` : 'מחכה לי'], ...(mode ? [['orders', mode === 'service' ? 'יומן' : 'הזמנות'] as [Tab, string], ['people', 'לקוחות'] as [Tab, string]] : []), ['items', mode === 'service' ? 'שירותים' : mode === 'shop' ? 'פריטים' : 'מכירה'], ['talks', 'שיחות'], ['know', 'ידע'], ['net', 'רשת'], ['share', 'שיתוף']];
 
   return (
     <View style={{ gap: 16 }}>
@@ -116,6 +117,8 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
       ) : tab === 'orders' || tab === 'items' ? (
         !sells.board ? (sells.err ? <Oops text={sells.err} /> : <Small>טוען…</Small>)
           : tab === 'orders' ? <Orders p={p} me={me} board={sells.board} load={sells.load} /> : <Catalog p={p} me={me} board={sells.board} load={sells.load} />
+      ) : tab === 'people' && mode ? (
+        <Customers p={p} me={me} mode={mode} />
       ) : tab === 'talks' ? (
         <View style={{ gap: 8 }}>
           {home.conversations.length === 0 && <Panel><H size={18}>עוד לא דיברו איתו</H><Small>אפשר לפתוח את הקישור ולנסות, או לשתף אותו.</Small></Panel>}

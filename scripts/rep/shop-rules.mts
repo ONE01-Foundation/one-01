@@ -89,3 +89,32 @@ ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261
   const i = m.invites([v('1', 40, { invited_at: ago(10) }), v('1', -2, { status: 'new', created_at: ago(5) }), v('2', 40, { invited_at: ago(12) }), v('2', -1, { status: 'cancelled', created_at: ago(3) }), v('3', 40, { invited_at: ago(200) })], now);
   ok('invitations: 90 days, back = booked again after it', i.sent === 2 && i.back === 1 && i.sum === 6000, i);
 }
+{
+  const m = await import(new URL('../../supabase/functions/shop/rules.ts', import.meta.url).href);
+  const now = new Date('2026-12-10T12:00:00Z');
+  const ago = (d: number) => new Date(now.getTime() - d * 864e5).toISOString();
+  let id = 0;
+  const s = (phone: string, d: number, x: object = {}) => ({ id: ++id, kind: 'booking', name: 'n' + phone, phone, lines: [{ name: 'cut' }], starts_at: ago(d), created_at: ago(d + 2), status: 'done', review_at: null, ...x });
+  const A = (rows: object[], asked: string[] = []) => m.toAsk(rows, new Set(asked), now);
+  ok('reviews: served this week, newest first, one line per customer', (() => { const l = A([s('1', 3), s('2', 1), s('1', 5)]); return l.length === 2 && l[0].phone === '2' && l[1].phone === '1' && l[1].what === 'cut'; })());
+  ok('reviews: never twice, never a no-show, a cancelled or a future one', A([s('1', 2)], ['1']).length === 0 && A([s('1', 2, { review_at: ago(1) })]).length === 0 && A([s('2', 2, { status: 'noshow' }), s('3', 2, { status: 'cancelled' }), s('4', -1)]).length === 0);
+  ok('reviews: unmarked counts only after a day and a half; older than a week is too late', A([s('1', 1, { status: 'confirmed' })]).length === 0 && A([s('1', 2, { status: 'confirmed' })]).length === 1 && A([s('1', 8)]).length === 0);
+  ok('reviews: an order counts when it is done, by when it was made', A([s('1', 0, { kind: 'order', starts_at: null, created_at: ago(1) })]).length === 1 && A([s('1', 0, { kind: 'order', status: 'confirmed', starts_at: null, created_at: ago(3) })]).length === 0);
+  const c = m.cleanShop({ review: 'https://g.page/r/abc/review' }), bad = m.cleanShop({ review: 'javascript:alert(1)' });
+  ok('review link: only an https address', c.review === 'https://g.page/r/abc/review' && bad.review === '' && m.cleanShop({}).review === '');
+}
+{
+  const m = await import(new URL('../../supabase/functions/shop/rules.ts', import.meta.url).href);
+  const now = new Date('2026-12-10T12:00:00Z');
+  const ago = (d: number) => new Date(now.getTime() - d * 864e5).toISOString();
+  let id = 0;
+  const o = (phone: string, d: number, x: object = {}) => ({ id: ++id, kind: 'booking', name: 'n' + phone, phone, lines: [{ name: 'cut' }], total: 8000, starts_at: ago(d), created_at: ago(d + 2), status: 'done', again_ok: false, ...x });
+  const c = m.customers([
+    o('1', 40), o('1', 10, { status: 'confirmed', name: 'new name' }), o('1', 20, { status: 'noshow' }), o('1', -5, { status: 'confirmed', again_ok: true }), o('1', 30, { status: 'cancelled' }),
+    o('2', 60, { kind: 'order', starts_at: null, total: 5000 }), o('2', 59, { kind: 'order', starts_at: null, status: 'confirmed' }),
+  ], now);
+  const a = c.find((x: any) => x.phone === '1'), b = c.find((x: any) => x.phone === '2');
+  ok('customers: one line a phone, came = done or an appointment that started', c.length === 2 && a.visits === 2 && a.spent === 16000 && a.noshow === 1 && a.cancelled === 1, a);
+  ok('customers: the newest name, the next appointment, the last visit, their own "tell me again"', a.name === 'n1' && Date.parse(a.next) === Date.parse(ago(-5)) && Date.parse(a.last) === Date.parse(ago(10)) && a.again === true, a);
+  ok('customers: an order counts once it is done; most recent first', b.visits === 1 && b.spent === 5000 && c[0].phone === '1' && a.history.length === 5, b);
+}

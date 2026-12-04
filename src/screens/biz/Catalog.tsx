@@ -185,6 +185,7 @@ function Rules({ mode, rules, me, run, busy }: { mode: ShopMode; rules: ShopRule
   const set = (x: Partial<ShopRules>) => setR({ ...r, ...x });
   const parsed = hours.map(readHours);
   const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
+  const badLink = !!r.review && !/^https:\/\/[^\s<>"']{4,300}$/.test(r.review);
   const save = (m: ShopMode | null = mode) => run(() => shop({ action: 'setup', slug: me.slug, key: me.key, mode: m, shop: { ...r, fee: agorot(fee) ?? 0, min: agorot(min) ?? 0, hours: Object.fromEntries(parsed.map((w, i) => [i, w ?? []])) } }));
   return (
     <View style={{ gap: 12 }}>
@@ -218,11 +219,13 @@ function Rules({ mode, rules, me, run, busy }: { mode: ShopMode; rules: ShopRule
           </>
         )}
         <Field label="כתובת העסק" value={r.address} onChangeText={(address) => set({ address })} maxLength={120} />
+        <Field label="קישור לכתיבת ביקורת בגוגל (לא חובה)" value={r.review ?? ''} onChangeText={(review) => set({ review: review.trim() })} maxLength={300} autoCapitalize="none" keyboardType="url" placeholder="https://g.page/r/…/review" style={{ textAlign: 'left', writingDirection: 'ltr' }}
+          hint={badLink ? 'צריך קישור מלא שמתחיל ב-https://' : 'מעתיקים אותו מהפרופיל של העסק בגוגל, מהכפתור לבקשת ביקורות. אחרי תור הוא נשלח רק כשלוחצים לבקש.'} />
         <Field label={mode === 'service' ? 'כמה דקות מראש צריך לקבוע' : 'כמה דקות לוקח להכין הזמנה לשעה מסוימת'} value={String(r.notice)} onChangeText={(v) => set({ notice: num(v) })} keyboardType="number-pad" />
         <Field label="כמה ימים קדימה אפשר" value={String(r.ahead)} onChangeText={(v) => set({ ahead: num(v) })} keyboardType="number-pad" />
         <Small>התשלום הוא מול העסק. ONE לא גובה ולא שומרת כרטיסים.</Small>
       </Panel>
-      <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || parsed.some((x) => x === null) || agorot(fee) === undefined || agorot(min) === undefined} onPress={() => { void save(); }} />
+      <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || badLink || parsed.some((x) => x === null) || agorot(fee) === undefined || agorot(min) === undefined} onPress={() => { void save(); }} />
       <Action kind="text" label="לכבות הזמנות ותורים ולהשאיר רק שיחה" disabled={busy} onPress={() => { void save(null); }} style={{ alignSelf: 'flex-start' }} />
     </View>
   );

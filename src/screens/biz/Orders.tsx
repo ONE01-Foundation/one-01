@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
 import { prettyPhone, repLink, siteOrigin, type RepProfile } from '../../services/rep';
-import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopBoard, type ShopBooked, type ShopDue, type ShopMissed, type ShopOrder, type ShopPartner, type ShopPassed, type ShopShows, type ShopWait } from '../../services/shop';
+import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopAsk, type ShopBoard, type ShopBooked, type ShopDue, type ShopMissed, type ShopOrder, type ShopPartner, type ShopPassed, type ShopShows, type ShopWait } from '../../services/shop';
 import type { ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Action, ago, B, CopyAction, Field, H, Oops, Panel, Small } from './kit';
@@ -197,6 +197,33 @@ function Due({ list, stats, invite, drop }: { list: ShopDue[]; stats?: ShopBoard
   );
 }
 
+/**
+ * After the visit: everybody served is offered once, in the same words. There is no "skip": asking only
+ * the pleased ones is against Google's rules, so whoever isn't asked just leaves the list after a week.
+ */
+function Reviews({ r, link, where, ask }: { r: NonNullable<ShopBoard['reviews']>; link: string; where: string; ask: (x: ShopAsk) => void }) {
+  if (r.ask.length === 0 && !r.sent) return null;
+  const shown = r.ask.slice(0, 8);
+  return (
+    <Panel style={{ gap: 8 }}>
+      <H size={18}>לבקש ביקורת בגוגל</H>
+      <Small>מי שקיבל שירות בשבוע האחרון ועוד לא נשאל. כל לקוח פעם אחת, כולם באותו נוסח: גוגל אוסרת לבקש רק ממי שהיה מרוצה. מי שלא נשאל יורד מהרשימה אחרי שבוע.</Small>
+      {!link && r.ask.length > 0 && <Small color={B.ink}>קודם צריך את הקישור של העסק לכתיבת ביקורת בגוגל. מוסיפים אותו ב{where} ← שעות וכללים.</Small>}
+      {!!link && shown.map((x) => (
+        <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 8 }}>
+          <View style={{ flex: 1 }}>
+            <T w="500" style={{ color: B.ink }}>{x.name}</T>
+            <Small>{x.what}, {dayLabel(dateOf(x.at))}</Small>
+          </View>
+          <Action kind="side" label="לבקש בוואטסאפ" onPress={() => ask(x)} />
+        </View>
+      ))}
+      {!!link && r.ask.length > shown.length && <Small>ועוד {r.ask.length - shown.length}.</Small>}
+      {!!r.sent && <Small>ב-30 הימים האחרונים {r.sent === 1 ? 'נפתחה בקשה אחת' : `נפתחו ${r.sent} בקשות`} בוואטסאפ. כמה ביקורות נכתבו, רואים רק בגוגל.</Small>}
+    </Panel>
+  );
+}
+
 /** Somebody asks to be partners. */
 export function PartnerAsk({ x, me, load }: { x: ShopPartner; me: ManagedRep; load: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -278,6 +305,10 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
     void Linking.openURL(`https://wa.me/${d.phone}?text=${encodeURIComponent(`היי ${d.name}, כאן ${p.name}. עברו ${weeks(d.days)} מהתור האחרון (${d.what}). אם מתאים לקבוע שוב: ${repLink(p.slug)}${d.ids.length ? `&go=${d.ids.join(',')}` : ''}\nביקשת שנזכיר לך. אם לא צריך יותר, אפשר לכתוב לי.`)}`);
     void act({ action: 'invited', id: d.id });
   };
+  const review = (x: ShopAsk) => {
+    void Linking.openURL(`https://wa.me/${x.phone}?text=${encodeURIComponent(`היי ${x.name}, כאן ${p.name}. תודה שבחרת בנו. אם יש לך דקה, ביקורת קצרה בגוגל עוזרת לנו מאוד: ${board.shop.review}`)}`);
+    void act({ action: 'review', id: x.id });
+  };
   return (
     <View style={{ gap: 12 }}>
       <Week w={board.week} />
@@ -311,6 +342,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
       {passed.length > 0 && <Passed list={passed} mark={(id, status) => { void act({ action: 'decide', id, status }); }} />}
       {soon.length > 0 && <Tomorrow list={soon} remind={remind} />}
       <Due list={due} stats={board.invites} invite={invite} drop={(d) => { void act({ action: 'invited', id: d.id, stop: true }); }} />
+      {!!board.reviews && <Reviews r={board.reviews} link={board.shop.review ?? ''} where={board.mode === 'service' ? 'שירותים' : 'פריטים'} ask={review} />}
       {now.length > 0 && <H size={18}>בהכנה</H>}
       {now.map((o) => <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }} />)}
       {days.map((d) => (

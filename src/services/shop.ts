@@ -10,6 +10,7 @@ export interface ShopItem {
 export interface ShopRules {
   hours: Record<string, [string, string][]>; step: number; notice: number; ahead: number; seats: number; auto: boolean;
   pickup: boolean; delivery: boolean; fee: number; min: number; area: string; address: string;
+  /** the owner's own link for writing a review (Google); '' = none */ review?: string;
 }
 export interface ShopOrder {
   id: number; kind: 'booking' | 'order' | 'block'; lines: { id?: number; name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
@@ -34,6 +35,14 @@ export interface ShopBoard {
   /** for phones that are asking now: earlier visits here, and no-shows */ seen?: Record<string, { visits: number; noshow: number }>;
   /** customers who asked to hear when it's time again, and it is */ due?: ShopDue[];
   /** 90 days of invitations, and how many booked again after one */ invites?: { sent: number; back: number; sum: number };
+  /** served this week and never asked for a review (everybody, not only happy ones); `sent`: opened in WhatsApp in 30 days */
+  reviews?: { ask: ShopAsk[]; sent: number };
+}
+export interface ShopAsk { id: number; name: string; phone: string; what: string; at: string }
+/** One line per phone, from the orders of the last year. `visits` and `spent` count only what took place. */
+export interface ShopCustomer {
+  phone: string; name: string; visits: number; spent: number; noshow: number; cancelled: number; last: string | null; next: string | null; again: boolean; since: string;
+  history: { id: number; kind: 'booking' | 'order'; what: string; at: string; status: ShopOrder['status']; total: number }[];
 }
 export interface ShopPassed { id: number; name: string; phone: string; what: string; starts_at: string; total: number }
 export interface ShopShows { n: number; missed: number; missed_sum: number; reminded: { n: number; missed: number }; not: { n: number; missed: number } }
@@ -108,4 +117,4 @@ export const STARTERS: Record<ShopMode, { label: string; items: [string, string,
 };
 
 /** The rules a new business starts with: the owner approves each request, and customers collect. No opening hours are assumed. */
-export const SHOP_RULES: ShopRules = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '' };
+export const SHOP_RULES: ShopRules = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '' };

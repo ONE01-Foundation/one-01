@@ -18,6 +18,8 @@ export interface Shop {
   hours: Record<string, [string, string][]>
   step: number; notice: number; ahead: number; seats: number; auto: boolean
   pickup: boolean; delivery: boolean; fee: number; min: number; area: string; address: string
+  /** where customers write a review (the owner's own Google link); '' = none */
+  review: string
 }
 export interface Line { id: number; qty: number; picks: number[][] }
 export interface Busy { starts_at: string; ends_at: string; seat: number }
@@ -49,7 +51,7 @@ export function cleanItem(v: Record<string, unknown>, kind: Item['kind']): Omit<
   }
 }
 
-export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '' }
+export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '' }
 export function cleanShop(v: Record<string, unknown>): Shop {
   const hours: Shop['hours'] = {}
   const given = (v.hours ?? {}) as Record<string, unknown>
@@ -67,6 +69,7 @@ export function cleanShop(v: Record<string, unknown>): Shop {
     hours, step: int(v.step, 5, 120, 15), notice: int(v.notice, 0, 10080, 60), ahead: int(v.ahead, 1, 60, 21), seats: int(v.seats, 1, 10, 1),
     auto: v.auto === true, delivery, pickup: v.pickup !== false || !delivery,
     fee: int(v.fee, 0, 1000_00, 0), min: int(v.min, 0, 10_000_00, 0), area: clip(v.area, 120), address: clip(v.address, 120),
+    review: /^https:\/\/[^\s<>"']{4,300}$/.test(clip(v.review, 300)) ? clip(v.review, 300) : '',
   }
 }
 
@@ -301,6 +304,59 @@ export function invites(rows: Visit[], now: Date): { sent: number; back: number;
   const sent = rows.filter((r) => r.invited_at && Date.parse(r.invited_at) > now.getTime() - 90 * 864e5)
   const back = sent.map((r) => rows.find((x) => x.phone === r.phone && Date.parse(x.created_at) > Date.parse(r.invited_at as string) && ['new', 'confirmed', 'done'].includes(x.status))).filter((x): x is Visit => !!x)
   return { sent: sent.length, back: back.length, sum: back.reduce((n, r) => n + r.total, 0) }
+}
+
+/* ── asking for a review ── */
+
+export interface Served { id: number; kind: string; name: string; phone: string; lines: { name: string }[]; starts_at: string | null; created_at: string; status: string; review_at: string | null }
+/**
+ * Who was served in the last week and was never asked: everybody, not only the
+ * pleased ones (review sites forbid choosing). An appointment counts once it is
+ * marked "came", or a day and a half after it started with no mark.
+ */
+export function toAsk(rows: Served[], asked: Set<string>, now: Date) {
+  const out: { id: number; name: string; phone: string; what: string; at: string }[] = []
+  const seen = new Set<string>()
+  const t = now.getTime()
+  const when = (r: Served) => Date.parse(r.starts_at ?? r.created_at)
+  for (const r of [...rows].sort((a, b) => when(b) - when(a))) {
+    if (asked.has(r.phone) || seen.has(r.phone) || r.review_at) continue
+    const served = r.status === 'done' || (r.kind === 'booking' && r.status === 'confirmed' && when(r) < t - 36 * 36e5)
+    if (!served || when(r) > t || when(r) < t - 7 * 864e5) continue
+    seen.add(r.phone)
+    out.push({ id: r.id, name: r.name, phone: r.phone, what: r.lines.map((l) => l.name).join(' + '), at: new Date(when(r)).toISOString() })
+  }
+  return out.slice(0, 20)
+}
+
+/* ── the people a business deals with ── */
+
+export interface Dealt { id: number; kind: string; name: string; phone: string; lines: { name: string }[]; total: number; starts_at: string | null; created_at: string; status: string; again_ok: boolean | null }
+/**
+ * One line per phone, from what is already in the orders: how many times they
+ * came (an unmarked appointment that started counts, as everywhere), what they
+ * spent then, no-shows the owner marked, what's next. Most recent first.
+ */
+export function customers(rows: Dealt[], now: Date) {
+  const t = now.getTime()
+  const when = (r: Dealt) => Date.parse(r.starts_at ?? r.created_at)
+  const by = new Map<string, Dealt[]>()
+  for (const r of rows) by.set(r.phone, [...(by.get(r.phone) ?? []), r])
+  const out = [...by].map(([phone, all]) => {
+    const list = [...all].sort((a, b) => when(b) - when(a))
+    const came = list.filter((r) => when(r) <= t && (r.status === 'done' || (r.kind === 'booking' && r.status === 'confirmed')))
+    const next = list.filter((r) => r.kind === 'booking' && when(r) > t && (r.status === 'new' || r.status === 'confirmed')).at(-1)
+    const latest = list.find((r) => r.kind === 'booking')
+    return {
+      phone, name: list[0].name, visits: came.length, spent: came.reduce((n, r) => n + r.total, 0),
+      noshow: list.filter((r) => r.status === 'noshow').length, cancelled: list.filter((r) => r.status === 'cancelled').length,
+      last: came[0] ? new Date(when(came[0])).toISOString() : null, next: next?.starts_at ?? null, again: latest?.again_ok === true,
+      since: new Date(Math.min(...list.map((r) => Date.parse(r.created_at)))).toISOString(),
+      history: list.slice(0, 6).map((r) => ({ id: r.id, kind: r.kind, what: r.lines.map((l) => l.name).join(' + '), at: new Date(when(r)).toISOString(), status: r.status, total: r.total })),
+      key: Math.max(...list.map(when).filter((x) => x <= t), next ? Date.parse(next.starts_at as string) : 0, ...list.map((r) => Date.parse(r.created_at))),
+    }
+  })
+  return out.sort((a, b) => b.key - a.key).slice(0, 500).map(({ key: _, ...c }) => c)
 }
 
 /* ── from a menu to a list ── */

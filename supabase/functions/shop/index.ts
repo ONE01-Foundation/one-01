@@ -1,6 +1,6 @@
 // shop — what a business sells, its calendar, and the requests customers send.
 //   public:  catalog · slots · place · mine · cancel · times · move · wait · leave · here (the link in a reminder: "I'll come", another time, or cancel)
-//   owner:   board · setup · item · items · drop · parse · decide · reminded · invited · book · unbook · shift · block · unblock · unwait · partner · partnered   (slug + management key)
+//   owner:   board · customers · setup · item · items · drop · parse · decide · reminded · invited · review · book · unbook · shift · block · unblock · unwait · partner · partnered   (slug + management key)
 // `book` is an appointment the owner made by phone or in person (once, or a regular every few weeks): the same
 // calendar, so nothing is booked twice, but never counted as a request through ONE.
 // An appointment can move instead of being cancelled: a customer to a free time within the hours, the owner to
@@ -13,8 +13,8 @@
 // the AI or from what the browser sends. No card details, no online payment.
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import {
-  addDays, type Busy, cleanItem, cleanShop, closest, days, due, freeSeats, history, ics, instant, invites, type Item, missed, missing, money, openNow, PARSE_PROMPT,
-  parsedItems, passed, priceLines, type Priced, type Shop, shows, slotsOn, total, twin, type Visit, wall, week,
+  addDays, type Busy, cleanItem, cleanShop, closest, customers, type Dealt, days, due, freeSeats, history, ics, instant, invites, type Item, missed, missing, money, openNow, PARSE_PROMPT,
+  parsedItems, passed, priceLines, type Priced, type Served, type Shop, shows, slotsOn, toAsk, total, twin, type Visit, wall, week,
 } from './rules.ts'
 
 const CORS = {
@@ -415,7 +415,8 @@ async function route(b: Body, ip: string): Promise<unknown> {
     case 'board': {
       const p = await owned(b, ip)
       const since = new Date(Date.now() - DAY * 1000).toISOString()
-      const [items, waits, seven, gone, pairs, next, recent, visits] = await Promise.all([
+      const week_ago = new Date(Date.now() - 8 * DAY * 1000).toISOString()
+      const [items, waits, seven, gone, pairs, next, recent, visits, served, asked] = await Promise.all([
         itemsOf(p.id),
         must(db.from('rep_waits').select('id, what, ids, minutes, date, name, phone, created_at').eq('profile_id', p.id).gte('date', wall(new Date()).date).order('date').order('id').limit(200)),
         must(db.from('rep_orders').select('total, created_at').eq('profile_id', p.id).neq('kind', 'block').eq('by_owner', false).in('status', ['new', 'confirmed', 'done']).gte('created_at', new Date(Date.now() - 7 * DAY * 1000).toISOString()).limit(1000)),
@@ -426,6 +427,10 @@ async function route(b: Body, ip: string): Promise<unknown> {
         // a year of appointments with a phone: who came, who didn't, who is due again
         must(db.from('rep_orders').select('id, phone, name, lines, total, starts_at, created_at, status, reminded_at, again_ok, invited_at').eq('profile_id', p.id).eq('kind', 'booking')
           .not('phone', 'is', null).in('status', ['new', 'confirmed', 'done', 'noshow']).gte('starts_at', new Date(Date.now() - 365 * DAY * 1000).toISOString()).order('starts_at', { ascending: false }).limit(3000)) as Promise<Visit[]>,
+        // served in the last week, and everybody who was already asked for a review
+        must(db.from('rep_orders').select('id, kind, name, phone, lines, starts_at, created_at, status, review_at').eq('profile_id', p.id).in('kind', ['booking', 'order']).not('phone', 'is', null)
+          .in('status', ['confirmed', 'done']).or(`starts_at.gte.${week_ago},and(starts_at.is.null,created_at.gte.${week_ago})`).limit(1000)) as Promise<Served[]>,
+        must(db.from('rep_orders').select('phone, review_at, review_sent').eq('profile_id', p.id).not('review_at', 'is', null).order('review_at', { ascending: false }).limit(5000)) as Promise<{ phone: string; review_at: string; review_sent: boolean }[]>,
       ])
       const at = new Date()
       const asking = [...new Set((recent as { status: string; phone: string | null }[]).filter((o) => o.status === 'new' && o.phone).map((o) => o.phone as string))]
@@ -447,7 +452,15 @@ async function route(b: Body, ip: string): Promise<unknown> {
       for (const o of next as any[]) if (o.kind === 'booking') o.here = await hereCode(p, o.id)
       return {
         mode: p.mode, shop: p.shop, items, next, recent, waits, partners, missed: missed(gone), week: week(seven, p.shop),
-        passed: passed(visits, at), shows: shows(visits, at), seen, due: again, invites: invites(visits, at), cal: `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
+        passed: passed(visits, at), shows: shows(visits, at), seen, due: again, invites: invites(visits, at),
+        reviews: { ask: toAsk(served, new Set(asked.map((r) => r.phone)), at), sent: asked.filter((r) => r.review_sent && Date.parse(r.review_at) > at.getTime() - 30 * DAY * 1000).length },
+        cal:`${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
+    }
+    case 'customers': { // a year of everybody who left a phone, one line each
+      const p = await owned(b, ip)
+      const rows = await must(db.from('rep_orders').select('id, kind, name, phone, lines, total, starts_at, created_at, status, again_ok').eq('profile_id', p.id).in('kind', ['booking', 'order'])
+        .not('phone', 'is', null).gte('created_at', new Date(Date.now() - 365 * DAY * 1000).toISOString()).order('created_at', { ascending: false }).limit(5000)) as Dealt[]
+      return { customers: customers(rows, new Date()) }
     }
     case 'setup': {
       const p = await owned(b, ip)
@@ -503,6 +516,13 @@ async function route(b: Body, ip: string): Promise<unknown> {
       if (!row?.phone) throw new Fail('late', 409)
       if (b.stop === true) await must(db.from('rep_orders').update({ again_ok: false }).eq('profile_id', p.id).eq('phone', row.phone))
       else await must(db.from('rep_orders').update({ invited_at: now() }).eq('id', row.id))
+      return { ok: true }
+    }
+    case 'review': { // the owner opened a review request in WhatsApp, or skipped it. Either way that customer isn't offered again.
+      const p = await owned(b, ip)
+      const done = await must(db.from('rep_orders').update({ review_at: now(), review_sent: b.skip !== true }).eq('id', Number(b.id) || 0).eq('profile_id', p.id)
+        .in('kind', ['booking', 'order']).not('phone', 'is', null).is('review_at', null).select('id'))
+      if (done.length === 0) throw new Fail('late', 409)
       return { ok: true }
     }
     case 'book': { // made by phone or in person. Without a time: the free times of that day, notice aside
