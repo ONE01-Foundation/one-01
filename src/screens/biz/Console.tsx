@@ -8,6 +8,7 @@ import { T } from '../now/ui';
 import { Catalog } from './Catalog';
 import { Customers } from './Customers';
 import { Orders, PartnerAsk, partnerAsks, Request, sentBy, useShop, waiting as asked } from './Orders';
+import { staffName } from '../../services/shop';
 import { Pictures, useMedia } from './Pictures';
 import { Alerts, NetworkTab, Plan, useOwnerNet } from './Network';
 import { Action, ago, B, CopyAction, Face, Facts, Field, H, Oops, Panel, Small, Tick } from './kit';
@@ -109,7 +110,7 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
         <View style={{ gap: 12 }}>
           <Alerts compact who={{ slug: me.slug, key: me.key }} count={own.data?.devices} onChange={() => { void own.load(); }} />
           {waiting === 0 && <Panel><H size={18}>אין כלום שמחכה לך</H><Small>כשלקוח ישאל משהו שהנציג לא יודע, או ירצה להתקדם, זה יופיע כאן.</Small></Panel>}
-          {requests.map((o) => <Request key={`o${o.id}`} o={o} me={me} p={p} load={sells.load} from={sells.board ? sentBy(sells.board, o) : undefined} seen={o.phone ? sells.board?.seen?.[o.phone] : undefined} />)}
+          {requests.map((o) => <Request key={`o${o.id}`} o={o} me={me} p={p} load={sells.load} from={sells.board ? sentBy(sells.board, o) : undefined} seen={o.phone ? sells.board?.seen?.[o.phone] : undefined} who={sells.board ? staffName(sells.board.shop, o.kind === 'booking' ? o.seat : 0) : null} />)}
           {pals.map((x) => <PartnerAsk key={`p${x.id}`} x={x} me={me} load={sells.load} />)}
           {home.questions.map((q) => <Ask key={q.id} q={q} go={go} onOpen={q.conversation_id ? () => setOpen(q.conversation_id) : undefined} />)}
           {leads.map((c) => <Lead key={c.id} c={c} p={p} go={go} onOpen={() => setOpen(c.id)} />)}

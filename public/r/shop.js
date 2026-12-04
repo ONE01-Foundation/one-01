@@ -46,6 +46,9 @@ window.ONEshop = function (one) {
   function sum(ls) { var s = 0, open = false; ls.forEach(function (l) { var e = each(l); if (e === null) open = true; else s += e * l.qty; }); return { s: s, open: open }; }
   function total(ls) { var t = sum(ls); return t.open ? (t.s ? money(t.s) + ' ועוד בתיאום' : 'המחיר בתיאום') : money(t.s); }
   function minutes(ls) { return ls.reduce(function (n, l) { return n + (item(l.id).minutes || 0); }, 0); }
+  /* ── the team: who does all of these, and a name by chair ── */
+  function able(ls) { return (cat.staff || []).filter(function (s) { return !ls.some(function (l) { return s.not.indexOf(l.id) > -1; }); }); }
+  function staffOf(seat) { var s = (cat.staff || []).find(function (x) { return x.seat === seat; }); return s ? s.name : ''; }
   function fresh(id) { var it = item(id); return { id: id, qty: 1, picks: it.options.map(function (o) { return o.min === 1 && o.max === 1 ? [0] : []; }) }; }
   function save() { set(CK, cart); bar(); marks(); }
 
@@ -212,8 +215,8 @@ window.ONEshop = function (one) {
   }
   function checkout(o) {
     var lines = o.lines, me = get(WK, {}), booking = minutes(lines) > 0, sh = cat.shop;
-    var st = { date: o.day || null, time: o.time || null, how: sh.pickup ? 'pickup' : 'delivery', asap: !booking && cat.open && !o.time, name: me.name || '', phone: me.phone || '', address: me.address || '', note: '', again: false };
-    var s = sheet(booking ? 'לקבוע תור' : 'ההזמנה שלך'), list = el('div', 'ls'), timeBox = el('div'), sumEl = el('p', 'sum'), err = el('p', 'oops'), go; err.hidden = true; err.setAttribute('role', 'alert');
+    var st = { date: o.day || null, time: o.time || null, how: sh.pickup ? 'pickup' : 'delivery', asap: !booking && cat.open && !o.time, seat: 0, name: me.name || '', phone: me.phone || '', address: me.address || '', note: '', again: false };
+    var s = sheet(booking ? 'לקבוע תור' : 'ההזמנה שלך'), list = el('div', 'ls'), whoBox = el('div'), timeBox = el('div'), sumEl = el('p', 'sum'), err = el('p', 'oops'), go; err.hidden = true; err.setAttribute('role', 'alert');
     function ready() {
       var t = sum(lines), fee = !booking && st.how === 'delivery' ? sh.fee : 0, low = fee !== undefined && !booking && st.how === 'delivery' && t.s < sh.min;
       sumEl.textContent = 'סך הכול: ' + (t.open ? total(lines) : money(t.s + fee)) + (fee ? ' (כולל משלוח ' + money(fee) + ')' : '') + (low ? '. מינימום למשלוח: ' + money(sh.min) : '');
@@ -236,13 +239,19 @@ window.ONEshop = function (one) {
     function slots() {
       if (st.asap) { timeBox.replaceChildren(); ready(); return; }
       if (!lines.every(whole)) { timeBox.replaceChildren(el('p', 'quiet', 'קודם להשלים את הבחירות למעלה.')); ready(); return; }
+      // with a team: a person, or anybody who does all of it
+      var can = booking ? able(lines) : [];
+      if (!can.some(function (x) { return x.seat === st.seat; })) st.seat = 0;
+      whoBox.replaceChildren();
+      if (can.length > 1) { var pick = [{ seat: 0, name: 'לא משנה' }].concat(can); whoBox.appendChild(el('h3', '', 'אצל מי')); whoBox.appendChild(chips(pick.map(function (x) { return x.name; }), function (i) { return pick[i].seat === st.seat; }, function (i) { st.seat = pick[i].seat; st.time = null; slots(); })); }
+      else if (can.length === 1 && (cat.staff || []).length > 1) whoBox.appendChild(el('p', 'quiet', 'אצל ' + can[0].name));
       timeBox.replaceChildren(el('p', 'quiet', 'בודק שעות פנויות…'));
-      call({ action: 'slots', lines: lines }).then(function (d) { timePicker(timeBox, d.days, st, ready); if (booking) timeBox.appendChild(button('tx', 'אין שעה שמתאימה? להודיע לי אם מתפנה', function () { s.d.close(); waitFor(lines, st.date); })); ready(); }).catch(function (e) { timeBox.replaceChildren(el('p', 'oops', why(e))); });
+      call({ action: 'slots', lines: lines, seat: st.seat || undefined }).then(function (d) { if (d.nobody) { timeBox.replaceChildren(el('p', 'quiet', 'אף אחד בצוות לא נותן את כל השירותים האלה באותו תור. אפשר לקבוע כל אחד בנפרד, או לכתוב לעסק כאן בשיחה.')); ready(); return; } timePicker(timeBox, d.days, st, ready); if (booking) timeBox.appendChild(button('tx', 'אין שעה שמתאימה? להודיע לי אם מתפנה', function () { s.d.close(); waitFor(lines, st.date); })); ready(); }).catch(function (e) { timeBox.replaceChildren(el('p', 'oops', why(e))); });
     }
     go = button('go wide', booking ? (sh.auto ? 'לקבוע את התור' : 'לשלוח בקשה לתור') : 'לשלוח את ההזמנה', function () {
       go.disabled = true; err.hidden = true; go.textContent = 'שולח…';
       set(WK, { name: st.name, phone: st.phone, address: st.address });
-      call({ action: 'place', lines: lines, date: st.asap ? undefined : st.date, time: st.asap ? undefined : st.time, how: booking ? undefined : st.how, name: st.name, phone: st.phone, address: st.address, note: st.note, again: booking && st.again === true, token: one.token() || undefined, by: BY, miss: misses }).then(function (d) {
+      call({ action: 'place', lines: lines, date: st.asap ? undefined : st.date, time: st.asap ? undefined : st.time, how: booking ? undefined : st.how, seat: booking ? st.seat || undefined : undefined, name: st.name, phone: st.phone, address: st.address, note: st.note, again: booking && st.again === true, token: one.token() || undefined, by: BY, miss: misses }).then(function (d) {
         set(OK, [{ ref: d.ref, slug: slug }].concat(get(OK, [])).slice(0, 20)); set(MK, []); misses = [];
         if (lines === cart) { cart = []; save(); }
         s.d.close(); one.show('chat'); status(); one.down();
@@ -260,7 +269,7 @@ window.ONEshop = function (one) {
       s.body.appendChild(el('h3', '', 'מתי'));
       if (cat.open) s.body.appendChild(chips(['כמה שיותר מהר', 'בשעה אחרת'], function (i) { return (i === 0) === st.asap; }, function (i) { st.asap = i === 0; slots(); }));
       else s.body.appendChild(el('p', 'quiet', 'סגור עכשיו. אפשר להזמין לשעה שהעסק פתוח.'));
-    } else s.body.appendChild(el('h3', '', 'מתי'));
+    } else { s.body.appendChild(whoBox); s.body.appendChild(el('h3', '', 'מתי')); }
     s.body.appendChild(timeBox);
     if (cat.demo) s.body.appendChild(el('p', 'quiet', 'זו הדגמה: הבקשה לא מגיעה לעסק אמיתי, ופרטים אישיים לא נשמרים.'));
     else {
@@ -367,7 +376,8 @@ window.ONEshop = function (one) {
       });
     });
     function fill() {
-      load().then(function (d) { // the hour they have now is not "another time"
+      load().then(function (d) { // the hour they have now is not "another time"; with a team, the same person
+        if (d.who && !s.body.querySelector('.who')) s.body.insertBefore(el('p', 'quiet who', 'השעות הפנויות אצל ' + d.who + '. לאיש צוות אחר אפשר לבטל ולקבוע מחדש, או לכתוב לעסק.'), box);
         var at = d.now ? new Date(d.now) : null, day = at && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(at), hm = at && new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' }).format(at);
         var list = d.days.map(function (x) { return { date: x.date, slots: x.slots.filter(function (t) { return !(x.date === day && t === hm); }) }; }).filter(function (x) { return x.slots.length; });
         timePicker(box, list, st, ready); ready();
@@ -381,7 +391,7 @@ window.ONEshop = function (one) {
   function coming(code) {
     var c = el('div', 'deal');
     function draw(d) {
-      c.replaceChildren(el('p', '', 'התור שלך ב' + d.business), el('strong', '', d.what), el('p', 'quiet', [whenOf(d.starts_at), d.address, money(d.total) + (d.open_total ? ' ועוד בתיאום' : '')].filter(Boolean).join(' · ')));
+      c.replaceChildren(el('p', '', 'התור שלך ב' + d.business), el('strong', '', d.what), el('p', 'quiet', [whenOf(d.starts_at), d.who ? 'אצל ' + d.who : '', d.address, money(d.total) + (d.open_total ? ' ועוד בתיאום' : '')].filter(Boolean).join(' · ')));
       if (d.card) { // their own punch card at this business: counted from visits that took place
         var u = d.card.until ? d.card.until.split('-') : null;
         c.appendChild(el('p', 'quiet', 'בכרטיסייה שלך (' + d.card.what + '): נוצלו ' + d.card.used + ' מתוך ' + d.card.total + (d.card.used >= d.card.total ? '. היא נגמרה.' : u ? ', בתוקף עד ' + Number(u[2]) + '.' + Number(u[1]) + '.' : '.')));
@@ -434,7 +444,7 @@ window.ONEshop = function (one) {
         var c = el('div', 'deal order ' + o.status);
         c.appendChild(el('p', 'st', SAY[o.status]));
         c.appendChild(el('strong', '', o.lines.map(function (l) { return (l.qty > 1 ? l.qty + ' × ' : '') + l.name + (l.picks.length ? ' (' + l.picks.join(', ') + ')' : ''); }).join(', ')));
-        c.appendChild(el('p', 'quiet', [o.starts_at ? whenOf(o.starts_at) : o.kind === 'order' ? 'כמה שיותר מהר' : '', o.kind === 'order' ? (o.how === 'delivery' ? 'משלוח' : 'איסוף') : '', money(o.total) + (o.open_total ? ' ועוד בתיאום' : '')].filter(Boolean).join(' · ')));
+        c.appendChild(el('p', 'quiet', [o.starts_at ? whenOf(o.starts_at) : o.kind === 'order' ? 'כמה שיותר מהר' : '', o.kind === 'booking' && staffOf(o.seat) ? 'אצל ' + staffOf(o.seat) : '', o.kind === 'order' ? (o.how === 'delivery' ? 'משלוח' : 'איסוף') : '', money(o.total) + (o.open_total ? ' ועוד בתיאום' : '')].filter(Boolean).join(' · ')));
         if (o.reply) c.appendChild(el('p', '', o.business + ': ' + o.reply));
         var acts = el('div', 'acts');
         if (o.kind === 'booking' && (o.status === 'new' || o.status === 'confirmed')) {

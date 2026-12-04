@@ -20,7 +20,11 @@ export interface Shop {
   pickup: boolean; delivery: boolean; fee: number; min: number; area: string; address: string
   /** where customers write a review (the owner's own Google link); '' = none */
   review: string
+  /** named people, each on a chair of their own; empty = `seats` chairs with no names */
+  staff: Staff[]
 }
+/** One person on the team. `not`: services they don't do (a new service is everybody's). `hours` null = the business hours. */
+export interface Staff { seat: number; name: string; not: number[]; hours: Shop['hours'] | null }
 export interface Line { id: number; qty: number; picks: number[][] }
 export interface Busy { starts_at: string; ends_at: string; seat: number }
 
@@ -51,10 +55,10 @@ export function cleanItem(v: Record<string, unknown>, kind: Item['kind']): Omit<
   }
 }
 
-export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '' }
-export function cleanShop(v: Record<string, unknown>): Shop {
+export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', staff: [] }
+function cleanHours(v: unknown): Shop['hours'] {
   const hours: Shop['hours'] = {}
-  const given = (v.hours ?? {}) as Record<string, unknown>
+  const given = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   for (let d = 0; d < 7; d++) {
     const windows = (Array.isArray(given[d]) ? given[d] as unknown[] : []).slice(0, 4)
       .map((w) => (Array.isArray(w) ? [String(w[0]), String(w[1])] as [string, string] : ['', ''] as [string, string]))
@@ -64,13 +68,44 @@ export function cleanShop(v: Record<string, unknown>): Shop {
     const clear = windows.filter((w, i) => i === 0 || mins(w[0]) >= mins(windows[i - 1][1]))
     if (clear.length > 0) hours[d] = clear
   }
+  return hours
+}
+/** Every person keeps the chair they were given, so their appointments stay theirs when somebody else leaves. */
+function cleanStaff(v: unknown): Staff[] {
+  const out: Staff[] = []
+  for (const s of (Array.isArray(v) ? v : []).slice(0, 10) as Record<string, unknown>[]) {
+    const seat = int(s?.seat, 0, 10, 0)
+    const name = clip(s?.name, 40)
+    if (!seat || !name || out.some((x) => x.seat === seat)) continue
+    const not = [...new Set((Array.isArray(s.not) ? s.not : []).map(Number).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 250)
+    out.push({ seat, name, not, hours: s.hours && typeof s.hours === 'object' ? cleanHours(s.hours) : null })
+  }
+  return out.sort((a, b) => a.seat - b.seat)
+}
+export function cleanShop(v: Record<string, unknown>): Shop {
   const delivery = v.delivery === true
+  const staff = cleanStaff(v.staff)
   return {
-    hours, step: int(v.step, 5, 120, 15), notice: int(v.notice, 0, 10080, 60), ahead: int(v.ahead, 1, 60, 21), seats: int(v.seats, 1, 10, 1),
+    hours: cleanHours(v.hours), step: int(v.step, 5, 120, 15), notice: int(v.notice, 0, 10080, 60), ahead: int(v.ahead, 1, 60, 21),
+    seats: staff.length || int(v.seats, 1, 10, 1), staff,
     auto: v.auto === true, delivery, pickup: v.pickup !== false || !delivery,
     fee: int(v.fee, 0, 1000_00, 0), min: int(v.min, 0, 10_000_00, 0), area: clip(v.area, 120), address: clip(v.address, 120),
     review: /^https:\/\/[^\s<>"']{4,300}$/.test(clip(v.review, 300)) ? clip(v.review, 300) : '',
   }
+}
+
+/* ── who does it ── */
+
+/** The chairs in use: the team's, or numbered ones. */
+export const seatsOf = (shop: Shop): number[] => (shop.staff.length ? shop.staff.map((s) => s.seat) : Array.from({ length: shop.seats }, (_, i) => i + 1))
+export const staffName = (shop: Shop, seat: number): string | null => shop.staff.find((s) => s.seat === seat)?.name ?? null
+export interface Chair { seat: number; hours: Shop['hours'] }
+/** Who can do all of these services, each with their own hours. `seat`: only that person. */
+export function chairs(shop: Shop, ids: number[] = [], seat = 0): Chair[] {
+  const all = shop.staff.length
+    ? shop.staff.filter((s) => !ids.some((id) => s.not.includes(id))).map((s) => ({ seat: s.seat, hours: s.hours ?? shop.hours }))
+    : seatsOf(shop).map((n) => ({ seat: n, hours: shop.hours }))
+  return seat ? all.filter((c) => c.seat === seat) : all
 }
 
 /* ── money ── */
@@ -129,35 +164,53 @@ export const addDays = (date: string, n: number) => new Date(Date.parse(`${date}
 /* ── room ── */
 
 const hits = (b: Busy, from: number, to: number) => Date.parse(b.starts_at) < to && Date.parse(b.ends_at) > from
-export const freeSeats = (busy: Busy[], seats: number, from: number, to: number) =>
-  Array.from({ length: seats }, (_, i) => i + 1).filter((s) => !busy.some((b) => b.seat === s && hits(b, from, to)))
+/** Of these chairs, the ones nothing holds then. The owner's own bookings ask only this. */
+export const freeSeats = (busy: Busy[], seats: number[], from: number, to: number) => seats.filter((s) => !busy.some((b) => b.seat === s && hits(b, from, to)))
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+const inside = (c: Chair, dow: number, m: number, length: number) => (c.hours[dow] ?? []).some(([a, b]) => m >= mins(a) && m + length <= mins(b))
+/**
+ * The chairs a customer can have at this time: inside that person's hours for the whole length, and free.
+ * The one with the least booked that day first, so "anybody" doesn't always land on the same person.
+ */
+export function freeAt(who: Chair[], busy: Busy[], date: string, time: string, length: number): number[] {
+  const m = mins(time)
+  const at = instant(date, m)
+  if (!at || length <= 0) return []
+  const dow = new Date(`${date}T12:00:00Z`).getUTCDay()
+  const load = (seat: number) => busy.filter((b) => b.seat === seat && wall(new Date(b.starts_at)).date === date).length
+  return who.filter((c) => inside(c, dow, m, length) && !busy.some((b) => b.seat === c.seat && hits(b, at.getTime(), at.getTime() + length * 60_000)))
+    .map((c) => ({ seat: c.seat, n: load(c.seat) })).sort((a, b) => a.n - b.n || a.seat - b.seat).map((c) => c.seat)
+}
 
 /**
- * Start times on one day. For a booking the whole length must fit inside one
- * open window and one chair must be free throughout. With `length` 0 (an order
- * to collect) only the opening hours count.
+ * Start times on one day. For a booking the whole length must fit inside the
+ * hours of one person (or chair) who is free throughout. With `length` 0 (an
+ * order to collect) only the opening hours count.
  */
-export function slotsOn(date: string, shop: Shop, length: number, busy: Busy[], now: Date): string[] {
+export function slotsOn(date: string, shop: Shop, length: number, busy: Busy[], now: Date, who: Chair[] = chairs(shop)): string[] {
   const dow = new Date(`${date}T12:00:00Z`).getUTCDay()
   const first = now.getTime() + shop.notice * 60_000
   const step = length > 0 ? shop.step : Math.max(shop.step, 15)
-  const out: string[] = []
-  for (const [a, b] of shop.hours[dow] ?? []) {
-    for (let m = mins(a); m + Math.max(length, 1) <= mins(b); m += step) {
-      const at = instant(date, m)
-      if (!at || at.getTime() < first) continue
-      if (length > 0 && freeSeats(busy, shop.seats, at.getTime(), at.getTime() + length * 60_000).length === 0) continue
-      out.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)
+  const out = new Set<number>()
+  for (const c of length > 0 ? who : [{ seat: 0, hours: shop.hours }]) {
+    for (const [a, b] of c.hours[dow] ?? []) {
+      for (let m = mins(a); m + Math.max(length, 1) <= mins(b); m += step) {
+        if (out.has(m)) continue
+        const at = instant(date, m)
+        if (!at || at.getTime() < first) continue
+        if (length > 0 && busy.some((x) => x.seat === c.seat && hits(x, at.getTime(), at.getTime() + length * 60_000))) continue
+        out.add(m)
+      }
     }
   }
-  return out
+  return [...out].sort((a, b) => a - b).map(hhmm)
 }
-export function days(shop: Shop, length: number, busy: Busy[], now: Date, max = 14): { date: string; slots: string[] }[] {
+export function days(shop: Shop, length: number, busy: Busy[], now: Date, max = 14, who: Chair[] = chairs(shop)): { date: string; slots: string[] }[] {
   const today = wall(now).date
   const out: { date: string; slots: string[] }[] = []
   for (let i = 0; i <= shop.ahead && out.length < max; i++) {
     const date = addDays(today, i)
-    const slots = slotsOn(date, shop, length, busy, now)
+    const slots = slotsOn(date, shop, length, busy, now, who)
     if (slots.length > 0) out.push({ date, slots })
   }
   return out

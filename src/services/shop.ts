@@ -11,7 +11,11 @@ export interface ShopRules {
   hours: Record<string, [string, string][]>; step: number; notice: number; ahead: number; seats: number; auto: boolean;
   pickup: boolean; delivery: boolean; fee: number; min: number; area: string; address: string;
   /** the owner's own link for writing a review (Google); '' = none */ review?: string;
+  /** named people, each on a chair of their own; empty = `seats` chairs with no names */ staff?: ShopStaff[];
 }
+/** One person on the team. `not`: services they don't do (a new service is everybody's). `hours` null = the business hours. */
+export interface ShopStaff { seat: number; name: string; not: number[]; hours: Record<string, [string, string][]> | null }
+export const staffName = (rules: ShopRules, seat: number) => rules.staff?.find((s) => s.seat === seat)?.name ?? null;
 export interface ShopOrder {
   id: number; kind: 'booking' | 'order' | 'block'; lines: { id?: number; name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
   starts_at: string | null; ends_at: string | null; seat: number; how: 'pickup' | 'delivery' | null; address: string; name: string; phone: string | null;
@@ -26,7 +30,7 @@ export interface ShopOrder {
   /** when the customer moved it (an owner's move leaves this empty) */ moved_at?: string | null;
 }
 /** What `book` answers: without a time the free times of that day; with one, what was booked and what wasn't. */
-export interface ShopBooked { times?: string[]; minutes?: number; made?: { id: number; starts_at: string; here: string }[]; skipped?: { date: string; why: 'taken' | 'time' }[]; series?: string | null }
+export interface ShopBooked { times?: string[]; minutes?: number; made?: { id: number; starts_at: string; seat: number; here: string }[]; skipped?: { date: string; why: 'taken' | 'time' }[]; series?: string | null }
 export interface ShopBoard {
   mode: ShopMode | null; shop: ShopRules; items: ShopItem[]; next: ShopOrder[]; recent: ShopOrder[]; cal: string; waits: ShopWait[]; partners: ShopPartner[]; missed: ShopMissed;
   week: { n: number; sum: number; closed: number; closed_sum: number };
@@ -38,6 +42,7 @@ export interface ShopBoard {
   /** served this week and never asked for a review (everybody, not only happy ones); `sent`: opened in WhatsApp in 30 days */
   reviews?: { ask: ShopAsk[]; sent: number };
   /** open punch cards, with what they used counted from the calendar */ cards?: ShopCard[];
+  /** a calendar link for each person on the team, with only their appointments */ cals?: { seat: number; name: string; url: string }[];
 }
 /**
  * A punch card sold at the business (paid there, not through ONE). `used` counts visits that took place
@@ -126,4 +131,4 @@ export const STARTERS: Record<ShopMode, { label: string; items: [string, string,
 };
 
 /** The rules a new business starts with: the owner approves each request, and customers collect. No opening hours are assumed. */
-export const SHOP_RULES: ShopRules = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '' };
+export const SHOP_RULES: ShopRules = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', staff: [] };

@@ -4,7 +4,7 @@ import { Image, Linking, Pressable, TextInput, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
 import { pickPicture, pickShot } from '../../utils/pickShot';
 import { call, isArt, repLink, type RepProfile } from '../../services/rep';
-import { agorot, money, readChoices, readHours, shop, STARTERS, writeChoices, writeHours, type ItemOption, type ShopBoard, type ShopItem, type ShopMode, type ShopRules } from '../../services/shop';
+import { agorot, money, readChoices, readHours, shop, STARTERS, writeChoices, writeHours, type ItemOption, type ShopBoard, type ShopItem, type ShopMode, type ShopRules, type ShopStaff } from '../../services/shop';
 import type { ManagedRep } from '../../stores/bizStore';
 import { T, useFace } from '../now/ui';
 import { Action, B, Choice, Field, H, Oops, Panel, Small, Tick } from './kit';
@@ -63,8 +63,8 @@ export function Catalog({ p, me, board, load }: Props) {
   return (
     <View style={{ gap: 12 }}>
       <Choice value={view} onChange={setView} options={[{ v: 'items', label: mode === 'service' ? 'שירותים' : 'פריטים' }, { v: 'rules', label: 'שעות וכללים' }, { v: 'import', label: 'לייבא' }]} />
-      <Oops text={err} />
-      {view === 'rules' ? <Rules key={JSON.stringify(board.shop)} mode={mode} rules={board.shop} me={me} run={run} busy={busy} />
+      {view !== 'rules' && <Oops text={err} />}
+      {view === 'rules' ? <Rules key={JSON.stringify(board.shop)} mode={mode} rules={board.shop} items={board.items} me={me} run={run} busy={busy} err={err} />
         : view === 'import' ? <Import mode={mode} me={me} run={run} busy={busy} onDone={() => setView('items')} />
           : (
             <>
@@ -177,16 +177,22 @@ function Edit({ mode, me, from, busy, onSave, onClose, run }: { mode: ShopMode; 
 }
 
 const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-function Rules({ mode, rules, me, run, busy }: { mode: ShopMode; rules: ShopRules; me: ManagedRep; run: (j: () => Promise<unknown>) => Promise<void>; busy: boolean }) {
+/** A person while editing: their hours as written, and whether they differ from the business. */
+interface Person { seat: number; name: string; not: number[]; own: boolean; hours: string[] }
+const toPerson = (s: ShopStaff, rules: ShopRules): Person => ({ seat: s.seat, name: s.name, not: s.not, own: !!s.hours, hours: DAYS.map((_, i) => writeHours((s.hours ?? rules.hours)[i])) });
+function Rules({ mode, rules, items, me, run, busy, err }: { mode: ShopMode; rules: ShopRules; items: ShopItem[]; me: ManagedRep; run: (j: () => Promise<unknown>) => Promise<void>; busy: boolean; err: string | null }) {
   const [r, setR] = useState(rules);
   const [hours, setHours] = useState(DAYS.map((_, i) => writeHours(rules.hours[i])));
+  const [team, setTeam] = useState<Person[]>((rules.staff ?? []).map((s) => toPerson(s, rules)));
   const [fee, setFee] = useState(String(rules.fee / 100));
   const [min, setMin] = useState(String(rules.min / 100));
   const set = (x: Partial<ShopRules>) => setR({ ...r, ...x });
   const parsed = hours.map(readHours);
   const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
   const badLink = !!r.review && !/^https:\/\/[^\s<>"']{4,300}$/.test(r.review);
-  const save = (m: ShopMode | null = mode) => run(() => shop({ action: 'setup', slug: me.slug, key: me.key, mode: m, shop: { ...r, fee: agorot(fee) ?? 0, min: agorot(min) ?? 0, hours: Object.fromEntries(parsed.map((w, i) => [i, w ?? []])) } }));
+  const badTeam = team.some((t) => !t.name.trim() || (t.own && t.hours.some((h) => readHours(h) === null)));
+  const staff = team.map((t) => ({ seat: t.seat, name: t.name.trim(), not: t.not, hours: t.own ? Object.fromEntries(t.hours.map((h, i) => [i, readHours(h) ?? []])) : null }));
+  const save = (m: ShopMode | null = mode) => run(() => shop({ action: 'setup', slug: me.slug, key: me.key, mode: m, shop: { ...r, staff, fee: agorot(fee) ?? 0, min: agorot(min) ?? 0, hours: Object.fromEntries(parsed.map((w, i) => [i, w ?? []])) } }));
   return (
     <View style={{ gap: 12 }}>
       <Panel style={{ gap: 10 }}>
@@ -202,7 +208,7 @@ function Rules({ mode, rules, me, run, busy }: { mode: ShopMode; rules: ShopRule
           <>
             <Choice value={r.auto ? 'auto' : 'ask'} onChange={(v) => set({ auto: v === 'auto' })} options={[{ v: 'ask', label: 'באישור שלי' }, { v: 'auto', label: 'נקבע מיד' }]} />
             <Small>{r.auto ? 'מתאים רק אם כל התורים שלך מנוהלים כאן. ONE לא רואה תורים שנקבעו במקום אחר.' : 'השעה נשמרת ללקוח עד שמאשרים או דוחים.'}</Small>
-            <Field label="כמה לקוחות אפשר לקבל במקביל" value={String(r.seats)} onChangeText={(v) => set({ seats: num(v) })} keyboardType="number-pad" hint="מספר הכיסאות, החדרים או אנשי הצוות." />
+            {team.length === 0 && <Field label="כמה לקוחות אפשר לקבל במקביל" value={String(r.seats)} onChangeText={(v) => set({ seats: num(v) })} keyboardType="number-pad" hint="מספר הכיסאות או החדרים. אם יש צוות, אפשר לכתוב שמות בחלק של הצוות." />}
             <Field label="תור יכול להתחיל כל כמה דקות" value={String(r.step)} onChangeText={(v) => set({ step: num(v) })} keyboardType="number-pad" />
           </>
         ) : (
@@ -225,9 +231,57 @@ function Rules({ mode, rules, me, run, busy }: { mode: ShopMode; rules: ShopRule
         <Field label="כמה ימים קדימה אפשר" value={String(r.ahead)} onChangeText={(v) => set({ ahead: num(v) })} keyboardType="number-pad" />
         <Small>התשלום הוא מול העסק. ONE לא גובה ולא שומרת כרטיסים.</Small>
       </Panel>
-      <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || badLink || parsed.some((x) => x === null) || agorot(fee) === undefined || agorot(min) === undefined} onPress={() => { void save(); }} />
+      {mode === 'service' && <Team team={team} setTeam={setTeam} rules={r} items={items} />}
+      {/* the error shows here, next to the button: the form is long */}
+      <Oops text={err} />
+      <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || badLink || badTeam || parsed.some((x) => x === null) || agorot(fee) === undefined || agorot(min) === undefined} onPress={() => { void save(); }} />
       <Action kind="text" label="לכבות הזמנות ותורים ולהשאיר רק שיחה" disabled={busy} onPress={() => { void save(null); }} style={{ alignSelf: 'flex-start' }} />
     </View>
+  );
+}
+
+/**
+ * The team: names customers choose from, and for each one the hours and services that differ.
+ * Everybody keeps the chair they were given, so the appointments already on it stay theirs.
+ */
+function Team({ team, setTeam, rules, items }: { team: Person[]; setTeam: (t: Person[]) => void; rules: ShopRules; items: ShopItem[] }) {
+  const services = items.filter((x) => x.kind === 'service' && x.state !== 'off');
+  const put = (i: number, x: Partial<Person>) => setTeam(team.map((t, n) => (n === i ? { ...t, ...x } : t)));
+  const blank = (seat: number): Person => ({ seat, name: '', not: [], own: false, hours: DAYS.map((_, d) => writeHours(rules.hours[d])) });
+  const free = () => Array.from({ length: 10 }, (_, i) => i + 1).find((s) => !team.some((t) => t.seat === s));
+  if (team.length === 0) {
+    return (
+      <Panel style={{ gap: 10 }}>
+        <H size={18}>צוות</H>
+        <Small>אם יש כמה אנשים שנותנים את השירות, אפשר לכתוב את השמות. הלקוחות יבחרו אצל מי, או ״לא משנה״, ולכל אחד יכולות להיות שעות ושירותים משלו.</Small>
+        <Action kind="side" label="לכתוב שמות של הצוות" onPress={() => setTeam(Array.from({ length: Math.max(1, rules.seats) }, (_, i) => blank(i + 1)))} style={{ alignSelf: 'flex-start' }} />
+      </Panel>
+    );
+  }
+  return (
+    <Panel style={{ gap: 12 }}>
+      <H size={18}>צוות</H>
+      <Small>הלקוחות רואים את השמות ובוחרים אצל מי, או ״לא משנה״. תורים שכבר ביומן נשארים במקום שלהם (הראשון ברשימה מקבל את מה שהיה בכיסא 1, וכן הלאה). אפשר להעביר תור לאיש צוות אחר מהיומן.</Small>
+      {team.map((t, i) => (
+        <View key={t.seat} style={{ gap: 8, borderTopWidth: i ? 1 : 0, borderTopColor: B.line, paddingTop: i ? 10 : 0 }}>
+          <Field label="שם" value={t.name} onChangeText={(name) => put(i, { name })} maxLength={40} placeholder="דנה" hint={t.name.trim() ? undefined : 'חסר שם'} />
+          <Tick on={t.own} onChange={(own) => put(i, { own })} label="שעות שונות משעות העסק" />
+          {t.own && DAYS.map((d, n) => (
+            <Field key={d} label={`יום ${d}`} value={t.hours[n]} onChangeText={(v) => put(i, { hours: t.hours.map((h, k) => (k === n ? v : h)) })} placeholder="חופש" hint={readHours(t.hours[n]) === null ? 'לא הבנתי. לדוגמה: 9:00-14:00' : undefined} />
+          ))}
+          {services.length > 1 && (
+            <View style={{ gap: 4 }}>
+              <Small color={B.ink}>השירותים של {t.name.trim() || 'איש הצוות הזה'}:</Small>
+              {services.map((s) => <Tick key={s.id} on={!t.not.includes(s.id)} onChange={(on) => put(i, { not: on ? t.not.filter((x) => x !== s.id) : [...t.not, s.id] })} label={s.name} />)}
+              <Small>שירות חדש שמוסיפים מסומן אצל כולם.</Small>
+            </View>
+          )}
+          <Action kind="text" label="להסיר מהצוות" onPress={() => setTeam(team.filter((_, n) => n !== i))} style={{ alignSelf: 'flex-start' }} />
+        </View>
+      ))}
+      {!!free() && <Action kind="side" label="להוסיף איש צוות" onPress={() => setTeam([...team, blank(free() as number)])} style={{ alignSelf: 'flex-start' }} />}
+      <Small>כל אחד יכול לקבל קישור ליומן עם התורים שלו בלבד, בטאב יומן.</Small>
+    </Panel>
   );
 }
 

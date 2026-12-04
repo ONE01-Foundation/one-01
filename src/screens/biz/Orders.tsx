@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
 import { prettyPhone, repLink, siteOrigin, type RepProfile } from '../../services/rep';
-import { dateOf, dayLabel, money, onDay, shop, timeOf, type ShopAsk, type ShopBoard, type ShopBooked, type ShopCard, type ShopDue, type ShopMissed, type ShopOrder, type ShopPartner, type ShopPassed, type ShopShows, type ShopWait } from '../../services/shop';
+import { dateOf, dayLabel, money, onDay, shop, staffName, timeOf, type ShopAsk, type ShopBoard, type ShopBooked, type ShopCard, type ShopDue, type ShopMissed, type ShopOrder, type ShopPartner, type ShopPassed, type ShopRules, type ShopShows, type ShopWait } from '../../services/shop';
 import type { ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Action, ago, B, CopyAction, Field, H, Oops, Panel, Small } from './kit';
@@ -28,6 +28,9 @@ const when = (o: ShopOrder) => (o.starts_at ? `${dayLabel(dateOf(o.starts_at))} 
 const sum = (o: ShopOrder) => `${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''}`;
 const wa = (o: ShopOrder, text: string) => { void Linking.openURL(`https://wa.me/${o.phone}?text=${encodeURIComponent(text)}`); };
 const at = (iso: string) => `${dayLabel(dateOf(iso))} ב-${timeOf(iso)}`;
+/** With a team: the person the appointment is with. */
+const withWhom = (rules: ShopRules, o: { kind?: string; seat: number }) => ((o.kind ?? 'booking') === 'booking' ? staffName(rules, o.seat) : null);
+const atWho = (name: string | null) => (name ? `, אצל ${name}` : '');
 /** Said only when the customer moved it; an owner's own move isn't news to the owner. */
 const movedBy = (o: ShopOrder) => (o.moved_at && o.moved_from ? `הועבר מ${at(o.moved_from)} דרך הקישור, ${ago(o.moved_at)}.` : '');
 
@@ -39,7 +42,7 @@ const before = (s: { visits: number; noshow: number }) => {
 const weeks = (days: number) => { const w = Math.max(1, Math.round(days / 7)); return w === 1 ? 'שבוע' : w === 2 ? 'שבועיים' : `${w} שבועות`; };
 
 /** One request that waits for a yes or a no. */
-export function Request({ o, me, p, load, from, seen }: { o: ShopOrder; me: ManagedRep; p: RepProfile; load: () => Promise<void>; from?: string; seen?: { visits: number; noshow: number } }) {
+export function Request({ o, me, p, load, from, seen, who }: { o: ShopOrder; me: ManagedRep; p: RepProfile; load: () => Promise<void>; from?: string; seen?: { visits: number; noshow: number }; who?: string | null }) {
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -54,7 +57,7 @@ export function Request({ o, me, p, load, from, seen }: { o: ShopOrder; me: Mana
         <T w="500" style={{ color: B.amber, fontSize: 14 }}>{o.kind === 'booking' ? 'בקשה לתור' : o.how === 'delivery' ? 'הזמנה למשלוח' : 'הזמנה לאיסוף'}</T>
         <T style={{ color: B.soft, fontSize: 14 }}>{ago(o.created_at)}</T>
       </View>
-      <H size={19}>{when(o)}</H>
+      <H size={19}>{when(o)}{atWho(who ?? null)}</H>
       {!!movedBy(o) && <Small color={B.amber}>{movedBy(o)}</Small>}
       <T style={{ color: B.ink }}>{what(o)}, {sum(o)}</T>
       <Small>{[o.name, prettyPhone(o.phone), o.address].filter(Boolean).join(' · ')}</Small>
@@ -299,9 +302,12 @@ function Partners({ p, me, list, load }: { p: RepProfile; me: ManagedRep; list: 
 export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; board: ShopBoard; load: () => Promise<void> }) {
   const [cuts, setCuts] = useState(0);
   const [shifted, setShifted] = useState<ShopOrder | null>(null);
+  const [person, setPerson] = useState(0); // 0 = everybody's days
+  const team = board.shop.staff ?? [];
   const fresh = waiting(board);
   // an appointment that started moves to "did they come?"; other things stay an hour after their time
-  const ahead = board.next.filter((o) => o.status === 'confirmed' && o.starts_at && (o.kind === 'booking' ? Date.parse(o.starts_at) > Date.now() : Date.parse(o.ends_at ?? o.starts_at) > Date.now() - 36e5));
+  const ahead = board.next.filter((o) => o.status === 'confirmed' && o.starts_at && (o.kind === 'booking' ? Date.parse(o.starts_at) > Date.now() : Date.parse(o.ends_at ?? o.starts_at) > Date.now() - 36e5))
+    .filter((o) => !person || o.kind === 'order' || o.seat === person);
   const passed = board.passed ?? [];
   const due = board.due ?? [];
   const now = board.recent.filter((o) => o.kind === 'order' && o.status === 'confirmed' && !o.starts_at);
@@ -311,7 +317,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
   const act = async (body: Record<string, unknown>) => { await shop({ ...body, slug: me.slug, key: me.key }).catch(() => undefined); haptic.success(); await load(); };
   const soon = ahead.filter((o) => o.kind === 'booking' && o.phone && dateOf(o.starts_at as string) === tomorrow);
   const remind = (o: ShopOrder) => {
-    wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${board.shop.address ? `, ${board.shop.address}` : ''}.${o.here ? `\nלאשר הגעה, להחליף שעה או לבטל: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`);
+    wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${atWho(withWhom(board.shop, o))}${board.shop.address ? `, ${board.shop.address}` : ''}.${o.here ? `\nלאשר הגעה, להחליף שעה או לבטל: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`);
     void act({ action: 'reminded', id: o.id });
   };
   const cancel = (o: ShopOrder, all: boolean, tell: boolean) => {
@@ -319,7 +325,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
     setCuts((n) => n + 1); setShifted(null);
     void act({ action: 'unbook', id: o.id, all });
   };
-  const shift = (o: ShopOrder) => (x: { date: string; time?: string }) => shop<{ times?: string[]; order?: ShopOrder }>({ action: 'shift', slug: me.slug, key: me.key, id: o.id, ...x });
+  const shift = (o: ShopOrder) => (x: { date: string; time?: string; seat?: number }) => shop<{ times?: string[]; order?: ShopOrder }>({ action: 'shift', slug: me.slug, key: me.key, id: o.id, ...x });
   // the message goes from its own button: a window opened after waiting for the server is often blocked
   const moved = (o: ShopOrder, to: ShopOrder) => { setShifted({ ...to, here: o.here }); setCuts((n) => n + 1); void load(); };
   const invite = (d: ShopDue) => {
@@ -350,16 +356,16 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
       ))}
       {!!shifted?.starts_at && (
         <Panel style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
-          <H size={18}>הועבר: {shifted.name}, {when(shifted)}</H>
+          <H size={18}>הועבר: {shifted.name}, {when(shifted)}{atWho(withWhom(board.shop, shifted))}</H>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {!!shifted.phone && <Action kind="side" label="לכתוב בוואטסאפ על השעה החדשה" onPress={() => wa(shifted, `היי ${shifted.name}, כאן ${p.name}. התור שלך הועבר: ${what(shifted)}, ${when(shifted)}${board.shop.address ? `, ${board.shop.address}` : ''}.${shifted.here ? `\nלאשר הגעה, להחליף שעה או לבטל: ${repLink(p.slug)}&here=${shifted.here}` : ''}`)} />}
+            {!!shifted.phone && <Action kind="side" label="לכתוב ללקוח בוואטסאפ על השינוי" onPress={() => wa(shifted, `היי ${shifted.name}, כאן ${p.name}. התור שלך הועבר: ${what(shifted)}, ${when(shifted)}${atWho(withWhom(board.shop, shifted))}${board.shop.address ? `, ${board.shop.address}` : ''}.${shifted.here ? `\nלאשר הגעה, להחליף שעה או לבטל: ${repLink(p.slug)}&here=${shifted.here}` : ''}`)} />}
             <Action kind="text" label="סגירה" onPress={() => setShifted(null)} />
           </View>
         </Panel>
       )}
-      {board.mode === 'service' && <AddBooking p={p} me={me} items={board.items} cuts={cuts} address={board.shop.address} load={load} />}
+      {board.mode === 'service' && <AddBooking p={p} me={me} items={board.items} team={team} cuts={cuts} address={board.shop.address} load={load} />}
       {fresh.length === 0 && ahead.length === 0 && now.length === 0 && passed.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
-      {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} from={sentBy(board, o)} seen={o.phone ? board.seen?.[o.phone] : undefined} />)}
+      {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} from={sentBy(board, o)} seen={o.phone ? board.seen?.[o.phone] : undefined} who={withWhom(board.shop, o)} />)}
       {passed.length > 0 && <Passed list={passed} mark={(id, status) => { void act({ action: 'decide', id, status }); }} />}
       {soon.length > 0 && <Tomorrow list={soon} remind={remind} />}
       <Due list={due} stats={board.invites} invite={invite} drop={(d) => { void act({ action: 'invited', id: d.id, stop: true }); }} />
@@ -367,19 +373,25 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
       <Ended list={(board.cards ?? []).filter((c) => c.ended)} p={p} close={(c) => { void act({ action: 'uncard', id: c.id }); }} />
       {now.length > 0 && <H size={18}>בהכנה</H>}
       {now.map((o) => <Row key={o.id} o={o} onDone={() => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }} />)}
+      {team.length > 1 && (days.length > 0 || person > 0) && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {[{ seat: 0, name: 'כולם' }, ...team].map((t) => <Action key={t.seat} kind={t.seat === person ? 'main' : 'side'} label={t.name} onPress={() => setPerson(t.seat)} style={{ paddingHorizontal: 12 }} />)}
+        </View>
+      )}
+      {person > 0 && days.length === 0 && <Small>אין תורים קדימה אצל {staffName(board.shop, person)}.</Small>}
       {days.map((d) => (
         <View key={d} style={{ gap: 8 }}>
           <H size={18}>{dayLabel(d)}</H>
           {ahead.filter((o) => dateOf(o.starts_at as string) === d).map((o) => (o.kind === 'block'
             ? (
               <Panel key={o.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: B.ground, borderWidth: 1, borderColor: B.line, paddingVertical: 8 }}>
-                <T style={{ flex: 1, color: B.soft }}>{timeOf(o.starts_at as string)}-{timeOf(o.ends_at as string)} {o.note || 'חסום'}</T>
+                <T style={{ flex: 1, color: B.soft }}>{timeOf(o.starts_at as string)}-{timeOf(o.ends_at as string)} {o.note || 'חסום'}{team.length > 0 && !person ? `, ${staffName(board.shop, o.seat) ?? ''}` : ''}</T>
                 <Action kind="text" label="לפתוח" onPress={() => { void act({ action: 'unblock', id: o.id }); }} />
               </Panel>
             )
             : <Row key={o.id} o={o} card={o.kind === 'booking' ? cardFor(board.cards, o) : undefined} onDone={o.kind === 'booking' ? undefined : () => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
                 onRemind={soon.includes(o) ? () => remind(o) : undefined} onCancel={o.kind === 'booking' ? (all, tell) => cancel(o, all, tell) : undefined}
-                shift={o.kind === 'booking' ? shift(o) : undefined} onMoved={(to) => moved(o, to)} />))}
+                shift={o.kind === 'booking' ? shift(o) : undefined} onMoved={(to) => moved(o, to)} who={person ? null : withWhom(board.shop, o)} team={team} />))}
         </View>
       ))}
       {board.waits.length > 0 && (
@@ -395,13 +407,15 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
         </Panel>
       )}
       {board.mode === 'service' && p.status === 'live' && <Partners p={p} me={me} list={board.partners} load={load} />}
-      {board.mode === 'service' && <Block me={me} load={load} />}
+      {board.mode === 'service' && <Block me={me} team={team} load={load} />}
       {board.mode === 'service' && (
         <Panel style={{ gap: 8 }}>
           <H size={17}>לראות ביומן שלך</H>
           <Small>קישור שמוסיפים ל-Google Calendar ("יומנים אחרים", "מכתובת URL") או ליומן של אפל. התורים מופיעים שם לבד, ולפעמים מתעדכנים באיחור של כמה שעות.</Small>
           <CopyAction value={board.cal} label="להעתיק קישור ליומן" style={{ alignSelf: 'flex-start' }} />
           <Small>מי שיש לו את הקישור רואה את התורים, כולל שמות וטלפונים.</Small>
+          {(board.cals ?? []).length > 0 && <Small color={B.ink}>לכל איש צוות יש קישור משלו, רק עם התורים שלו:</Small>}
+          {(board.cals ?? []).map((c) => <CopyAction key={c.seat} value={c.url} label={`להעתיק את היומן של ${c.name}`} style={{ alignSelf: 'flex-start' }} />)}
         </Panel>
       )}
       {past.length > 0 && <H size={17}>לפני כן</H>}
@@ -410,7 +424,17 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
   );
 }
 
-type Shift = (x: { date: string; time?: string }) => Promise<{ times?: string[]; order?: ShopOrder }>;
+type Shift = (x: { date: string; time?: string; seat?: number }) => Promise<{ times?: string[]; order?: ShopOrder }>;
+type Team = NonNullable<ShopRules['staff']>;
+/** With a team: whose. `all` adds a first choice for "anybody" (or "everybody"). */
+function People({ team, seat, set, all }: { team: Team; seat: number; set: (s: number) => void; all?: string }) {
+  if (team.length < 2 && !all) return null;
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      {[...(all ? [{ seat: 0, name: all }] : []), ...team].map((t) => <Action key={t.seat} kind={t.seat === seat ? 'main' : 'side'} label={t.name} onPress={() => set(t.seat)} style={{ paddingHorizontal: 12 }} />)}
+    </View>
+  );
+}
 /** The customer's open punch card, when this appointment is one of its services. */
 export const cardFor = (cards: ShopCard[] | undefined, o: { phone: string | null; lines: { id?: number }[] }) =>
   (o.phone ? cards?.find((c) => c.phone === o.phone && o.lines.some((l) => !!l.id && c.items.includes(l.id))) : undefined);
@@ -420,7 +444,7 @@ export const cardLine = (c: ShopCard) => (c.ended
   : `בכרטיסייה: נוצלו ${c.used} מתוך ${c.total}.`);
 const day = (date: string) => { const [, m, d] = date.split('-').map(Number); return `${d}.${m}`; };
 
-function Row({ o, card, onDone, onRemind, onCancel, shift, onMoved }: { o: ShopOrder; card?: ShopCard; onDone?: () => void; onRemind?: () => void; onCancel?: (all: boolean, tell: boolean) => void; shift?: Shift; onMoved?: (to: ShopOrder) => void }) {
+function Row({ o, card, onDone, onRemind, onCancel, shift, onMoved, who, team = [] }: { o: ShopOrder; card?: ShopCard; onDone?: () => void; onRemind?: () => void; onCancel?: (all: boolean, tell: boolean) => void; shift?: Shift; onMoved?: (to: ShopOrder) => void; who?: string | null; team?: Team }) {
   const [sure, setSure] = useState(false);
   const [moving, setMoving] = useState(false);
   return (
@@ -430,7 +454,7 @@ function Row({ o, card, onDone, onRemind, onCancel, shift, onMoved }: { o: ShopO
         <T w="500" style={{ flex: 1, color: B.ink }}>{o.name}</T>
         <T style={{ color: B.ink }}>{sum(o)}</T>
       </View>
-      <Small>{[what(o), o.how === 'delivery' ? `משלוח: ${o.address}` : o.how === 'pickup' ? 'איסוף' : '', o.series ? 'תור קבוע' : '', o.note].filter(Boolean).join(' · ')}</Small>
+      <Small>{[who ? `אצל ${who}` : '', what(o), o.how === 'delivery' ? `משלוח: ${o.address}` : o.how === 'pickup' ? 'איסוף' : '', o.series ? 'תור קבוע' : '', o.note].filter(Boolean).join(' · ')}</Small>
       {!!movedBy(o) && <Small color={B.amber}>{movedBy(o)}</Small>}
       {!!card && <Small color={card.ended ? B.amber : B.green}>{cardLine(card)}</Small>}
       {o.coming_at ? <Small color={B.green}>אישרו הגעה {ago(o.coming_at)}</Small> : !!o.reminded_at && <Small>תזכורת נפתחה בוואטסאפ {ago(o.reminded_at)}</Small>}
@@ -441,7 +465,7 @@ function Row({ o, card, onDone, onRemind, onCancel, shift, onMoved }: { o: ShopO
         {shift && !moving && !sure && <Action kind="text" label="להזיז" onPress={() => setMoving(true)} />}
         {onCancel && !sure && !moving && <Action kind="text" label="לבטל" onPress={() => setSure(true)} />}
       </View>
-      {shift && moving && <MoveBox o={o} shift={shift} close={() => setMoving(false)} done={(to) => { setMoving(false); onMoved?.(to); }} />}
+      {shift && moving && <MoveBox o={o} shift={shift} team={team} close={() => setMoving(false)} done={(to) => { setMoving(false); onMoved?.(to); }} />}
       {onCancel && sure && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Action kind="danger" label="לבטל את התור" onPress={() => { setSure(false); onCancel(false, false); }} />
@@ -454,28 +478,30 @@ function Row({ o, card, onDone, onRemind, onCancel, shift, onMoved }: { o: ShopO
   );
 }
 
-/** Another time for an appointment: the free times of a day, or any hour the owner writes. */
-function MoveBox({ o, shift, close, done }: { o: ShopOrder; shift: Shift; close: () => void; done: (to: ShopOrder) => void }) {
+/** Another time for an appointment, or another person at the same time: the free times of a day, or any hour the owner writes. */
+function MoveBox({ o, shift, team, close, done }: { o: ShopOrder; shift: Shift; team: Team; close: () => void; done: (to: ShopOrder) => void }) {
   const days = Array.from({ length: 14 }, (_, i) => dateOf(new Date(Date.now() + i * 864e5)));
   const was = o.starts_at as string;
   const [day, setDay] = useState(Math.max(0, days.indexOf(dateOf(was))));
+  const [seat, setSeat] = useState(o.seat);
   const [times, setTimes] = useState<string[] | null>(null);
   const [time, setTime] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const staffed = team.length > 0;
   useEffect(() => {
     let live = true;
     setTimes(null);
-    shift({ date: days[day] })
-      .then((r) => { if (live) setTimes((r.times ?? []).filter((t) => !(days[day] === dateOf(was) && t === timeOf(was)))); })
+    shift({ date: days[day], seat: staffed ? seat : undefined }) // its own hour is "another time" only with another person
+      .then((r) => { if (live) setTimes((r.times ?? []).filter((t) => seat !== o.seat || !(days[day] === dateOf(was) && t === timeOf(was)))); })
       .catch(() => { if (live) setTimes([]); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [day]);
+  }, [day, seat]);
   const save = async () => {
     setBusy(true); setErr(null);
     try {
-      const r = await shift({ date: days[day], time: time.trim().padStart(5, '0') });
+      const r = await shift({ date: days[day], time: time.trim().padStart(5, '0'), seat: staffed ? seat : undefined });
       haptic.success();
       if (r.order) done(r.order);
     } catch (e) { haptic.warning(); setErr(e instanceof Error ? e.message : String(e)); setBusy(false); }
@@ -483,6 +509,7 @@ function MoveBox({ o, shift, close, done }: { o: ShopOrder; shift: Shift; close:
   return (
     <View style={{ gap: 8, marginTop: 6 }}>
       <Small color={B.ink}>להעביר ל:</Small>
+      {staffed && <People team={team} seat={seat} set={(s) => { setSeat(s); setTime(''); }} />}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {days.map((d, i) => <Action key={d} kind={i === day ? 'main' : 'side'} label={dayLabel(d)} onPress={() => { setDay(i); setTime(''); }} style={{ paddingHorizontal: 12 }} />)}
       </View>
@@ -507,10 +534,13 @@ const short = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}
 const EVERY: [number, string][] = [[0, 'פעם אחת'], [1, 'כל שבוע'], [2, 'כל שבועיים'], [3, 'כל 3 שבועות'], [4, 'כל 4 שבועות'], [6, 'כל 6 שבועות']];
 
 /** An appointment made by phone or in person: into the same calendar, so nothing is booked twice. */
-function AddBooking({ p, me, items, cuts, address, load }: { p: RepProfile; me: ManagedRep; items: ShopBoard['items']; cuts: number; address: string; load: () => Promise<void> }) {
+function AddBooking({ p, me, items, team, cuts, address, load }: { p: RepProfile; me: ManagedRep; items: ShopBoard['items']; team: Team; cuts: number; address: string; load: () => Promise<void> }) {
   const services = items.filter((x) => x.kind === 'service' && x.state === 'on');
   const [on, setOn] = useState(false);
   const [ids, setIds] = useState<number[]>([]);
+  const [chosen, setSeat] = useState(0); // 0 = whoever does it and is free
+  const able = team.filter((t) => !ids.some((id) => t.not.includes(id)));
+  const seat = able.some((t) => t.seat === chosen) ? chosen : 0;
   const [day, setDay] = useState(0);
   const [times, setTimes] = useState<string[] | null>(null);
   const [time, setTime] = useState('');
@@ -527,16 +557,16 @@ function AddBooking({ p, me, items, cuts, address, load }: { p: RepProfile; me: 
     if (!on || !key) { setTimes(null); return undefined; }
     let live = true;
     setTimes(null);
-    shop<ShopBooked>({ action: 'book', slug: me.slug, key: me.key, lines: key.split(',').map((id) => ({ id: Number(id) })), date: days[day] })
+    shop<ShopBooked>({ action: 'book', slug: me.slug, key: me.key, lines: key.split(',').map((id) => ({ id: Number(id) })), date: days[day], seat: seat || undefined })
       .then((r) => { if (live) setTimes(r.times ?? []); }).catch(() => { if (live) setTimes([]); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, key, day, me.slug, me.key]);
+  }, [on, key, day, seat, me.slug, me.key]);
   useEffect(() => { setDone(null); }, [cuts]); // after a cancel the confirmation would list dates that are gone
   if (!on) {
     return (
       <View style={{ gap: 12 }}>
-        {done && done.made.length > 0 && <Booked x={done} p={p} address={address} close={() => setDone(null)} />}
+        {done && done.made.length > 0 && <Booked x={done} p={p} team={team} address={address} close={() => setDone(null)} />}
         <Action kind="side" label="תור שנקבע בטלפון" onPress={() => { setOn(true); setDone(null); }} style={{ alignSelf: 'flex-start' }} />
       </View>
     );
@@ -545,7 +575,7 @@ function AddBooking({ p, me, items, cuts, address, load }: { p: RepProfile; me: 
   const save = async () => {
     setBusy(true); setErr(null);
     try {
-      const r = await shop<ShopBooked>({ action: 'book', slug: me.slug, key: me.key, lines: ids.map((id) => ({ id })), date: days[day], time: time.trim().padStart(5, '0'), name, phone, every, count: Number(count) || 1 });
+      const r = await shop<ShopBooked>({ action: 'book', slug: me.slug, key: me.key, lines: ids.map((id) => ({ id })), date: days[day], time: time.trim().padStart(5, '0'), name, phone, every, count: Number(count) || 1, seat: seat || undefined });
       haptic.success();
       await load();
       setDone({ made: r.made ?? [], skipped: r.skipped ?? [], name: name.trim(), phone: phone.replace(/\D/g, ''), what });
@@ -562,6 +592,9 @@ function AddBooking({ p, me, items, cuts, address, load }: { p: RepProfile; me: 
           {services.map((s) => <Action key={s.id} kind={ids.includes(s.id) ? 'main' : 'side'} label={s.name} onPress={() => setIds(ids.includes(s.id) ? ids.filter((x) => x !== s.id) : [...ids, s.id])} style={{ paddingHorizontal: 12 }} />)}
         </View>
       )}
+      {team.length > 1 && ids.length > 0 && (able.length === 0
+        ? <Small color={B.amber}>אף אחד בצוות לא מסומן על כל השירותים האלה ביחד. אפשר לקבוע בכל זאת, או לסמן בהגדרות הצוות.</Small>
+        : <People team={able} seat={seat} set={setSeat} all="לא משנה" />)}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {days.map((d, i) => <Action key={d} kind={i === day ? 'main' : 'side'} label={dayLabel(d)} onPress={() => setDay(i)} style={{ paddingHorizontal: 12 }} />)}
       </View>
@@ -589,9 +622,9 @@ function AddBooking({ p, me, items, cuts, address, load }: { p: RepProfile; me: 
 }
 
 /** What was just booked, and the confirmation to send. */
-function Booked({ x, p, address, close }: { x: { made: NonNullable<ShopBooked['made']>; skipped: NonNullable<ShopBooked['skipped']>; name: string; phone: string; what: string }; p: RepProfile; address: string; close: () => void }) {
+function Booked({ x, p, team, address, close }: { x: { made: NonNullable<ShopBooked['made']>; skipped: NonNullable<ShopBooked['skipped']>; name: string; phone: string; what: string }; p: RepProfile; team: Team; address: string; close: () => void }) {
   const first = x.made[0];
-  const at = `${dayLabel(dateOf(first.starts_at))} ב-${timeOf(first.starts_at)}`;
+  const at = `${dayLabel(dateOf(first.starts_at))} ב-${timeOf(first.starts_at)}${atWho(team.find((t) => t.seat === first.seat)?.name ?? null)}`;
   const text = `היי ${x.name}, כאן ${p.name}. נקבע לך תור: ${x.what}, ${at}${address ? `, ${address}` : ''}.${x.made.length > 1 ? `\nוגם: ${x.made.slice(1).map((m) => short(dateOf(m.starts_at))).join(', ')}, באותה שעה.` : ''}\nלאשר הגעה, להחליף שעה או לבטל: ${repLink(p.slug)}&here=${first.here}`;
   return (
     <Panel style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
@@ -606,8 +639,9 @@ function Booked({ x, p, address, close }: { x: { made: NonNullable<ShopBooked['m
   );
 }
 
-function Block({ me, load }: { me: ManagedRep; load: () => Promise<void> }) {
+function Block({ me, team, load }: { me: ManagedRep; team: Team; load: () => Promise<void> }) {
   const [on, setOn] = useState(false);
+  const [seat, setSeat] = useState(0); // 0 = everybody
   const [day, setDay] = useState(0);
   const [from, setFrom] = useState('13:00');
   const [to, setTo] = useState('14:00');
@@ -617,11 +651,12 @@ function Block({ me, load }: { me: ManagedRep; load: () => Promise<void> }) {
   const days = Array.from({ length: 8 }, (_, i) => dateOf(new Date(Date.now() + i * 864e5)));
   const save = async () => {
     setErr(null);
-    try { await shop({ action: 'block', slug: me.slug, key: me.key, date: days[day], from: from.padStart(5, '0'), to: to.padStart(5, '0'), note }); haptic.success(); setOn(false); await load(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    try { await shop({ action: 'block', slug: me.slug, key: me.key, date: days[day], from: from.padStart(5, '0'), to: to.padStart(5, '0'), note, seat: seat || undefined }); haptic.success(); setOn(false); await load(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   };
   return (
     <Panel style={{ gap: 10 }}>
       <H size={17}>לחסום שעות</H>
+      {team.length > 1 && <People team={team} seat={seat} set={setSeat} all="כולם" />}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {days.map((d, i) => <Action key={d} kind={i === day ? 'main' : 'side'} label={dayLabel(d)} onPress={() => setDay(i)} style={{ paddingHorizontal: 12 }} />)}
       </View>

@@ -2,6 +2,8 @@
 //   public:  catalog · slots · place · mine · cancel · times · move · wait · leave · here (the link in a reminder: "I'll come", another time, or cancel)
 //   owner:   board · customers · setup · item · items · drop · parse · decide · reminded · invited · review · book · unbook · shift · block · unblock · unwait · partner · partnered · card · punch · uncard   (slug + management key)
 // A punch card is sold by hand and paid at the business; what it used is counted from the calendar (rules.ts `punches`).
+// A team: every person sits on a chair of their own (`seat`), with their own hours and the services they don't do.
+// A customer picks a person or "anybody"; moving keeps the same person. Each person can have a calendar link of their own.
 // `book` is an appointment the owner made by phone or in person (once, or a regular every few weeks): the same
 // calendar, so nothing is booked twice, but never counted as a request through ONE.
 // An appointment can move instead of being cancelled: a customer to a free time within the hours, the owner to
@@ -9,13 +11,13 @@
 // A wanted hour that isn't free is counted (which hour, never who), and partners are asked for the same service.
 // After an appointment the owner may mark "didn't come". A customer who ticked "tell me when it's time again"
 // shows up on the owner's board when their usual gap has passed; the owner invites by WhatsApp, by hand.
-//   GET ?cal=<slug>.<secret>   the owner's calendar, for Google or Apple
+//   GET ?cal=<slug>.<secret>[.<seat>]   the owner's calendar (or one person's), for Google or Apple
 // Prices, sums and free times come from rules.ts and the database, never from
 // the AI or from what the browser sends. No card details, no online payment.
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import {
-  addDays, type Busy, type Card, cleanItem, cleanShop, closest, covers, customers, type Dealt, days, due, freeSeats, history, ics, instant, invites, type Item, missed, missing, money, openNow, PARSE_PROMPT,
-  parsedItems, passed, priceLines, type Priced, punches, type Served, type Shop, shows, slotsOn, toAsk, total, twin, type Visit, wall, week,
+  addDays, type Busy, type Card, chairs, cleanItem, cleanShop, closest, covers, customers, type Dealt, days, due, freeAt, freeSeats, history, ics, instant, invites, type Item, missed, missing, money, openNow, PARSE_PROMPT,
+  parsedItems, passed, priceLines, type Priced, punches, seatsOf, type Served, type Shop, shows, slotsOn, staffName, toAsk, total, twin, type Visit, wall, week,
 } from './rules.ts'
 
 const CORS = {
@@ -101,11 +103,13 @@ interface Held { id: number; kind: string; status: string; starts_at: string; en
 const HELD = 'id, kind, status, starts_at, ends_at, seat'
 const movable = (o: Held | null): o is Held => !!o && o.kind === 'booking' && ['new', 'confirmed'].includes(o.status) && Date.parse(o.starts_at) > Date.now()
 const lengthOf = (o: Held) => Math.round((Date.parse(o.ends_at) - Date.parse(o.starts_at)) / 60_000)
+/** A customer's appointment stays with the same person; without a team any chair will do. */
+const whoFor = (p: P, o: Held) => (p.shop.staff.some((s) => s.seat === o.seat) ? chairs(p.shop, [], o.seat) : chairs(p.shop))
 /** Free times for this appointment. Its own hour doesn't count as taken, so it can also shift by a little. */
 async function timesFor(p: P, o: Held) {
   const at = new Date()
   const busy = (await busyOf(p, at, new Date(at.getTime() + (p.shop.ahead + 2) * DAY * 1000))).filter((x) => x.id !== o.id)
-  return { minutes: lengthOf(o), now: o.starts_at, days: days(p.shop, lengthOf(o), busy, at) }
+  return { minutes: lengthOf(o), now: o.starts_at, who: staffName(p.shop, o.seat), days: days(p.shop, lengthOf(o), busy, at, 14, whoFor(p, o)) }
 }
 /** Moves it and keeps everything else; one update, so the old hour is let go only when the new one is held. */
 async function moveTo(p: P, o: Held, b: Body, by: 'customer' | 'business') {
@@ -115,16 +119,25 @@ async function moveTo(p: P, o: Held, b: Body, by: 'customer' | 'business') {
   if (!start) throw new Fail('time')
   const at = new Date()
   const length = lengthOf(o)
-  const busy = (await busyOf(p, ...span(date))).filter((x) => x.id !== o.id)
-  // a customer gets what anybody could book now; the owner may write any hour, as in `book`
-  if (by === 'customer') {
-    if (date > addDays(wall(at).date, p.shop.ahead) || !slotsOn(date, p.shop, length, busy, at).includes(time)) throw new Fail('taken', 409)
-  } else if (start.getTime() < at.getTime() - DAY * 1000 || date > addDays(wall(at).date, 400)) throw new Fail('time')
-  if (start.getTime() === Date.parse(o.starts_at)) return await must(db.from('rep_orders').select(ORDER).eq('id', o.id).single())
   const end = new Date(start.getTime() + length * 60_000)
-  const seats = freeSeats(busy, p.shop.seats, start.getTime(), end.getTime()).sort((a, z) => Number(z === o.seat) - Number(a === o.seat))
+  const busy = (await busyOf(p, ...span(date))).filter((x) => x.id !== o.id)
+  let seats: number[]
+  // a customer gets what anybody could book now; the owner may write any hour, as in `book`, and may hand it to another person
+  if (by === 'customer') {
+    const who = whoFor(p, o)
+    if (date > addDays(wall(at).date, p.shop.ahead) || !slotsOn(date, p.shop, length, busy, at, who).includes(time)) throw new Fail('taken', 409)
+    seats = freeAt(who, busy, date, time, length)
+  } else {
+    if (start.getTime() < at.getTime() - DAY * 1000 || date > addDays(wall(at).date, 400)) throw new Fail('time')
+    const to = Number(b.seat) || 0
+    if (to && !seatsOf(p.shop).includes(to)) throw new Fail('staff')
+    seats = freeSeats(busy, to ? [to] : p.shop.staff.length ? [o.seat] : seatsOf(p.shop), start.getTime(), end.getTime())
+  }
+  seats.sort((a, z) => Number(z === o.seat) - Number(a === o.seat))
+  const same = start.getTime() === Date.parse(o.starts_at)
+  if (same && seats[0] === o.seat) return await must(db.from('rep_orders').select(ORDER).eq('id', o.id).single())
   for (const seat of seats) {
-    const { data, error } = await db.from('rep_orders').update({
+    const { data, error } = await db.from('rep_orders').update(same ? { seat, updated_at: now() } : { // only the person changed: the hour, the reminder and "I'll come" still hold
       starts_at: start.toISOString(), ends_at: end.toISOString(), seat, moved_from: o.starts_at, moved_at: by === 'customer' ? now() : null,
       coming_at: null, reminded_at: null, updated_at: now(), // "I'll come" and the reminder were for the old hour
     }).eq('id', o.id).in('status', ['new', 'confirmed']).select(ORDER).maybeSingle()
@@ -160,7 +173,7 @@ async function elsewhere(p: P, lines: Priced[], date: string, time: string | nul
     const items = twin(lines.map((l) => l.name), stock.filter((i) => i.profile_id === t.id))
     if (!items || date > addDays(wall(at).date, t.shop.ahead)) return null
     const length = items.reduce((n, i) => n + (i.minutes ?? 0), 0)
-    const times = closest(slotsOn(date, t.shop, length, await busyOf(t, ...span(date)), at), time)
+    const times = closest(slotsOn(date, t.shop, length, await busyOf(t, ...span(date)), at, chairs(t.shop, items.map((i) => i.id))), time)
     if (times.length === 0) return null
     return {
       slug: t.slug, name: t.name, address: t.shop.address, ids: items.map((i) => i.id), what: items.map((i) => i.name).join(' + '), minutes: length,
@@ -192,6 +205,9 @@ async function place(b: Body, ip: string) {
   const length = lines.reduce((n, l) => n + l.minutes, 0)
   const t = total(lines)
   const at = new Date()
+  const asked = Number(b.seat) || 0 // a person they chose; 0 = anybody
+  const who = chairs(p.shop, lines.map((l) => l.id), asked)
+  if (length > 0 && asked && who.length === 0) throw new Fail('staff')
   // who sent them, only if the two really agreed
   const by = clip(b.by, 40)
   const sender = by ? await must(db.from('rep_profiles').select('id').eq('slug', by).maybeSingle()) : null
@@ -211,10 +227,10 @@ async function place(b: Body, ip: string) {
   if (length > 0) {
     if (!start) throw new Fail('time')
     const busy = await busyOf(p, ...span(date))
-    if (!slotsOn(date, p.shop, length, busy, at).includes(time)) throw new Fail('taken', 409)
+    if (!slotsOn(date, p.shop, length, busy, at, who).includes(time)) throw new Fail('taken', 409)
     const end = new Date(start.getTime() + length * 60_000)
     Object.assign(row, { starts_at: start.toISOString(), ends_at: end.toISOString(), status: p.shop.auto ? 'confirmed' : 'new' })
-    for (const seat of freeSeats(busy, p.shop.seats, start.getTime(), end.getTime())) {
+    for (const seat of freeAt(who, busy, date, time, length)) {
       const { data, error } = await db.from('rep_orders').insert({ ...row, seat }).select(ORDER).single()
       if (!error) {
         await settle(p, via, refs)
@@ -253,7 +269,7 @@ async function told(p: P, b: Body, ref: string, o: any) {
     if (c) {
       const w = o.starts_at ? wall(new Date(o.starts_at)) : null
       const text = `${o.kind === 'booking' ? 'נשלחה בקשה לתור' : 'נשלחה הזמנה'}: ${o.lines.map((l: { name: string; qty: number; picks: string[] }) => `${l.qty > 1 ? `${l.qty} × ` : ''}${l.name}${l.picks.length ? ` (${l.picks.join(', ')})` : ''}`).join(', ')}. ` +
-        `${w ? `${w.date.split('-').reverse().join('.')} ${w.time}. ` : ''}${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''}.`
+        `${w ? `${w.date.split('-').reverse().join('.')} ${w.time}${o.kind === 'booking' && staffName(p.shop, o.seat) ? `, אצל ${staffName(p.shop, o.seat)}` : ''}. ` : ''}${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''}.`
       await must(db.from('rep_messages').insert({ conversation_id: c.id, role: 'rep', body: text.slice(0, 1900) }))
       if (o.phone) await must(db.from('rep_conversations').update({ customer_name: o.name, customer_phone: o.phone, last_at: now() }).eq('id', c.id))
     }
@@ -313,7 +329,9 @@ async function sell(p: P, b: Body) {
   return data as Card
 }
 
-const calSecret = async (p: P) => (await sha(`cal:${p.key_hash}`)).slice(0, 32)
+/** A calendar link: the whole business, or one person's (a different secret, so it opens nothing else). */
+const calSecret = async (p: P, seat = 0) => (await sha(`cal:${p.key_hash}${seat ? `:${seat}` : ''}`)).slice(0, 32)
+const calLink = async (p: P, seat = 0) => `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p, seat)}${seat ? `.${seat}` : ''}`
 /** The code in the reminder link: it opens one appointment, and dies when the management key changes. */
 const hereCode = async (p: P, id: number) => `${id}.${(await sha(`here:${id}:${p.key_hash}`)).slice(0, 20)}`
 
@@ -325,7 +343,9 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const p = await bySlug(b.slug)
       if (!p.mode || !['live', 'demo'].includes(p.status)) return { mode: null, items: [] }
       const { hours, pickup, delivery, fee, min, area, address, auto } = p.shop
-      return { mode: p.mode, demo: p.status === 'demo', open: openNow(p.shop, new Date()), shop: { hours, pickup, delivery, fee, min, area, address, auto }, items: (await itemsOf(p.id)).filter((x) => x.state !== 'off') }
+      // the names the owner wrote, and what each one doesn't do; their hours show up as free times
+      const staff = p.mode === 'service' ? p.shop.staff.map((s) => ({ seat: s.seat, name: s.name, not: s.not })) : []
+      return { mode: p.mode, demo: p.status === 'demo', open: openNow(p.shop, new Date()), shop: { hours, pickup, delivery, fee, min, area, address, auto }, staff, items: (await itemsOf(p.id)).filter((x) => x.state !== 'off') }
     }
     case 'slots': {
       await limit(`slots:${ip}`, 60, 60)
@@ -334,13 +354,18 @@ async function route(b: Body, ip: string): Promise<unknown> {
       if (typeof lines === 'string') throw new Fail(lines)
       const length = lines.reduce((n, l) => n + l.minutes, 0)
       const at = new Date()
+      const asked = Number(b.seat) || 0
+      const who = chairs(p.shop, lines.map((l) => l.id), asked)
+      // nobody on the team does all of these together
+      if (length > 0 && who.length === 0) return { minutes: length, days: [], nobody: true }
       const busy = length > 0 ? await busyOf(p, at, new Date(at.getTime() + (p.shop.ahead + 2) * DAY * 1000)) : []
-      const free = days(p.shop, length, busy, at)
+      const free = days(p.shop, length, busy, at, 14, who)
       const day = clip(b.day, 10)
       const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.time)) ? String(b.time) : null
-      if (length === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) || day > addDays(wall(at).date, 60)) return { minutes: length, days: free }
+      // one person was asked for: another person may still be free, so that hour isn't lost and no partner is offered
+      if (asked || length === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) || day > addDays(wall(at).date, 60)) return { minutes: length, days: free }
       // they asked for one certain time. Is it there?
-      const there = free.find((x) => x.date === day)?.slots ?? (day <= addDays(wall(at).date, p.shop.ahead) ? slotsOn(day, p.shop, length, busy, at) : [])
+      const there = free.find((x) => x.date === day)?.slots ?? (day <= addDays(wall(at).date, p.shop.ahead) ? slotsOn(day, p.shop, length, busy, at, who) : [])
       const why = missing(p.shop, day, time, there, length, at)
       if (!why) return { minutes: length, days: free }
       const ref = hex(crypto.getRandomValues(new Uint8Array(16)))
@@ -438,7 +463,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
         : null
       return {
         business: p.name, address: p.shop.address, what: row.lines.map((l: { name: string }) => l.name).join(' + '), total: row.total, open_total: row.open_total, starts_at: row.starts_at,
-        status: row.status, coming_at: row.coming_at, can: open && row.status !== 'cancelled', again_ok: row.again_ok, can_again: !!row.phone && ['new', 'confirmed', 'done'].includes(row.status),
+        who: staffName(p.shop, row.seat), status: row.status, coming_at: row.coming_at, can: open && row.status !== 'cancelled', again_ok: row.again_ok, can_again: !!row.phone && ['new', 'confirmed', 'done'].includes(row.status),
         card: card && used ? { what: card.what, total: card.total, used: used.used, until: card.until } : null,
       }
     }
@@ -493,7 +518,10 @@ async function route(b: Body, ip: string): Promise<unknown> {
         passed: passed(visits, at), shows: shows(visits, at), seen, due: again, invites: invites(visits, at),
         reviews: { ask: toAsk(served, new Set(asked.map((r) => r.phone)), at), sent: asked.filter((r) => r.review_sent && Date.parse(r.review_at) > at.getTime() - 30 * DAY * 1000).length },
         cards: cards.map((c) => ({ ...c, ...punches(c, visits, at) })),
-        cal:`${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p)}` }
+        cal: await calLink(p),
+        // one for each person, with only their own appointments
+        cals: await Promise.all(p.shop.staff.map(async (s) => ({ seat: s.seat, name: s.name, url: await calLink(p, s.seat) }))),
+      }
     }
     case 'customers': { // a year of everybody who left a phone, one line each
       const p = await owned(b, ip)
@@ -525,7 +553,13 @@ async function route(b: Body, ip: string): Promise<unknown> {
     case 'setup': {
       const p = await owned(b, ip)
       const mode = b.mode === 'service' || b.mode === 'shop' ? b.mode : null
-      await must(db.from('rep_profiles').update({ mode, shop: cleanShop((b.shop ?? {}) as Body), updated_at: now() }).eq('id', p.id))
+      const next = cleanShop((b.shop ?? {}) as Body)
+      // somebody who leaves the team (or a chair that goes) must not take appointments with them: those move first
+      const keep = `(${seatsOf(next).join(',')})`
+      const stuck = await must(db.from('rep_orders').select('id').eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed']).gt('ends_at', now()).not('seat', 'in', keep).limit(1))
+      if (stuck.length > 0) throw new Fail('staff_busy', 409)
+      await must(db.from('rep_orders').delete().eq('profile_id', p.id).eq('kind', 'block').gt('ends_at', now()).not('seat', 'in', keep))
+      await must(db.from('rep_profiles').update({ mode, shop: next, updated_at: now() }).eq('id', p.id))
       return { ok: true }
     }
     case 'item':
@@ -595,7 +629,11 @@ async function route(b: Body, ip: string): Promise<unknown> {
       if (length <= 0) throw new Fail('empty')
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))) throw new Fail('time')
       const at = new Date()
-      if (!b.time) return { minutes: length, times: slotsOn(date, { ...p.shop, notice: 0 }, length, await busyOf(p, ...span(date)), at) }
+      const ids = lines.map((l) => l.id)
+      const asked = Number(b.seat) || 0 // a person the owner chose; 0 = whoever does it and is free
+      if (asked && !seatsOf(p.shop).includes(asked)) throw new Fail('staff')
+      const who = chairs(p.shop, ids, asked)
+      if (!b.time) return { minutes: length, times: who.length ? slotsOn(date, { ...p.shop, notice: 0 }, length, await busyOf(p, ...span(date)), at, who) : [] }
       const time = clip(b.time, 5)
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Fail('time')
       const name = clip(b.name, 60)
@@ -607,7 +645,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const count = every ? Math.min(12, Math.max(1, Math.round(Number(b.count) || 1))) : 1
       const series = count > 1 ? hex(crypto.getRandomValues(new Uint8Array(8))) : null
       const t = total(lines)
-      const made: { id: number; starts_at: string; here: string }[] = []
+      const made: { id: number; starts_at: string; seat: number; here: string }[] = []
       const skipped: { date: string; why: 'taken' | 'time' }[] = []
       for (let k = 0; k < count; k++) {
         const d = addDays(date, k * 7 * every)
@@ -615,12 +653,15 @@ async function route(b: Body, ip: string): Promise<unknown> {
         // today's earlier hours are fine (somebody who just walked in); older days and far years are not
         if (!start || start.getTime() < at.getTime() - DAY * 1000 || d > addDays(wall(at).date, 400)) { skipped.push({ date: d, why: 'time' }); continue }
         const end = new Date(start.getTime() + length * 60_000)
-        let row: { id: number; starts_at: string } | null = null
-        for (let seat = 1; seat <= p.shop.seats && !row; seat++) {
+        // the owner may book any hour: first whoever works then and does it, then anyone who does it, then any chair
+        const order = asked ? [asked] : [...new Set([...freeAt(who, await busyOf(p, ...span(d)), d, time, length), ...who.map((c) => c.seat), ...(who.length ? [] : seatsOf(p.shop))])]
+        let row: { id: number; starts_at: string; seat: number } | null = null
+        for (const seat of order) {
+          if (row) break
           const { data, error } = await db.from('rep_orders').insert({
             profile_id: p.id, kind: 'booking', lines, total: t.sum, open_total: t.open, name, phone, note: clip(b.note, 300),
             starts_at: start.toISOString(), ends_at: end.toISOString(), seat, status: 'confirmed', by_owner: true, series,
-          }).select('id, starts_at').single()
+          }).select('id, starts_at, seat').single()
           if (!error) row = data
           else if (error.code !== '23P01') { // anything but "that chair is busy then"
             console.error('[shop] owner book', error.message)
@@ -640,7 +681,9 @@ async function route(b: Body, ip: string): Promise<unknown> {
       if (!b.time) {
         const date = clip(b.date, 10)
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))) throw new Fail('time')
-        return { minutes: lengthOf(o), times: slotsOn(date, { ...p.shop, notice: 0 }, lengthOf(o), (await busyOf(p, ...span(date))).filter((x) => x.id !== o.id), new Date()) }
+        // with a team: the times of the same person, or of the one the owner is handing it to
+        const who = p.shop.staff.length ? chairs(p.shop, [], Number(b.seat) || o.seat) : chairs(p.shop)
+        return { minutes: lengthOf(o), times: slotsOn(date, { ...p.shop, notice: 0 }, lengthOf(o), (await busyOf(p, ...span(date))).filter((x) => x.id !== o.id), new Date(), who) }
       }
       return { order: await moveTo(p, o, b, 'business') }
     }
@@ -659,8 +702,10 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const [from, to] = [at(b.from), at(b.to)]
       const [start, end] = /^\d{4}-\d{2}-\d{2}$/.test(date) && from >= 0 && to > from ? [instant(date, from), instant(date, to)] : [null, null]
       if (!start || !end) throw new Fail('time')
+      const one = Number(b.seat) || 0 // one person's day off, or everybody
+      if (one && !seatsOf(p.shop).includes(one)) throw new Fail('staff')
       let made = 0
-      for (let seat = 1; seat <= p.shop.seats; seat++) {
+      for (const seat of one ? [one] : seatsOf(p.shop)) {
         const { error } = await db.from('rep_orders').insert({ profile_id: p.id, kind: 'block', seat, starts_at: start.toISOString(), ends_at: end.toISOString(), status: 'confirmed', note: clip(b.note, 100) })
         if (!error) made++
         else if (error.code !== '23P01') throw new Fail('server', 500)
@@ -707,19 +752,22 @@ async function route(b: Body, ip: string): Promise<unknown> {
 
 async function calendar(v: string, ip: string): Promise<Response> {
   await limit(`cal:${ip}`, 3600, 60)
-  const [slug, secret] = v.split('.')
+  const [slug, secret, part] = v.split('.')
+  const seat = Number(part) || 0
   const p = await bySlug(slug)
-  if (!secret || secret !== await calSecret(p)) throw new Fail('wrong_key', 403)
-  const rows = await must(
-    db.from('rep_orders').select(ORDER).eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed', 'done'])
-      .gte('starts_at', new Date(Date.now() - 30 * DAY * 1000).toISOString()).order('starts_at').limit(1000),
-  )
+  if (!secret || secret !== await calSecret(p, seat)) throw new Fail('wrong_key', 403)
+  let q = db.from('rep_orders').select(ORDER).eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed', 'done'])
+    .gte('starts_at', new Date(Date.now() - 30 * DAY * 1000).toISOString())
+  if (seat) q = q.eq('seat', seat)
+  const rows = await must(q.order('starts_at').limit(1000))
   // deno-lint-ignore no-explicit-any
   const events = rows.map((o: any) => ({
-    id: o.id, starts_at: o.starts_at, ends_at: o.ends_at, title: `${o.status === 'new' ? 'מחכה לאישור: ' : ''}${o.name}, ${o.lines.map((l: { name: string }) => l.name).join(' + ')}`,
+    id: o.id, starts_at: o.starts_at, ends_at: o.ends_at,
+    title: `${o.status === 'new' ? 'מחכה לאישור: ' : ''}${o.name}, ${o.lines.map((l: { name: string }) => l.name).join(' + ')}${!seat && staffName(p.shop, o.seat) ? ` (אצל ${staffName(p.shop, o.seat)})` : ''}`,
     text: [o.phone ? `0${o.phone.slice(3)}` : '', money(o.total), o.note].filter(Boolean).join('\n'),
   }))
-  return new Response(ics(p.name, events), { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, max-age=300' } })
+  const name = [p.name, seat ? staffName(p.shop, seat) : null].filter(Boolean).join(' · ')
+  return new Response(ics(name, events), { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, max-age=300' } })
 }
 
 Deno.serve(async (req: Request) => {

@@ -134,3 +134,23 @@ ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261
   ok('cards: not after it closed or after its last day', P(card({ closed_at: ago(11) }), [v(15), v(10)]).used === 1 && P(card({ until: ago(11).slice(0, 10) }), [v(15), v(10)]).used === 1 && P(card({ until: ago(11).slice(0, 10) }), []).ended === true);
   ok('cards: does an appointment use it', m.covers(card(), v(1)) && !m.covers(card(), v(1, { lines: [{ name: 'x' }] })));
 }
+{
+  const m = await import(new URL('../../supabase/functions/shop/rules.ts', import.meta.url).href);
+  const now = new Date('2026-12-03T07:10:00Z'); // Thursday 09:10 in Israel
+  const team = m.cleanShop({ hours: { 4: [['09:00', '18:00']] }, step: 30, notice: 0, seats: 5, staff: [
+    { seat: 2, name: 'Dana', not: [], hours: null },
+    { seat: 1, name: 'Yossi', not: [8, 'x', -1], hours: { 4: [['14:00', '18:00']], 5: [['25:00', '26:00']] } },
+    { seat: 2, name: 'twice', not: [] }, { seat: 0, name: 'no chair' }, { seat: 3, name: '  ' },
+  ] });
+  ok('team: chairs kept, doubles and nameless dropped, seats follow the team', team.staff.length === 2 && team.staff[0].seat === 1 && team.seats === 2 && m.seatsOf(team).join() === '1,2' && team.staff[0].not.join() === '8' && JSON.stringify(team.staff[0].hours) === '{"4":[["14:00","18:00"]]}' && team.staff[1].hours === null, team);
+  ok('team: who does what, and one person by name', m.chairs(team, [8]).map((c: any) => c.seat).join() === '2' && m.chairs(team, [7]).length === 2 && m.chairs(team, [], 1).length === 1 && m.chairs(team, [8], 1).length === 0 && m.staffName(team, 1) === 'Yossi' && m.staffName(team, 9) === null);
+  const busy = [{ starts_at: '2026-12-03T08:00:00Z', ends_at: '2026-12-03T09:00:00Z', seat: 2 }]; // Dana 10:00-11:00
+  const S = (who: object[], b: object[] = []) => m.slotsOn('2026-12-03', team, 60, b, now, who);
+  ok('team: each person in their own hours', S(m.chairs(team, [], 1))[0] === '14:00' && S(m.chairs(team, [], 2))[0] === '09:30' && S(m.chairs(team, [], 1)).at(-1) === '17:00');
+  ok('team: anybody = any one of them free, each time once', S(m.chairs(team), busy).includes('14:00') && !S(m.chairs(team), busy).includes('10:00') && new Set(S(m.chairs(team))).size === S(m.chairs(team)).length && S(m.chairs(team)).join() === S(m.chairs(team, [], 2)).join());
+  ok('team: a busy person is not free, the other may be', !S(m.chairs(team, [], 2), busy).includes('10:30') && S(m.chairs(team, [], 1), busy).length === S(m.chairs(team, [], 1)).length);
+  ok('team: free now = inside their hours and nothing holds them; the least booked first', m.freeAt(m.chairs(team), busy, '2026-12-03', '14:00', 60).join() === '1,2' && m.freeAt(m.chairs(team), busy, '2026-12-03', '10:00', 60).length === 0 && m.freeAt(m.chairs(team), [], '2026-12-03', '13:30', 60).join() === '2' && m.freeAt(m.chairs(team), [], '2026-12-03', '17:30', 60).length === 0);
+  ok('team: the owner\'s check is only "nothing holds it"', m.freeSeats(busy, [1, 2], Date.parse('2026-12-03T08:00:00Z'), Date.parse('2026-12-03T08:30:00Z')).join() === '1');
+  const plain = m.cleanShop({ hours: { 4: [['09:00', '18:00']] }, seats: 3 });
+  ok('no team: numbered chairs in the business hours, as before', plain.staff.length === 0 && m.chairs(plain).length === 3 && m.chairs(plain, [8]).length === 3 && m.seatsOf(plain).join() === '1,2,3' && m.staffName(plain, 1) === null);
+}
