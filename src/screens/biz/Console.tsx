@@ -1,4 +1,8 @@
-/** Console — one representative: what waits for the owner, conversations, knowledge, sharing. */
+/**
+ * Console — one representative. `useConsole` holds what the server says about it; `Console` is the home
+ * screen (who, what to do now, what waits for you, the day's work), and `Setup` is everything you set once
+ * (what it knows, sharing, the network, the plan), opened from the face.
+ */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Pressable, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
@@ -8,12 +12,14 @@ import { T } from '../now/ui';
 import { Catalog } from './Catalog';
 import { Customers } from './Customers';
 import { Orders, PartnerAsk, partnerAsks, Request, sentBy, useShop, waiting as asked } from './Orders';
-import { staffName } from '../../services/shop';
+import { dateOf, money, staffName, timeOf, type ShopBoard } from '../../services/shop';
 import { Pictures, useMedia } from './Pictures';
 import { Alerts, NetworkTab, Plan, useOwnerNet } from './Network';
 import { Action, ago, B, CopyAction, Face, Facts, Field, H, Oops, Panel, Small, Tick } from './kit';
+import { Card, Icon, O, Pills, Title } from './look';
 
-type Tab = 'wait' | 'orders' | 'people' | 'items' | 'talks' | 'know' | 'net' | 'share';
+export type Tab = 'wait' | 'orders' | 'people' | 'items' | 'talks';
+export type SetupTab = 'know' | 'share' | 'net' | 'plan';
 type Go = <R>(body: Record<string, unknown>) => Promise<R | null>;
 
 export const expired = (p: RepProfile) => new Date(p.plan_until).getTime() < Date.now();
@@ -27,16 +33,13 @@ export const Pill = ({ p }: { p: RepProfile }) => {
   return <View style={{ backgroundColor: s.bg, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 3 }}><T w="500" style={{ color: s.fg, fontSize: 14, lineHeight: 20 }}>{s.label}</T></View>;
 };
 
-export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) {
+export function useConsole(me: ManagedRep) {
   const [home, setHome] = useState<RepHome | null>(null);
-  const [tab, setTab] = useState<Tab>('wait');
-  const [open, setOpen] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const live = useRef(true);
   const own = useOwnerNet(me);
   const pics = useMedia(me.slug);
   const sells = useShop(me);
-
   const load = useCallback(async () => {
     try {
       const h = await rep<RepHome>({ action: 'home', slug: me.slug, key: me.key });
@@ -51,7 +54,6 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
     const i = setInterval(() => { if (AppState.currentState !== 'background') void load(); }, 20000);
     return () => { live.current = false; clearInterval(i); };
   }, [load]);
-
   const go: Go = useCallback(async <R,>(body: Record<string, unknown>) => {
     try {
       const r = await rep<R>({ ...body, slug: me.slug, key: me.key });
@@ -64,52 +66,135 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
       return null;
     }
   }, [me.slug, me.key, load]);
+  const leads = home?.conversations.filter((c) => c.status === 'lead') ?? [];
+  const requests = asked(sells.board);
+  const pals = partnerAsks(sells.board);
+  const waiting = leads.length + (home?.questions.length ?? 0) + requests.length + pals.length;
+  return { me, home, err, setErr, load, go, own, pics, sells, leads, requests, pals, waiting };
+}
+export type ConsoleData = ReturnType<typeof useConsole>;
+
+/* ───────── what ONE tells you when you open it ───────── */
+
+const hello = () => {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: 'numeric', hour12: false }).format(new Date()));
+  return h >= 5 && h < 12 ? 'בוקר טוב.' : h < 16 ? 'צהריים טובים.' : h < 21 ? 'ערב טוב.' : 'לילה טוב.';
+};
+const many = (n: number, one: string, more: string) => (n === 1 ? one : `${n} ${more}`);
+
+/** Only what the server says, in a sentence each. Nothing here is guessed. */
+export function briefing(d: ConsoleData): string[] {
+  const out: string[] = [];
+  const b: ShopBoard | null = d.sells.board;
+  const p = d.home?.profile;
+  if (!p) return out;
+  if (d.requests.length) out.push(`${many(d.requests.length, 'בקשה אחת מחכה', 'בקשות מחכות')} לאישור שלך${d.requests[0]?.name ? `, הראשונה של ${d.requests[0].name}` : ''}.`);
+  if (d.home?.questions.length) out.push(`הנציג ${d.home.questions.length === 1 ? 'שואל אותך שאלה אחת' : `שואל אותך ${d.home.questions.length} שאלות`} שהוא לא ידע לענות עליהן. התשובה שלך נשמרת לפעם הבאה.`);
+  if (d.leads.length) out.push(`${d.leads[0].customer_name ?? 'פונה'} ${d.leads.length > 1 ? `ועוד ${d.leads.length - 1} רוצים` : 'רוצה'} להתקדם, ומחכים שתחזור אליהם.`);
+  if (b?.mode === 'service') {
+    const today = dateOf(new Date());
+    const day = b.next.filter((o) => o.starts_at && dateOf(o.starts_at) === today && (o.kind === 'booking' || o.kind === 'class') && (o.status === 'confirmed' || o.status === 'new'));
+    if (day.length) out.push(`היום ${many(day.length, 'תור אחד', 'תורים')}, ${day.length === 1 ? '' : 'הראשון '}ב-${timeOf(day[0].starts_at ?? '')}${day[0].name ? ` (${day[0].name})` : ''}.`);
+    else out.push('היום אין תורים ביומן.');
+    const gap = b.gaps?.find((g) => g.date === today);
+    if (gap) out.push(`יש היום חלון פנוי ${gap.from}–${gap.to}${gap.who.length ? `, ו-${many(gap.who.length, 'לקוח אחד שהגיע הזמן שלו', 'לקוחות שהגיע הזמן שלהם')} לחזור` : ''}.`);
+  }
+  if (b?.mode === 'shop') {
+    const fresh = b.recent.filter((o) => o.kind === 'order' && o.status === 'confirmed' && dateOf(o.created_at) === dateOf(new Date()));
+    if (fresh.length) out.push(`היום ${many(fresh.length, 'הזמנה אחת אושרה', 'הזמנות אושרו')}.`);
+  }
+  const hidden = b?.items.filter((x) => x.price === null && x.state === 'off').length ?? 0;
+  if (hidden) out.push(`${many(hidden, b?.mode === 'service' ? 'שירות אחד מחכה' : 'פריט אחד מחכה', b?.mode === 'service' ? 'שירותים מחכים' : 'פריטים מחכים')} למחיר. עד שיש מחיר, לקוחות לא רואים ${hidden === 1 ? 'אותו' : 'אותם'}.`);
+  if (b?.passed?.length) out.push(`${many(b.passed.length, 'תור אחד שעבר מחכה', 'תורים שעברו מחכים')} שתסמן אם הגיעו.`);
+  if (b?.due?.length) out.push(`${many(b.due.length, 'לקוח אחד שביקש', 'לקוחות שביקשו')} לשמוע כשהגיע הזמן שוב, והוא הגיע.`);
+  if (b?.reviews?.ask.length) out.push(`${many(b.reviews.ask.length, 'לקוח אחד מהשבוע', 'לקוחות מהשבוע')} עוד לא ${b.reviews.ask.length === 1 ? 'התבקש' : 'התבקשו'} לכתוב ביקורת בגוגל.`);
+  if (b?.weekly?.now.n) out.push(`השבוע ביומן ${many(b.weekly.now.n, 'תור אחד', 'תורים')}${b.weekly.now.sum ? `, ${money(b.weekly.now.sum)}` : ''}.`);
+  const w = d.home?.week.conversations ?? 0;
+  const leadsN = d.home?.week.leads ?? 0;
+  if (w) out.push(`השבוע ${many(w, 'שיחה אחת', 'שיחות')} עם הנציג${leadsN ? `, ${leadsN === 1 ? 'אחת מהן הפכה' : `${leadsN} מהן הפכו`} לפנייה` : ''}.`);
+  const left = Math.ceil((new Date(p.plan_until).getTime() - Date.now()) / 864e5);
+  if (p.status !== 'demo' && left > 0 && left <= 5) out.push(`הניסיון נגמר בעוד ${many(left, 'יום אחד', 'ימים')}. אחרי זה הנציג מפסיק לענות, והמידע נשמר.`);
+  if (p.status === 'demo') out.push('זה נציג הדגמה. לקוחות אמיתיים מגיעים אחרי שבעל העסק לוקח אותו.');
+  if (!out.length) out.push('הכול שקט. הנציג עונה ללקוחות, ואגיד לך כשמשהו מחכה לך.');
+  out[0] = `${hello()} ${out[0]}`;
+  return out;
+}
+
+function Briefing({ lines }: { lines: string[] }) {
+  const [i, setI] = useState(0);
+  const n = lines.length;
+  const at = Math.min(i, n - 1);
+  return (
+    <Pressable onPress={() => { if (n > 1) { haptic.select(); setI((at + 1) % n); } }} accessibilityRole="button" accessibilityHint={n > 1 ? 'לדבר הבא' : undefined} accessibilityLiveRegion="polite">
+      <T w="600" style={{ color: O.ink, fontSize: 27, lineHeight: 38 }}>
+        {lines[at]}{n > 1 && <T w="500" style={{ color: O.faint, fontSize: 24, lineHeight: 38 }}>{`  (${at + 1}/${n})`}</T>}
+      </T>
+    </Pressable>
+  );
+}
+
+/* ───────── the home screen of a representative ───────── */
+
+export function Console({ d, onSwitch, onSetup, onSearch, tab, setTab }: {
+  d: ConsoleData; onSwitch: () => void; onSetup: (t?: SetupTab) => void; onSearch: () => void; tab: Tab; setTab: (t: Tab) => void;
+}) {
+  const { me, home, err, go, sells, leads, requests, pals, waiting } = d;
+  const [open, setOpen] = useState<number | null>(null);
+  const paid = d.own.data?.payments.some((x) => x.status === 'approved');
 
   if (!home) {
     return (
-      <View style={{ gap: 14 }}>
-        <H size={24}>{me.name}</H>
+      <View style={{ gap: 14, paddingTop: 30 }}>
+        <Pressable onPress={onSwitch} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Title>{me.name}</Title><Icon name="down" size={20} color={O.faint} />
+        </Pressable>
         {err ? <Oops text={err} /> : <Small>טוען…</Small>}
-        <Action kind="text" label="לכל הנציגים" onPress={onBack} style={{ alignSelf: 'flex-start' }} />
       </View>
     );
   }
   const p = home.profile;
-  const leads = home.conversations.filter((c) => c.status === 'lead');
-  const requests = asked(sells.board);
-  const pals = partnerAsks(sells.board);
-  const waiting = leads.length + home.questions.length + requests.length + pals.length;
   const mode = sells.board?.mode ?? null;
   const talk = home.conversations.find((c) => c.id === open);
-  const tabs: [Tab, string][] = [['wait', waiting ? `מחכה לי (${waiting})` : 'מחכה לי'], ...(mode ? [['orders', mode === 'service' ? 'יומן' : 'הזמנות'] as [Tab, string], ['people', 'לקוחות'] as [Tab, string]] : []), ['items', mode === 'service' ? 'שירותים' : mode === 'shop' ? 'פריטים' : 'מכירה'], ['talks', 'שיחות'], ['know', 'ידע'], ['net', 'רשת'], ['share', 'שיתוף']];
+  const tabs: [Tab, string][] = [['wait', 'מחכה לי'], ...(mode ? [['orders', mode === 'service' ? 'יומן' : 'הזמנות'] as [Tab, string], ['people', 'לקוחות'] as [Tab, string]] : []), ['items', mode === 'service' ? 'שירותים' : mode === 'shop' ? 'פריטים' : 'מכירה'], ['talks', 'שיחות']];
+  const line = p.status === 'off' ? 'כבוי. לקוחות לא מקבלים תשובות.' : expired(p) ? 'הניסיון הסתיים. הנציג לא עונה, והמידע שמור.'
+    : waiting ? (waiting === 1 ? 'דבר אחד מחכה לך' : `${waiting} דברים מחכים לך`) : p.status === 'demo' ? 'נציג הדגמה' : 'עונה ללקוחות עכשיו';
 
   return (
-    <View style={{ gap: 16 }}>
-      <Action kind="text" label="לכל הנציגים" onPress={onBack} style={{ alignSelf: 'flex-start' }} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Face color={p.accent} src={pics.media.avatar} logo={pics.media.logo} />
-        <View style={{ flex: 1 }}>
-          <H size={22}>{p.name}</H>
-          <Small>השבוע: {home.week.conversations === 1 ? 'שיחה אחת' : `${home.week.conversations} שיחות`}{home.week.leads ? `, ${home.week.leads === 1 ? 'ליד אחד' : `${home.week.leads} לידים`}` : ''}</Small>
-        </View>
-        <Pill p={p} />
-      </View>
-      <View accessibilityRole="tablist" style={{ flexDirection: 'row', flexWrap: 'wrap', borderBottomWidth: 1, borderBottomColor: B.line }}>
-        {tabs.map(([k, label]) => (
-          <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => { haptic.select(); setTab(k); setOpen(null); }}
-            style={{ paddingHorizontal: 9, minHeight: 46, justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: tab === k ? B.green : 'transparent' }}>
-            <T w={tab === k ? '500' : '400'} style={{ color: tab === k ? B.green : B.soft, fontSize: 16 }}>{label}</T>
+    <View style={{ gap: 18 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Pressable onPress={() => onSetup()} accessibilityRole="button" accessibilityLabel="הגדרות הנציג">
+          <Face color={p.accent} size={64} src={d.pics.media.avatar} logo={d.pics.media.logo} />
+        </Pressable>
+        <Pressable onPress={onSwitch} accessibilityRole="button" accessibilityLabel={`${p.name}, להחלפת נציג`} style={{ flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <T w="600" numberOfLines={1} style={{ color: O.ink, fontSize: 26, lineHeight: 34, flexShrink: 1 }}>{p.name}</T>
+            <Icon name="down" size={20} color={O.faint} />
+          </View>
+          <T numberOfLines={1} style={{ color: waiting ? B.amber : O.soft, fontSize: 16, lineHeight: 22 }}>{line}</T>
+        </Pressable>
+        {p.status === 'demo' ? <Pill p={p} /> : !paid || expired(p) ? (
+          <Pressable onPress={() => onSetup('plan')} accessibilityRole="button" style={({ pressed }) => ({ backgroundColor: O.mint, borderRadius: 20, paddingHorizontal: 20, minHeight: 40, justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
+            <T w="600" style={{ color: O.mintInk, fontSize: 16, lineHeight: 22 }}>שדרג</T>
           </Pressable>
-        ))}
+        ) : <Pill p={p} />}
       </View>
+      <Pills value={tab} options={tabs.map(([k, l]) => [k, k === 'wait' && waiting ? `${l} (${waiting})` : l])} onChange={(k) => { setTab(k); setOpen(null); }} onSearch={onSearch} dot={false} />
       <Oops text={err} />
 
       {talk ? (
         <Talk key={talk.id} c={talk} p={p} go={go} onClose={() => setOpen(null)} />
       ) : tab === 'wait' ? (
-        <View style={{ gap: 12 }}>
-          <Alerts compact who={{ slug: me.slug, key: me.key }} count={own.data?.devices} onChange={() => { void own.load(); }} />
-          {waiting === 0 && <Panel><H size={18}>אין כלום שמחכה לך</H><Small>כשלקוח ישאל משהו שהנציג לא יודע, או ירצה להתקדם, זה יופיע כאן.</Small></Panel>}
+        <View style={{ gap: 14 }}>
+          <Briefing key={`${waiting}${home.week.conversations}`} lines={briefing(d)} />
+          <View style={{ height: 10 }} />
+          <Title size={21}>צריך אותך</Title>
+          <Alerts compact who={{ slug: me.slug, key: me.key }} count={d.own.data?.devices} onChange={() => { void d.own.load(); }} />
+          {waiting === 0 && (
+            <Card style={{ gap: 6, minHeight: 120, justifyContent: 'center' }}>
+              <H size={18}>אין כלום שמחכה לך</H>
+              <Small>כשלקוח ישאל משהו שהנציג לא יודע, יבקש תור או ירצה להתקדם, זה יופיע כאן.</Small>
+            </Card>
+          )}
           {requests.map((o) => <Request key={`o${o.id}`} o={o} me={me} p={p} load={sells.load} from={sells.board ? sentBy(sells.board, o) : undefined} seen={o.phone ? sells.board?.seen?.[o.phone] : undefined} who={sells.board ? staffName(sells.board.shop, o.kind === 'booking' ? o.seat : 0) : null} mine={o.phone ? sells.board?.notes?.[o.phone] : undefined} />)}
           {pals.map((x) => <PartnerAsk key={`p${x.id}`} x={x} me={me} load={sells.load} />)}
           {home.questions.map((q) => <Ask key={q.id} q={q} go={go} onOpen={q.conversation_id ? () => setOpen(q.conversation_id) : undefined} />)}
@@ -120,9 +205,9 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
           : tab === 'orders' ? <Orders p={p} me={me} board={sells.board} load={sells.load} /> : <Catalog p={p} me={me} board={sells.board} load={sells.load} />
       ) : tab === 'people' && mode ? (
         <Customers p={p} me={me} mode={mode} items={sells.board?.items ?? []} team={sells.board?.shop.staff ?? []} />
-      ) : tab === 'talks' ? (
+      ) : (
         <View style={{ gap: 8 }}>
-          {home.conversations.length === 0 && <Panel><H size={18}>עוד לא דיברו איתו</H><Small>אפשר לפתוח את הקישור ולנסות, או לשתף אותו.</Small></Panel>}
+          {home.conversations.length === 0 && <Card><H size={18}>עוד לא דיברו איתו</H><Small>אפשר לפתוח את הקישור ולנסות, או לשתף אותו.</Small></Card>}
           {home.conversations.map((c) => (
             <Pressable key={c.id} onPress={() => setOpen(c.id)} accessibilityRole="button">
               <Panel style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
@@ -135,13 +220,29 @@ export function Console({ me, onBack }: { me: ManagedRep; onBack: () => void }) 
             </Pressable>
           ))}
         </View>
-      ) : tab === 'know' ? (
-        <Know key={p.facts.length} p={p} go={go} />
-      ) : tab === 'net' ? (
-        <NetworkTab p={p} me={me} data={own.data} err={own.err} load={own.load} />
-      ) : (
-        <Share p={p} me={me} go={go} own={own} pics={pics} onGone={onBack} />
       )}
+    </View>
+  );
+}
+
+/** Everything set once: what it knows, where it is shared, the network, the plan. */
+export function Setup({ d, start = 'know', onGone }: { d: ConsoleData; start?: SetupTab; onGone: () => void }) {
+  const [tab, setTab] = useState<SetupTab>(start);
+  const { me, home, go, own, pics } = d;
+  if (!home) return <Small>טוען…</Small>;
+  const p = home.profile;
+  return (
+    <View style={{ gap: 14 }}>
+      <Pills value={tab} options={[['know', 'ידע'], ['share', 'שיתוף'], ['net', 'רשת'], ['plan', 'מנוי והתראות']]} onChange={setTab} />
+      <Oops text={d.err} />
+      {tab === 'know' ? <Know key={p.facts.length} p={p} go={go} />
+        : tab === 'net' ? <NetworkTab p={p} me={me} data={own.data} err={own.err} load={own.load} />
+          : tab === 'plan' ? (
+            <View style={{ gap: 14 }}>
+              <Plan p={p} me={me} data={own.data} load={own.load} />
+              <Alerts who={{ slug: me.slug, key: me.key }} count={own.data?.devices} onChange={() => { void own.load(); }} />
+            </View>
+          ) : <Share p={p} me={me} go={go} pics={pics} onGone={onGone} />}
     </View>
   );
 }
@@ -291,7 +392,7 @@ export function Handover({ p, go }: { p: RepProfile; go: Go }) {
   );
 }
 
-function Share({ p, me, go, own, pics, onGone }: { p: RepProfile; me: ManagedRep; go: Go; own: ReturnType<typeof useOwnerNet>; pics: ReturnType<typeof useMedia>; onGone: () => void }) {
+function Share({ p, me, go, pics, onGone }: { p: RepProfile; me: ManagedRep; go: Go; pics: ReturnType<typeof useMedia>; onGone: () => void }) {
   const drop = useBizStore((s) => s.drop);
   const link = repLink(p.slug);
   const [phone, setPhone] = useState(prettyPhone(p.phone));
@@ -329,8 +430,6 @@ function Share({ p, me, go, own, pics, onGone }: { p: RepProfile; me: ManagedRep
           </View>
         </Panel>
       )}
-      <Plan p={p} me={me} data={own.data} load={own.load} />
-      <Alerts who={{ slug: me.slug, key: me.key }} count={own.data?.devices} onChange={() => { void own.load(); }} />
       <Panel style={{ gap: 10 }}>
         <H size={17}>קוד הניהול</H>
         <Small>לפתיחת הקונסולה במכשיר נוסף. מי שמחזיק בו מנהל הכול.</Small>

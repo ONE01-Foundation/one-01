@@ -6,22 +6,23 @@ import { haptic } from '../../utils/haptics';
 import { isWeb, rtlProps, rtlStyle, T, useFace } from '../now/ui';
 import type { RepFact } from '../../services/rep';
 
+/** `act`: what a main button is painted with — black, like ONE. Green stays for "it worked" and "live". */
 export const B = {
-  ground: '#EEF2F4', paper: '#FFFFFF', ink: '#16212B', soft: '#56636F', line: '#DDE3E8',
+  ground: '#F4F3EF', paper: '#FFFFFF', ink: '#111111', soft: '#5E5E5B', line: '#E4E2DC', act: '#111111',
   green: '#0B6B4F', greenWash: '#E1F0EA', amber: '#8A5A00', amberWash: '#FFF0CF', red: '#A63A2B',
 };
 export const SWATCHES = ['#0B6B4F', '#1F4E8C', '#7A3E9D', '#B03A48', '#9A5B13', '#2B2F36'];
 
 export function Action({ label, kind = 'main', style, ...p }: Omit<PressableProps, 'style'> & { label: string; kind?: 'main' | 'side' | 'text' | 'danger'; style?: StyleProp<ViewStyle> }) {
-  const bg = kind === 'main' ? B.green : kind === 'danger' ? B.red : kind === 'side' ? B.paper : 'transparent';
-  const fg = kind === 'main' || kind === 'danger' ? '#fff' : kind === 'side' ? B.ink : B.green;
+  const bg = kind === 'main' ? B.act : kind === 'danger' ? B.red : kind === 'side' ? B.paper : 'transparent';
+  const fg = kind === 'main' || kind === 'danger' ? '#fff' : B.ink;
   return (
     <Pressable accessibilityRole="button" {...p}
       style={({ pressed }) => [{
-        minHeight: 46, paddingHorizontal: kind === 'text' ? 4 : 18, paddingVertical: 10, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+        minHeight: 46, paddingHorizontal: kind === 'text' ? 4 : 20, paddingVertical: 10, borderRadius: kind === 'text' ? 8 : 23, alignItems: 'center', justifyContent: 'center',
         backgroundColor: bg, borderWidth: kind === 'side' ? 1 : 0, borderColor: B.line, opacity: p.disabled ? 0.45 : pressed ? 0.75 : 1,
       }, style]}>
-      <T w="500" style={{ color: fg, fontSize: 16, lineHeight: 22, textAlign: 'center' }}>{label}</T>
+      <T w="500" style={[{ color: fg, fontSize: 16, lineHeight: 22, textAlign: 'center' }, kind === 'text' ? { textDecorationLine: 'underline', textDecorationColor: B.line } : null]}>{label}</T>
     </Pressable>
   );
 }
@@ -52,7 +53,7 @@ export function Field({ label, hint, style, ...p }: TextInputProps & { label: st
 }
 
 export const Panel = ({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) => (
-  <View style={[{ backgroundColor: B.paper, borderRadius: 16, padding: 16 }, style]}>{children}</View>
+  <View style={[{ backgroundColor: B.paper, borderRadius: 22, padding: 18 }, style]}>{children}</View>
 );
 export const H = ({ children, size = 20 }: { children: React.ReactNode; size?: number }) => (
   <T w="600" accessibilityRole="header" style={{ color: B.ink, fontSize: size, lineHeight: Math.round(size * 1.3) }}>{children}</T>
@@ -66,7 +67,7 @@ export const Oops = ({ text }: { text: string | null }) =>
 export function Tick({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <Pressable onPress={() => { haptic.select(); onChange(!on); }} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start', paddingVertical: 8 }}>
-      <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: on ? B.green : '#8B98A3', backgroundColor: on ? B.green : B.paper, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: on ? B.act : '#8E8D88', backgroundColor: on ? B.act : B.paper, alignItems: 'center', justifyContent: 'center' }}>
         {on && <T w="600" style={{ color: '#fff', fontSize: 14, lineHeight: 18 }}>✓</T>}
       </View>
       <T style={{ flex: 1, color: B.ink, fontSize: 16, lineHeight: 24 }}>{label}</T>
@@ -81,8 +82,8 @@ export function Choice<V extends string>({ value, onChange, options }: { value: 
         const on = o.v === value;
         return (
           <Pressable key={o.v} onPress={() => { haptic.select(); onChange(o.v); }} accessibilityRole="radio" accessibilityState={{ checked: on }}
-            style={{ minHeight: 44, paddingHorizontal: 16, borderRadius: 12, justifyContent: 'center', borderWidth: 1, borderColor: on ? B.green : B.line, backgroundColor: on ? B.greenWash : B.paper }}>
-            <T w={on ? '500' : '400'} style={{ color: on ? B.green : B.ink, fontSize: 16 }}>{o.label}</T>
+            style={{ minHeight: 44, paddingHorizontal: 16, borderRadius: 22, justifyContent: 'center', borderWidth: 1.5, borderColor: on ? B.act : B.line, backgroundColor: B.paper }}>
+            <T w={on ? '500' : '400'} style={{ color: on ? B.ink : B.soft, fontSize: 16 }}>{o.label}</T>
           </Pressable>
         );
       })}
