@@ -1,6 +1,11 @@
 // shop — what a business sells, its calendar, and the requests customers send.
-//   public:  catalog · slots · place · mine · cancel · times · move · wait · leave · here (the link in a reminder: "I'll come", another time, or cancel) · paid
-//   owner:   board · customers · setup · item · items · drop · parse · decide · reminded · invited · review · book · unbook · shift · block · unblock · unwait · partner · partnered · card · punch · uncard · note · import · deposit   (slug + management key)
+//   public:  catalog · slots · place · mine · cancel · times · move · wait · leave · here (the link in a reminder: "I'll come", another time, or cancel) · paid · classes · join
+//   owner:   board · customers · setup · item · items · drop · parse · decide · reminded · invited · review · book · unbook · shift · block · unblock · unwait · partner · partnered · card · punch · uncard · note · import · deposit · class · unclass · recap · enroll · month   (slug + management key)
+// A group class: the owner opens sessions (`class`, once or every week) with a number of places; each session holds
+// the instructor's time. A customer takes a place (`join`); that place is an ordinary appointment pointing at the
+// session, so reminders, cancelling, no-shows and punch cards work as for any appointment. The database counts
+// the places (a trigger locks the session), so the last one can't be taken twice. A place can't move to another
+// hour: it is cancelled, and another session is joined. `month` = what took place in a month, for the accountant.
 // The business may set a cancellation policy (`cutoff` hours): after that a customer can't cancel or move a confirmed
 // appointment alone. A note is the owner's own line about a customer, never shown to them. `block` with `until` = a vacation.
 // A deposit is paid through the business's own payment link: the customer says they paid (`paid`), the owner marks
@@ -22,7 +27,7 @@
 // the AI or from what the browser sends. No card details, no online payment.
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import {
-  addDays, type Busy, type Card, chairs, cleanItem, cleanShop, closest, covers, customers, type Dealt, days, depositOf, type Done, due, freeAt, freeSeats, history, ics, instant, invites, type Item, lockAt, locked, missed, missing, money, opened, openNow,
+  addDays, type Booked, type Busy, type Card, chairs, cleanItem, cleanShop, closest, covers, customers, type Dealt, days, depositOf, type Done, due, freeAt, freeSeats, gaps, history, ics, instant, invites, type Item, lockAt, locked, missed, missing, money, monthOf, opened, openNow,
   PARSE_PROMPT, parsedItems, passed, priceLines, type Priced, punches, seatsOf, type Served, type Shop, shows, slotsOn, spanDays, staffName, toAsk, total, twin, type Visit, type Wait, waitWho, wall, week, weekly, weekOf,
 } from './rules.ts'
 
@@ -92,22 +97,33 @@ async function owned(b: Body, ip: string): Promise<P> {
   return p
 }
 const itemsOf = async (id: number): Promise<Item[]> =>
-  (await must(db.from('rep_items').select('id, kind, section, name, about, price, minutes, options, state, photo').eq('profile_id', id).order('id').limit(300)))
+  (await must(db.from('rep_items').select('id, kind, section, name, about, price, minutes, options, state, photo, cap').eq('profile_id', id).order('id').limit(300)))
     // deno-lint-ignore no-explicit-any
     .map((x: any) => ({ ...x, photo: photo(x.photo) }))
+// what holds a chair: appointments, blocks and class sessions (the people in a class don't, their session does)
 const busyOf = async (p: P, from: Date, to: Date): Promise<(Busy & { id: number })[]> =>
   await must(
-    db.from('rep_orders').select('id, starts_at, ends_at, seat').eq('profile_id', p.id).in('kind', ['booking', 'block']).in('status', ['new', 'confirmed', 'done'])
+    db.from('rep_orders').select('id, starts_at, ends_at, seat').eq('profile_id', p.id).in('kind', ['booking', 'block', 'class']).is('class_id', null).in('status', ['new', 'confirmed', 'done'])
       .lt('starts_at', to.toISOString()).gt('ends_at', from.toISOString()).limit(2000),
   )
 const span = (date: string): [Date, Date] => [new Date(Date.parse(`${date}T00:00:00Z`) - DAY * 1000), new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY * 1000)]
-const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at, reminded_at, by_owner, series, cancelled_by, moved_from, moved_at, deposit, deposit_said_at, deposit_at'
+const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at, reminded_at, by_owner, series, cancelled_by, moved_from, moved_at, deposit, deposit_said_at, deposit_at, class_id, cap'
+/** Places taken in these sessions: requests waiting for a yes hold one too. */
+async function placesIn(ids: number[]): Promise<Record<number, number>> {
+  if (ids.length === 0) return {}
+  const rows = await must(db.from('rep_orders').select('class_id').in('class_id', ids.slice(0, 300)).in('status', ['new', 'confirmed', 'done']).limit(20000)) as { class_id: number }[]
+  const out: Record<number, number> = {}
+  for (const r of rows) out[r.class_id] = (out[r.class_id] ?? 0) + 1
+  return out
+}
 
 /* ───────── another time for the same appointment ───────── */
 
-interface Held { id: number; kind: string; status: string; starts_at: string; ends_at: string; seat: number; lines: { id?: number }[] }
-const HELD = 'id, kind, status, starts_at, ends_at, seat, lines'
+interface Held { id: number; kind: string; status: string; starts_at: string; ends_at: string; seat: number; lines: { id?: number }[]; class_id?: number | null }
+const HELD = 'id, kind, status, starts_at, ends_at, seat, lines, class_id'
 const movable = (o: Held | null): o is Held => !!o && o.kind === 'booking' && ['new', 'confirmed'].includes(o.status) && Date.parse(o.starts_at) > Date.now()
+/** A place in a class moves only by joining another session. */
+const noClass = (o: { class_id?: number | null } | null) => { if (o?.class_id) throw new Fail('class', 409) }
 const lengthOf = (o: Held) => Math.round((Date.parse(o.ends_at) - Date.parse(o.starts_at)) / 60_000)
 const idsOf = (o: Held) => (o.lines ?? []).map((l) => Number(l.id)).filter((x) => x > 0)
 /** A customer's appointment stays with the same person unless they pick another one who does all of it; without a team any chair will do. */
@@ -185,7 +201,7 @@ async function elsewhere(p: P, lines: Priced[], date: string, time: string | nul
   if (ids.length === 0) return []
   const [them, stock] = await Promise.all([
     must(db.from('rep_profiles').select('id, slug, name, status, plan_until, mode, shop, key_hash').in('id', ids).eq('mode', 'service').eq('status', p.status).gt('plan_until', now())) as Promise<P[]>,
-    must(db.from('rep_items').select('id, profile_id, kind, section, name, about, price, minutes, options, state').in('profile_id', ids).eq('state', 'on').limit(600)) as Promise<(Item & { profile_id: number })[]>,
+    must(db.from('rep_items').select('id, profile_id, kind, section, name, about, price, minutes, options, state, cap').in('profile_id', ids).eq('state', 'on').limit(600)) as Promise<(Item & { profile_id: number })[]>,
   ])
   const found = await Promise.all(them.map(async (raw) => {
     const t: P = { ...raw, shop: cleanShop(raw.shop as unknown as Body) }
@@ -279,6 +295,96 @@ async function place(b: Body, ip: string) {
   return await told(p, b, ref, await must(db.from('rep_orders').insert({ ...row, how }).select(ORDER).single()))
 }
 
+/* ───────── group classes ───────── */
+
+const SESSION = 'id, lines, total, open_total, starts_at, ends_at, seat, cap, status, series'
+/**
+ * A place in a session: an appointment pointing at it, at the session's price and hour. The database refuses
+ * the place when the session is full or gone. `owner`: the business enrolls somebody (confirmed, no deposit,
+ * also right after it started, for somebody who walked in).
+ */
+async function join(b: Body, ip: string, owner: P | null) {
+  const p = owner ?? await selling(b.slug)
+  if (!owner) {
+    await limit(`order:${ip}`, DAY, 12)
+    await limit(`orders:${p.id}`, DAY, 300)
+  }
+  const c = await must(db.from('rep_orders').select(SESSION).eq('id', Number(b.id) || 0).eq('profile_id', p.id).eq('kind', 'class').maybeSingle())
+  const first = Date.now() + (owner ? -DAY * 1000 : p.shop.notice * 60_000)
+  if (!c || c.status !== 'confirmed' || Date.parse(c.starts_at) <= first) throw new Fail('gone', 409)
+  const demo = p.status === 'demo'
+  const name = demo ? 'ניסיון' : clip(b.name, 60)
+  const phone = demo ? null : clip(b.phone, 20) ? phoneOf(b.phone) : null
+  if (!name) throw new Fail('name')
+  if (!demo && !phone && (!owner || clip(b.phone, 20))) throw new Fail('phone')
+  const ref = owner ? null : hex(crypto.getRandomValues(new Uint8Array(20)))
+  const { data, error } = await db.from('rep_orders').insert({
+    profile_id: p.id, ref_hash: ref ? await sha(ref) : null, kind: 'booking', class_id: c.id, lines: c.lines, total: c.total, open_total: c.open_total,
+    starts_at: c.starts_at, ends_at: c.ends_at, seat: c.seat, name, phone, note: owner || demo ? '' : clip(b.note, 300),
+    status: owner || p.shop.auto ? 'confirmed' : 'new', by_owner: !!owner, deposit: owner || demo ? 0 : depositOf(p.shop),
+    again_ok: !owner && !demo && b.again === true,
+  }).select(ORDER).single()
+  if (error) {
+    if (error.message.includes('class_full')) throw new Fail('full', 409)
+    if (error.message.includes('class_gone')) throw new Fail('gone', 409)
+    if (error.code === '23505') throw new Fail('already', 409) // that phone has a place in it already
+    console.error('[shop] join', error.message)
+    throw new Fail('server', 500)
+  }
+  if (owner) return { order: data, here: await hereCode(p, data.id) }
+  return await told(p, b, ref as string, data)
+}
+
+/** The owner opens sessions of a class: once, or every few weeks. A time the instructor already holds is skipped and named. */
+async function openClass(p: P, b: Body) {
+  if (p.mode !== 'service') throw new Fail('not_service')
+  const items = await itemsOf(p.id)
+  const lines = priceLines([{ id: Number(b.item) || 0, qty: 1, picks: [] }], items, true)
+  if (typeof lines === 'string') throw new Fail(lines)
+  const it = items.find((x) => x.id === lines[0].id)!
+  const length = lines[0].minutes
+  const cap = Math.round(Number(b.cap ?? it.cap))
+  if (!Number.isFinite(cap) || cap < 1 || cap > 200) throw new Fail('cap')
+  const date = clip(b.date, 10)
+  const time = clip(b.time, 5)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Fail('time')
+  const asked = Number(b.seat) || 0 // who teaches it; 0 = whoever does it and is free
+  if (asked && !seatsOf(p.shop).includes(asked)) throw new Fail('staff')
+  const who = chairs(p.shop, [it.id], asked)
+  await limit(`book:${p.id}`, DAY, 300)
+  const every = Math.min(8, Math.max(0, Math.round(Number(b.every) || 0)))
+  const count = every ? Math.min(26, Math.max(1, Math.round(Number(b.count) || 1))) : 1
+  const series = count > 1 ? hex(crypto.getRandomValues(new Uint8Array(8))) : null
+  const t = total(lines)
+  const at = new Date()
+  const made: { id: number; starts_at: string; seat: number }[] = []
+  const skipped: { date: string; why: 'taken' | 'time' }[] = []
+  for (let k = 0; k < count; k++) {
+    const d = addDays(date, k * 7 * every)
+    const start = instant(d, Number(time.slice(0, 2)) * 60 + Number(time.slice(3)))
+    if (!start || start.getTime() < at.getTime() || d > addDays(wall(at).date, 400)) { skipped.push({ date: d, why: 'time' }); continue }
+    const end = new Date(start.getTime() + length * 60_000)
+    const order = asked ? [asked] : [...new Set([...freeAt(who, await busyOf(p, ...span(d)), d, time, length), ...who.map((c) => c.seat), ...(who.length ? [] : seatsOf(p.shop))])]
+    let row: { id: number; starts_at: string; seat: number } | null = null
+    for (const seat of order) {
+      if (row) break
+      const { data, error } = await db.from('rep_orders').insert({
+        profile_id: p.id, kind: 'class', lines, total: t.sum, open_total: t.open, starts_at: start.toISOString(), ends_at: end.toISOString(),
+        seat, cap, status: 'confirmed', by_owner: true, series, note: clip(b.note, 300),
+      }).select('id, starts_at, seat').single()
+      if (!error) row = data
+      else if (error.code !== '23P01') {
+        console.error('[shop] class', error.message)
+        throw new Fail('server', 500)
+      }
+    }
+    if (row) made.push(row)
+    else skipped.push({ date: d, why: 'taken' })
+  }
+  if (made.length === 0) throw new Fail(skipped[0]?.why ?? 'taken', 409)
+  return { made, skipped, series }
+}
+
 /** Leaves a line in the conversation it came from, so the owner sees the request where it was made. */
 // deno-lint-ignore no-explicit-any
 async function told(p: P, b: Body, ref: string, o: any) {
@@ -287,7 +393,7 @@ async function told(p: P, b: Body, ref: string, o: any) {
     const c = await must(db.from('rep_conversations').select('id').eq('token_hash', await sha(token)).eq('profile_id', p.id).maybeSingle())
     if (c) {
       const w = o.starts_at ? wall(new Date(o.starts_at)) : null
-      const text = `${o.kind === 'booking' ? 'נשלחה בקשה לתור' : 'נשלחה הזמנה'}: ${o.lines.map((l: { name: string; qty: number; picks: string[] }) => `${l.qty > 1 ? `${l.qty} × ` : ''}${l.name}${l.picks.length ? ` (${l.picks.join(', ')})` : ''}`).join(', ')}. ` +
+      const text = `${o.class_id ? 'נשלחה הרשמה לשיעור' : o.kind === 'booking' ? 'נשלחה בקשה לתור' : 'נשלחה הזמנה'}:${o.lines.map((l: { name: string; qty: number; picks: string[] }) => `${l.qty > 1 ? `${l.qty} × ` : ''}${l.name}${l.picks.length ? ` (${l.picks.join(', ')})` : ''}`).join(', ')}. ` +
         `${w ? `${w.date.split('-').reverse().join('.')} ${w.time}${o.kind === 'booking' && staffName(p.shop, o.seat) ? `, אצל ${staffName(p.shop, o.seat)}` : ''}. ` : ''}${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''}.`
       await must(db.from('rep_messages').insert({ conversation_id: c.id, role: 'rep', body: text.slice(0, 1900) }))
       if (o.phone) await must(db.from('rep_conversations').update({ customer_name: o.name, customer_phone: o.phone, last_at: now() }).eq('id', c.id))
@@ -399,6 +505,25 @@ async function route(b: Body, ip: string): Promise<unknown> {
     }
     case 'place':
       return await place(b, ip)
+    case 'classes': { // the sessions of group classes ahead and the places left in each; never who is in them
+      await limit(`slots:${ip}`, 60, 60)
+      const p = await selling(b.slug)
+      const at = new Date()
+      const rows = await must(db.from('rep_orders').select(SESSION).eq('profile_id', p.id).eq('kind', 'class').eq('status', 'confirmed')
+        .gt('starts_at', new Date(at.getTime() + p.shop.notice * 60_000).toISOString()).lt('starts_at', instant(addDays(wall(at).date, p.shop.ahead + 1), 0)!.toISOString())
+        .order('starts_at').limit(300)) as { id: number; lines: { id: number; name: string }[]; total: number; open_total: boolean; starts_at: string; ends_at: string; seat: number; cap: number }[]
+      const item = Number(b.item) || 0
+      const list = (item ? rows.filter((r) => r.lines[0]?.id === item) : rows).slice(0, 100)
+      const taken = await placesIn(list.map((r) => r.id))
+      return {
+        classes: list.map((r) => ({
+          id: r.id, item: r.lines[0]?.id ?? 0, what: r.lines.map((l) => l.name).join(' + '), starts_at: r.starts_at, ends_at: r.ends_at,
+          who: staffName(p.shop, r.seat), price: r.total, open: r.open_total, cap: r.cap, left: Math.max(0, r.cap - (taken[r.id] ?? 0)),
+        })),
+      }
+    }
+    case 'join':
+      return await join(b, ip, null)
     case 'mine': {
       await limit(`mine:${ip}`, 60, 40)
       const refs = (Array.isArray(b.refs) ? b.refs : []).slice(0, 20).map((r) => clip(r, 80)).filter(Boolean)
@@ -441,6 +566,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
       await limit(`mine:${ip}`, 60, 40)
       const p = await bySlug(b.slug)
       const o = await must(db.from('rep_orders').select(`${HELD}, profile_id`).eq('ref_hash', await sha(clip(b.ref, 80))).eq('profile_id', p.id).maybeSingle())
+      noClass(o)
       if (!movable(o)) throw new Fail('late', 409)
       if (!active(p)) throw new Fail('inactive', 403)
       if (locked(p.shop, o, new Date())) throw new Fail('cutoff', 409)
@@ -481,8 +607,9 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const code = clip(b.code, 40)
       const id = Number(code.split('.')[0]) || 0
       if (!id || code !== await hereCode(p, id)) throw new Fail('not_found', 404)
-      const row = await must(db.from('rep_orders').select('id, kind, seat, lines, total, open_total, starts_at, ends_at, status, coming_at, again_ok, phone').eq('id', id).eq('profile_id', p.id).eq('kind', 'booking').maybeSingle())
+      const row = await must(db.from('rep_orders').select('id, kind, seat, lines, total, open_total, starts_at, ends_at, status, coming_at, again_ok, phone, class_id').eq('id', id).eq('profile_id', p.id).eq('kind', 'booking').maybeSingle())
       if (!row) throw new Fail('not_found', 404)
+      if (b.answer === 'times' || b.answer === 'move') noClass(row)
       const open = ['new', 'confirmed'].includes(row.status) && Date.parse(row.starts_at) > Date.now()
       // the business's policy: close to the appointment, only the business changes it
       const late = () => { if (locked(p.shop, row, new Date())) throw new Fail('cutoff', 409) }
@@ -516,7 +643,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
         : null
       return {
         business: p.name, address: p.shop.address, what: row.lines.map((l: { name: string }) => l.name).join(' + '), total: row.total, open_total: row.open_total, starts_at: row.starts_at,
-        who: staffName(p.shop, row.seat), status: row.status, coming_at: row.coming_at, can: open && row.status !== 'cancelled', lock_at: lockAt(p.shop, row), locked: open && locked(p.shop, row, new Date()), again_ok: row.again_ok, can_again: !!row.phone && ['new', 'confirmed', 'done'].includes(row.status),
+        who: staffName(p.shop, row.seat), status: row.status, coming_at: row.coming_at, can: open && row.status !== 'cancelled', class: !!row.class_id, lock_at: lockAt(p.shop, row), locked: open && locked(p.shop, row, new Date()), again_ok: row.again_ok, can_again: !!row.phone && ['new', 'confirmed', 'done'].includes(row.status),
         card: card && used ? { what: card.what, total: card.total, used: used.used, until: card.until } : null,
       }
     }
@@ -542,7 +669,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
         must(db.from('rep_misses').select('kind, date, time, price, status').eq('profile_id', p.id).neq('status', 'won').gte('created_at', new Date(Date.now() - 30 * DAY * 1000).toISOString()).limit(1000)),
         must(db.from('rep_partners').select('id, from_id, to_id, status, a:rep_profiles!rep_partners_from_id_fkey(slug, name), b:rep_profiles!rep_partners_to_id_fkey(slug, name)').or(pairOf(p.id)).order('id').limit(40)),
         must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).gte('starts_at', since).in('status', ['new', 'confirmed', 'done']).order('starts_at').limit(800)), // a long vacation is a block a day for each person
-        must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).neq('kind', 'block').order('id', { ascending: false }).limit(60)),
+        must(db.from('rep_orders').select(ORDER).eq('profile_id', p.id).in('kind', ['booking', 'order']).order('id', { ascending: false }).limit(60)),
         // a year of appointments with a phone: who came, who didn't, who is due again
         must(db.from('rep_orders').select('id, phone, name, lines, total, starts_at, created_at, status, reminded_at, again_ok, invited_at').eq('profile_id', p.id).eq('kind', 'booking')
           .not('phone', 'is', null).in('status', ['new', 'confirmed', 'done', 'noshow']).gte('starts_at', new Date(Date.now() - 365 * DAY * 1000).toISOString()).order('starts_at', { ascending: false }).limit(3000)) as Promise<Visit[]>,
@@ -557,7 +684,8 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const at = new Date()
       // what is held from now to the end of this week and on the days people wait for: one read for both
       const lastWait = (waits as Wait[]).reduce((d, w) => (w.date > d ? w.date : d), '')
-      const busyTo = new Date(Math.max(weekEnd.getTime(), lastWait ? Date.parse(`${lastWait}T00:00:00Z`) + 2 * DAY * 1000 : 0))
+      const today = wall(at).date
+      const busyTo = new Date(Math.max(weekEnd.getTime(), instant(addDays(today, 2), 0)!.getTime(), lastWait ? Date.parse(`${lastWait}T00:00:00Z`) + 2 * DAY * 1000 : 0))
       const held = p.mode === 'service' ? await busyOf(p, at, busyTo) : []
       // an hour that opened for somebody waiting: their services, their person, and not there when they joined
       const waiting = (waits as (Wait & Body)[]).map((w) => ({ ...w, free: p.mode === 'service' ? opened(p.shop, w, held, at).slice(0, 6) : [] }))
@@ -572,6 +700,13 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const seen = Object.fromEntries(Object.entries(history(visits, asking, at)).filter(([, h]) => h.visits + h.noshow > 0))
       const live = new Set((items as { id: number; state: string }[]).filter((x) => x.state !== 'off').map((x) => x.id))
       const again = due(visits, at).map((d) => ({ ...d, ids: d.ids.filter((x) => live.has(x)) }))
+      // free time today and tomorrow, per person, at least as long as the shortest service; and who of the people
+      // waiting to hear "it's time again" fits there (their services, that person, the length)
+      const one = (items as Item[]).filter((x) => x.state === 'on' && x.kind === 'service' && !x.cap && x.minutes)
+      const shortest = Math.min(...one.map((x) => x.minutes as number))
+      const length = (ids: number[]) => ids.reduce((n, id) => n + (one.find((x) => x.id === id)?.minutes ?? 9999), 0)
+      const open = p.mode === 'service' && Number.isFinite(shortest) ? [...gaps(p.shop, held, today, at, shortest), ...gaps(p.shop, held, addDays(today, 1), at, shortest)] : []
+      const room = open.slice(0, 12).map((g) => ({ ...g, who: again.filter((d) => d.ids.length > 0 && length(d.ids) <= g.minutes && chairs(p.shop, d.ids, g.seat).length > 0).slice(0, 3).map((d) => d.id) }))
       // only people who really booked are counted, in both directions
       const swaps = pairs.length === 0 ? [] : await must(db.from('rep_orders').select('profile_id, via').or(`profile_id.eq.${p.id},via.eq.${p.id}`).not('via', 'is', null).in('status', ['new', 'confirmed', 'done']).limit(2000)) as { profile_id: number; via: number }[]
       // deno-lint-ignore no-explicit-any
@@ -590,7 +725,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const notes = phones.length ? await must(db.from('rep_notes').select('phone, note').eq('profile_id', p.id).in('phone', phones.slice(0, 400))) as { phone: string; note: string }[] : []
       return {
         notes: Object.fromEntries(notes.map((n) => [n.phone, n.note])),
-        mode: p.mode, shop: p.shop, items, next, recent, waits: waiting, weekly: report, partners, missed: missed(gone), week: week(seven, p.shop),
+        mode: p.mode, shop: p.shop, items, next, recent, waits: waiting, weekly: report, gaps: room, partners, missed: missed(gone), week: week(seven, p.shop),
         passed: passed(visits, at), shows: shows(visits, at), seen, due: again, invites: invites(visits, at),
         reviews: { ask: toAsk(served, new Set(asked.map((r) => r.phone)), at), sent: asked.filter((r) => r.review_sent && Date.parse(r.review_at) > at.getTime() - 30 * DAY * 1000).length },
         cards: cards.map((c) => ({ ...c, ...punches(c, visits, at) })),
@@ -678,7 +813,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const next = cleanShop((b.shop ?? {}) as Body)
       // somebody who leaves the team (or a chair that goes) must not take appointments with them: those move first
       const keep = `(${seatsOf(next).join(',')})`
-      const stuck = await must(db.from('rep_orders').select('id').eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed']).gt('ends_at', now()).not('seat', 'in', keep).limit(1))
+      const stuck = await must(db.from('rep_orders').select('id').eq('profile_id', p.id).in('kind', ['booking', 'class']).in('status', ['new', 'confirmed']).gt('ends_at', now()).not('seat', 'in', keep).limit(1))
       if (stuck.length > 0) throw new Fail('staff_busy', 409)
       await must(db.from('rep_orders').delete().eq('profile_id', p.id).eq('kind', 'block').gt('ends_at', now()).not('seat', 'in', keep))
       await must(db.from('rep_profiles').update({ mode, shop: next, updated_at: now() }).eq('id', p.id))
@@ -710,7 +845,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const status = String(b.status)
       if (!['confirmed', 'declined', 'done', 'noshow'].includes(status)) throw new Fail('status')
       let q = db.from('rep_orders').update({ status, ...(typeof b.reply === 'string' ? { reply: clip(b.reply, 300) } : {}), updated_at: now() })
-        .eq('id', Number(b.id) || 0).eq('profile_id', p.id).neq('kind', 'block').neq('status', 'cancelled')
+        .eq('id', Number(b.id) || 0).eq('profile_id', p.id).in('kind', ['booking', 'order']).neq('status', 'cancelled')
       // "didn't come" only for an appointment that already started; a mistaken mark can go back to "came"
       if (status === 'noshow') q = q.eq('kind', 'booking').lt('starts_at', now()).in('status', ['confirmed', 'done'])
       else if (status !== 'done') q = q.neq('status', 'noshow')
@@ -800,6 +935,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const p = await owned(b, ip)
       const o = await must(db.from('rep_orders').select(HELD).eq('id', Number(b.id) || 0).eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed']).maybeSingle()) as Held | null
       if (!o) throw new Fail('late', 409)
+      noClass(o)
       if (!b.time) {
         const date = clip(b.date, 10)
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))) throw new Fail('time')
@@ -860,6 +996,56 @@ async function route(b: Body, ip: string): Promise<unknown> {
       if (made === 0) throw new Fail('taken', 409)
       return { ok: true, made }
     }
+    case 'class': // open sessions of a group class
+      return await openClass(await owned(b, ip), b)
+    case 'enroll': // the owner gives somebody a place: by phone, or somebody who walked in
+      return await join(b, ip, await owned(b, ip))
+    case 'unclass': { // the business cancels a session (with all: this one and the rest of its series); its people are cancelled too
+      const p = await owned(b, ip)
+      const c = await must(db.from('rep_orders').select('id, series, starts_at').eq('id', Number(b.id) || 0).eq('profile_id', p.id).eq('kind', 'class').eq('status', 'confirmed').maybeSingle())
+      if (!c) throw new Fail('late', 409)
+      let q = db.from('rep_orders').update({ status: 'cancelled', cancelled_by: 'business', updated_at: now() }).eq('profile_id', p.id).eq('kind', 'class').eq('status', 'confirmed')
+      q = b.all === true && c.series ? q.eq('series', c.series).gte('starts_at', c.starts_at) : q.eq('id', c.id)
+      const gone = (await must(q.select('id'))).map((x: { id: number }) => x.id)
+      // the people who had a place: cancelled too, and named, so the business can tell them
+      const people = gone.length ? await must(db.from('rep_orders').update({ status: 'cancelled', cancelled_by: 'business', updated_at: now() }).eq('profile_id', p.id)
+        .in('class_id', gone).in('status', ['new', 'confirmed']).select('id, name, phone, starts_at, lines')) : []
+      return { n: gone.length, people }
+    }
+    case 'recap': { // more or fewer places in a session; never fewer than the people already in it
+      const p = await owned(b, ip)
+      const cap = Math.round(Number(b.cap))
+      if (!Number.isFinite(cap) || cap < 1 || cap > 200) throw new Fail('cap')
+      const id = Number(b.id) || 0
+      const inside = (await placesIn([id]))[id] ?? 0
+      if (cap < inside) throw new Fail('cap_low', 409)
+      const done = await must(db.from('rep_orders').update({ cap, updated_at: now() }).eq('id', id).eq('profile_id', p.id).eq('kind', 'class').eq('status', 'confirmed').select('id, cap'))
+      if (done.length === 0) throw new Fail('late', 409)
+      return { ok: true, cap: done[0].cap }
+    }
+    case 'month': { // what took place in one month, for the accountant: from the calendar, not receipts
+      const p = await owned(b, ip)
+      await limit(`month:${p.id}`, DAY, 60)
+      const month = clip(b.month, 7)
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Fail('time')
+      const [y, m] = month.split('-').map(Number)
+      const from = instant(`${month}-01`, 0)!.toISOString()
+      const to = instant(m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`, 0)!.toISOString()
+      const rows = await must(db.from('rep_orders').select('id, kind, name, phone, lines, total, open_total, starts_at, created_at, status, seat, by_owner, deposit, deposit_at, class_id')
+        .eq('profile_id', p.id).in('kind', ['booking', 'order']).in('status', ['confirmed', 'done', 'noshow'])
+        .or(`and(starts_at.gte.${from},starts_at.lt.${to}),and(starts_at.is.null,created_at.gte.${from},created_at.lt.${to})`).limit(5000)) as Booked[]
+      // punch cards open during that month, and the visits they counted
+      const cards = await must(db.from('rep_cards').select(CARD).eq('profile_id', p.id).lt('created_at', to).or(`closed_at.is.null,closed_at.gt.${from}`).limit(1000)) as Card[]
+      const phones = [...new Set(cards.map((c) => c.phone))].slice(0, 300)
+      const since = new Date(Math.min(Date.parse(to), ...cards.map((c) => Date.parse(c.created_at)))).toISOString()
+      const visits = phones.length ? await must(db.from('rep_orders').select('id, kind, phone, lines, starts_at, status').eq('profile_id', p.id).eq('kind', 'booking')
+        .in('phone', phones).in('status', ['confirmed', 'done']).gte('starts_at', since).lt('starts_at', to).limit(10000)) : []
+      return {
+        month,
+        rows: monthOf(rows, cards, visits, month, new Date()).map((r) => ({ ...r, who: staffName(p.shop, r.seat) })),
+        cards: cards.filter((c) => Date.parse(c.created_at) >= Date.parse(from) && Date.parse(c.created_at) < Date.parse(to)).map((c) => ({ date: wall(new Date(c.created_at)).date, name: c.name, phone: c.phone, what: c.what, total: c.total, price: c.price })),
+      }
+    }
     case 'unwait': {
       const p = await owned(b, ip)
       await must(db.from('rep_waits').delete().eq('id', Number(b.id) || 0).eq('profile_id', p.id))
@@ -903,16 +1089,25 @@ async function calendar(v: string, ip: string): Promise<Response> {
   const seat = Number(part) || 0
   const p = await bySlug(slug)
   if (!secret || secret !== await calSecret(p, seat)) throw new Fail('wrong_key', 403)
-  let q = db.from('rep_orders').select(ORDER).eq('profile_id', p.id).eq('kind', 'booking').in('status', ['new', 'confirmed', 'done'])
+  let q = db.from('rep_orders').select(ORDER).eq('profile_id', p.id).in('kind', ['booking', 'class']).in('status', ['new', 'confirmed', 'done'])
     .gte('starts_at', new Date(Date.now() - 30 * DAY * 1000).toISOString())
   if (seat) q = q.eq('seat', seat)
-  const rows = await must(q.order('starts_at').limit(1000))
   // deno-lint-ignore no-explicit-any
-  const events = rows.map((o: any) => ({
-    id: o.id, starts_at: o.starts_at, ends_at: o.ends_at,
-    title: `${o.status === 'new' ? 'מחכה לאישור: ' : ''}${o.name}, ${o.lines.map((l: { name: string }) => l.name).join(' + ')}${!seat && staffName(p.shop, o.seat) ? ` (אצל ${staffName(p.shop, o.seat)})` : ''}`,
-    text: [o.phone ? `0${o.phone.slice(3)}` : '', money(o.total), o.note].filter(Boolean).join('\n'),
-  }))
+  const rows = await must(q.order('starts_at').limit(2000)) as any[]
+  // a class is one event with the names of the people in it, not one event each
+  const inside = (id: number) => rows.filter((o) => o.class_id === id)
+  const who = (o: { seat: number }) => (!seat && staffName(p.shop, o.seat) ? ` (אצל ${staffName(p.shop, o.seat)})` : '')
+  const events = rows.filter((o) => !o.class_id).map((o) => (o.kind === 'class'
+    ? {
+      id: o.id, starts_at: o.starts_at, ends_at: o.ends_at,
+      title: `שיעור: ${o.lines.map((l: { name: string }) => l.name).join(' + ')}, ${inside(o.id).length} מתוך ${o.cap}${who(o)}`,
+      text: inside(o.id).map((x) => `${x.status === 'new' ? 'מחכה לאישור: ' : ''}${x.name}${x.phone ? ` 0${x.phone.slice(3)}` : ''}`).join('\n'),
+    }
+    : {
+      id: o.id, starts_at: o.starts_at, ends_at: o.ends_at,
+      title: `${o.status === 'new' ? 'מחכה לאישור: ' : ''}${o.name}, ${o.lines.map((l: { name: string }) => l.name).join(' + ')}${who(o)}`,
+      text: [o.phone ? `0${o.phone.slice(3)}` : '', money(o.total), o.note].filter(Boolean).join('\n'),
+    }))
   const name = [p.name, seat ? staffName(p.shop, seat) : null].filter(Boolean).join(' · ')
   return new Response(ics(name, events), { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, max-age=300' } })
 }

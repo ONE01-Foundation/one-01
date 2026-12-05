@@ -12,6 +12,8 @@ export interface Item {
   options: Option[]
   state: 'on' | 'out' | 'off'
   photo?: string | null
+  /** a group class: how many places a new session of it has by default. null = one customer at a time */
+  cap?: number | null
 }
 export interface Shop {
   /** day of week 0-6 → open windows, "09:00"-"19:00" */
@@ -53,10 +55,12 @@ export function cleanItem(v: Record<string, unknown>, kind: Item['kind']): Omit<
     return { name: clip(o?.name, 60), min: int(o?.min, 0, max, 0), max, choices }
   }).filter((o: Option) => o.name && o.choices.length > 0)
   const free = v.price === null || v.price === undefined || v.price === ''
+  // a class has no choices: everybody in it gets the same thing at the same price
+  const cap = kind === 'service' && Number(v.cap) >= 2 ? Math.min(200, Math.round(Number(v.cap))) : null
   return {
     kind, section: clip(v.section, 40), name, about: clip(v.about, 300), price: free ? null : int(v.price, 0, 1_000_000_00, 0),
-    minutes: kind === 'service' ? int(v.minutes, 5, 600, 30) : null, options,
-    state: v.state === 'out' || v.state === 'off' ? v.state : 'on',
+    minutes: kind === 'service' ? int(v.minutes, 5, 600, 30) : null, options: cap ? [] : options,
+    state: v.state === 'out' || v.state === 'off' ? v.state : 'on', cap,
   }
 }
 
@@ -139,15 +143,19 @@ export function chairs(shop: Shop, ids: number[] = [], seat = 0): Chair[] {
 export const money = (a: number) => `${(a / 100).toFixed(a % 100 === 0 ? 0 : 2)} ₪`
 
 export interface Priced { id: number; name: string; qty: number; picks: string[]; each: number | null; sum: number | null; minutes: number }
-/** The lines as they will be written in the order, with the prices of this moment. A string is why not. */
-export function priceLines(v: unknown, items: Item[]): Priced[] | string {
+/**
+ * The lines as they will be written in the order, with the prices of this moment. A string is why not.
+ * A group class is booked only as a place in one of its sessions (`group`), never as a time of its own.
+ */
+export function priceLines(v: unknown, items: Item[], group = false): Priced[] | string {
   if (!Array.isArray(v) || v.length === 0) return 'empty'
-  if (v.length > 30) return 'too_many'
+  if (v.length > (group ? 1 : 30)) return 'too_many'
   const out: Priced[] = []
   for (const l of v as Partial<Line>[]) {
     const it = items.find((x) => x.id === Number(l?.id))
     if (!it || it.state === 'off') return 'item_gone'
     if (it.state === 'out') return 'item_out'
+    if (!!it.cap !== group) return group ? 'not_class' : 'class'
     const qty = it.kind === 'service' ? 1 : int(l.qty, 1, 50, 1)
     const picks: string[] = []
     let add = 0
@@ -333,6 +341,67 @@ export function weekly(rows: Done[], year: { phone: string; starts_at: string; s
   }
 }
 
+/* ── free time today and tomorrow ── */
+
+export interface Gap { date: string; seat: number; from: string; to: string; minutes: number }
+/**
+ * Stretches inside a person's hours that nothing holds, from now on (rounded up to the step), at least `min`
+ * minutes long: time that could still be filled. Per person, so "Dana, 13:00-15:00" is something to act on.
+ */
+export function gaps(shop: Shop, busy: Busy[], date: string, now: Date, min: number): Gap[] {
+  if (min <= 0) return []
+  const dow = new Date(`${date}T12:00:00Z`).getUTCDay()
+  const w = wall(now)
+  const first = date === w.date ? instant(date, Math.ceil(w.min / shop.step) * shop.step)?.getTime() ?? Infinity : date < w.date ? Infinity : -Infinity
+  const midnight = instant(addDays(date, 1), 0)?.getTime() ?? Infinity
+  const show = (t: number) => (t >= midnight ? '24:00' : wall(new Date(t)).time)
+  const out: Gap[] = []
+  for (const c of chairs(shop)) {
+    for (const [a, b] of c.hours[dow] ?? []) {
+      const open = instant(date, mins(a))?.getTime()
+      const shut = instant(date, mins(b))?.getTime()
+      if (open === undefined || shut === undefined) continue
+      let at = Math.max(open, first)
+      const push = (p: number, q: number) => { const m = Math.round((q - p) / 60_000); if (m >= min) out.push({ date, seat: c.seat, from: show(p), to: show(q), minutes: m }) }
+      const cuts = busy.filter((x) => x.seat === c.seat && hits(x, at, shut)).map((x) => [Date.parse(x.starts_at), Date.parse(x.ends_at)]).sort((x, y) => x[0] - y[0])
+      for (const [p, q] of cuts) {
+        if (p > at) push(at, Math.min(p, shut))
+        at = Math.max(at, q)
+      }
+      if (at < shut) push(at, shut)
+    }
+  }
+  return out.sort((x, y) => x.from.localeCompare(y.from) || x.seat - y.seat)
+}
+
+/* ── a month, for the accountant ── */
+
+export interface Booked {
+  id: number; kind: string; name: string; phone: string | null; lines: { id?: number; name: string }[]; total: number; open_total: boolean
+  starts_at: string | null; created_at: string; status: string; seat: number; by_owner: boolean; deposit: number; deposit_at: string | null; class_id: number | null
+}
+/**
+ * What took place in one month as the calendar says (marked "came", or a confirmed appointment whose time passed,
+ * as everywhere), and what was marked "didn't come". Not receipts: what was actually paid, only the business knows.
+ * `card`: the visit is one of those its punch card counted (from the calendar; the owner's manual corrections aside).
+ */
+export function monthOf(rows: Booked[], cards: Card[], visits: Punch[], month: string, now: Date) {
+  const covered = new Map<number, string>()
+  for (const c of cards) for (const id of punches(c, visits, now).ids.slice(0, c.total)) covered.set(id, c.what)
+  const when = (r: Booked) => r.starts_at ?? r.created_at
+  return rows
+    .filter((r) => wall(new Date(when(r))).date.slice(0, 7) === month && Date.parse(when(r)) <= now.getTime()
+      && (r.status === 'done' || r.status === 'noshow' || (r.kind === 'booking' && r.status === 'confirmed')))
+    .sort((a, b) => Date.parse(when(a)) - Date.parse(when(b)))
+    .map((r) => {
+      const w = wall(new Date(when(r)))
+      return {
+        id: r.id, date: w.date, time: w.time, kind: r.kind, name: r.name, phone: r.phone, what: r.lines.map((l) => l.name).join(' + '), seat: r.seat,
+        total: r.total, open: r.open_total, came: r.status !== 'noshow', by_owner: r.by_owner, deposit: r.deposit_at ? r.deposit : 0, card: covered.get(r.id) ?? null, class: !!r.class_id,
+      }
+    })
+}
+
 /* ── an hour somebody asked for and didn't get ── */
 
 /** Why a wanted time can't be had. Null when it can, or when there is something free right next to it. */
@@ -386,7 +455,7 @@ export function alike(a: string, b: string): boolean {
 }
 /** The partner's items for the same request, only those that need no choice. Null when one has no match. */
 export function twin(names: string[], items: Item[]): Item[] | null {
-  const out = names.map((n) => items.find((i) => i.state === 'on' && i.kind === 'service' && i.options.every((o) => o.min === 0) && alike(n, i.name)))
+  const out = names.map((n) => items.find((i) => i.state === 'on' && i.kind === 'service' && !i.cap && i.options.every((o) => o.min === 0) && alike(n, i.name)))
   return out.every(Boolean) ? out as Item[] : null
 }
 /** The free times nearest to the wanted one. */

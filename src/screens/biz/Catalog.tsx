@@ -104,7 +104,7 @@ export function Catalog({ p, me, board, load }: Props) {
                         <Panel style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12 }}>
                           <View style={{ flex: 1 }}>
                             <T w="500" style={{ color: x.state === 'off' ? B.soft : B.ink }}>{x.name}</T>
-                            <Small color={x.price === null && x.state === 'off' ? B.amber : B.soft}>{[x.price !== null ? money(x.price) : x.state === 'off' ? 'חסר מחיר' : 'המחיר בתיאום', x.minutes ? `${x.minutes} דק׳` : '', x.options.length ? x.options.map((o) => o.name).join(', ') : '', x.state === 'out' ? 'אזל' : x.state === 'off' && x.price !== null ? 'מוסתר' : ''].filter(Boolean).join(' · ')}</Small>
+                            <Small color={x.price === null && x.state === 'off' ? B.amber : B.soft}>{[x.price !== null ? money(x.price) : x.state === 'off' ? 'חסר מחיר' : 'המחיר בתיאום', x.minutes ? `${x.minutes} דק׳` : '', x.cap ? `שיעור קבוצתי · עד ${x.cap}` : '', x.options.length ? x.options.map((o) => o.name).join(', ') : '', x.state === 'out' ? 'אזל' : x.state === 'off' && x.price !== null ? 'מוסתר' : ''].filter(Boolean).join(' · ')}</Small>
                           </View>
                           {!!x.photo && <Image source={{ uri: x.photo }} style={{ width: 52, height: 52, borderRadius: 10, backgroundColor: B.ground }} />}
                         </Panel>
@@ -127,15 +127,20 @@ function Edit({ mode, me, from, busy, onSave, onClose, run }: { mode: ShopMode; 
   const [free, setFree] = useState(!!from && from.price === null && from.state !== 'off');
   const [opts, setOpts] = useState((from?.options ?? []).map((o) => ({ ...o, text: writeChoices(o) })));
   const [sure, setSure] = useState(false);
+  // a group class: several people in the same hour, each with a place of their own
+  const [group, setGroup] = useState(!!from?.cap);
+  const [places, setPlaces] = useState(from?.cap ? String(from.cap) : '');
+  const cap = Number(places.replace(/\D/g, '')) || 0;
   const set = (x: Partial<Draft>) => setD({ ...d, ...x });
   const amount = agorot(price);
   const setOpt = (i: number, x: Partial<ItemOption & { text: string }>) => setOpts(opts.map((o, n) => (n === i ? { ...o, ...x } : o)));
-  const ready = d.name.trim() && (free || (amount !== undefined && amount !== null)) && opts.every((o) => o.name.trim() && o.text.trim());
+  const ready = d.name.trim() && (free || (amount !== undefined && amount !== null)) && (group ? cap >= 2 && cap <= 200 : opts.every((o) => o.name.trim() && o.text.trim()));
   const save = () => onSave({
     ...d, price: free ? null : amount ?? null,
     // it was hidden only because it had no price
     state: from && from.state === 'off' && from.price === null ? 'on' : d.state,
-    options: opts.map(({ text, ...o }) => { const choices = readChoices(text); return { ...o, choices, max: Math.min(o.max, choices.length) }; }),
+    cap: group ? cap : null,
+    options: group ? [] : opts.map(({ text, ...o }) => { const choices = readChoices(text); return { ...o, choices, max: Math.min(o.max, choices.length) }; }),
   });
   return (
     <Panel style={{ gap: 12, borderWidth: 1, borderColor: B.green }}>
@@ -147,7 +152,14 @@ function Edit({ mode, me, from, busy, onSave, onClose, run }: { mode: ShopMode; 
       </View>
       <Tick on={free} onChange={setFree} label="המחיר בתיאום" />
       <Field label="תיאור קצר (לא חובה)" value={d.about} onChangeText={(about) => set({ about })} multiline maxLength={300} style={{ minHeight: 64 }} />
-      {opts.map((o, i) => (
+      {d.kind === 'service' && <Tick on={group} onChange={setGroup} label="שיעור קבוצתי: כמה אנשים באותה שעה" />}
+      {group && (
+        <View style={{ gap: 6 }}>
+          <Field label="כמה מקומות בכל מפגש" value={places} onChangeText={setPlaces} keyboardType="number-pad" placeholder="10" hint="בין 2 ל-200. אפשר לשנות לכל מפגש בנפרד." />
+          <Small>את המפגשים פותחים בטאב יומן, עם ״שיעור קבוצתי חדש״. לקוחות רואים כמה מקומות נשארו ונרשמים למפגש, והמחיר הוא לאדם.</Small>
+        </View>
+      )}
+      {!group && opts.map((o, i) => (
         <View key={i} style={{ gap: 8, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 10 }}>
           <Field label="בחירה" value={o.name} onChangeText={(name) => setOpt(i, { name })} maxLength={60} placeholder={mode === 'service' ? 'אורך שיער' : 'גודל'} />
           <Field label="אפשרויות, אחת בכל שורה" value={o.text} onChangeText={(text) => setOpt(i, { text })} multiline placeholder={'אישית\nמשפחתית +20'} hint="תוספת מחיר כותבים אחרי +" />
@@ -156,7 +168,7 @@ function Edit({ mode, me, from, busy, onSave, onClose, run }: { mode: ShopMode; 
           <Action kind="text" label="להסיר את הבחירה" onPress={() => setOpts(opts.filter((_, n) => n !== i))} style={{ alignSelf: 'flex-start' }} />
         </View>
       ))}
-      <Action kind="text" label="להוסיף בחירה (גודל, תוספות, צבע)" onPress={() => setOpts([...opts, { name: '', min: 1, max: 1, choices: [], text: '' }])} style={{ alignSelf: 'flex-start' }} />
+      {!group && <Action kind="text" label="להוסיף בחירה (גודל, תוספות, צבע)" onPress={() => setOpts([...opts, { name: '', min: 1, max: 1, choices: [], text: '' }])} style={{ alignSelf: 'flex-start' }} />}
       {from && <Choice value={d.state} onChange={(state) => set({ state })} options={[{ v: 'on', label: 'מוצג' }, { v: 'out', label: 'אזל' }, { v: 'off', label: 'מוסתר' }]} />}
       {from && (
         <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>

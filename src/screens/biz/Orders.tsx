@@ -1,9 +1,9 @@
 /** Orders — what customers asked for: approve, the days ahead, reminders, time off. */
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Linking, View } from 'react-native';
+import { AppState, Linking, Platform, Share, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
 import { prettyPhone, repLink, siteOrigin, type RepProfile } from '../../services/rep';
-import { dateOf, dayLabel, money, onDay, shop, staffName, timeOf, type ShopAsk, type ShopBoard, type ShopBooked, type ShopCard, type ShopDue, type ShopMissed, type ShopOrder, type ShopPartner, type ShopPassed, type ShopRules, type ShopShows, type ShopWait, type ShopWeekly } from '../../services/shop';
+import { dateOf, dayLabel, money, onDay, shop, staffName, timeOf, type ShopAsk, type ShopBoard, type ShopBooked, type ShopCard, type ShopDue, type ShopGap, type ShopMissed, type ShopMonth, type ShopMonthRow, type ShopOrder, type ShopPartner, type ShopPassed, type ShopRules, type ShopShows, type ShopWait, type ShopWeekly } from '../../services/shop';
 import type { ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Action, ago, B, Choice, CopyAction, Field, H, Oops, Panel, Small } from './kit';
@@ -55,7 +55,7 @@ export function Request({ o, me, p, load, from, seen, who, mine }: { o: ShopOrde
   return (
     <Panel style={{ gap: 8, borderWidth: 1, borderColor: '#EBCF8E' }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <T w="500" style={{ color: B.amber, fontSize: 14 }}>{o.kind === 'booking' ? 'בקשה לתור' : o.how === 'delivery' ? 'הזמנה למשלוח' : 'הזמנה לאיסוף'}</T>
+        <T w="500" style={{ color: B.amber, fontSize: 14 }}>{o.class_id ? 'הרשמה לשיעור קבוצתי' : o.kind === 'booking' ? 'בקשה לתור' : o.how === 'delivery' ? 'הזמנה למשלוח' : 'הזמנה לאיסוף'}</T>
         <T style={{ color: B.soft, fontSize: 14 }}>{ago(o.created_at)}</T>
       </View>
       <H size={19}>{when(o)}{atWho(who ?? null)}</H>
@@ -347,8 +347,14 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
   const act = async (body: Record<string, unknown>) => { await shop({ ...body, slug: me.slug, key: me.key }).catch(() => undefined); haptic.success(); await load(); };
   const soon = ahead.filter((o) => o.kind === 'booking' && o.phone && dateOf(o.starts_at as string) === tomorrow);
   const remind = (o: ShopOrder) => {
-    wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${atWho(withWhom(board.shop, o))}${board.shop.address ? `, ${board.shop.address}` : ''}.${o.here ? `\nלאשר הגעה, להחליף שעה או לבטל: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`);
+    wa(o, `היי ${o.name}, תזכורת מ${p.name}: ${what(o)}, ${when(o)}${atWho(withWhom(board.shop, o))}${board.shop.address ? `, ${board.shop.address}` : ''}.${o.here ? `\n${o.class_id ? 'לאשר הגעה או לבטל' : 'לאשר הגעה, להחליף שעה או לבטל'}: ${repLink(p.slug)}&here=${o.here}` : '\nאם משהו השתנה, אפשר לכתוב לי כאן.'}`);
     void act({ action: 'reminded', id: o.id });
+  };
+  const [dropped, setDropped] = useState<DropInfo | null>(null);
+  const offer = (g: ShopGap, d: ShopDue) => {
+    const whom = staffName(board.shop, g.seat);
+    void Linking.openURL(`https://wa.me/${d.phone}?text=${encodeURIComponent(`היי ${d.name}, כאן ${p.name}. התפנה מקום ${onDay(g.date)} בין ${g.from} ל-${g.to}${whom ? ` אצל ${whom}` : ''}. עברו ${weeks(d.days)} מהתור האחרון (${d.what}). אם מתאים: ${repLink(p.slug)}&go=${d.ids.join(',')}&day=${g.date}&time=${g.from}${whom ? `&seat=${g.seat}` : ''}\nביקשת שנזכיר לך. אם לא צריך יותר, אפשר לכתוב לי.`)}`);
+    void act({ action: 'invited', id: d.id });
   };
   const cancel = (o: ShopOrder, all: boolean, tell: boolean) => {
     if (tell) wa(o, `היי ${o.name}, כאן ${p.name}. התור ${when(o)} בוטל. אפשר לקבוע שעה אחרת כאן: ${repLink(p.slug)}`);
@@ -398,7 +404,10 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
           </View>
         </Panel>
       )}
+      {!!dropped && <Dropped x={dropped} p={p} close={() => setDropped(null)} />}
+      {board.mode === 'service' && <Gaps list={board.gaps ?? []} due={due} rules={board.shop} p={p} offer={offer} />}
       {board.mode === 'service' && <AddBooking p={p} me={me} items={board.items} team={team} cuts={cuts} address={board.shop.address} load={load} />}
+      {board.mode === 'service' && <NewClass p={p} me={me} items={board.items} team={team} address={board.shop.address} load={load} />}
       {fresh.length === 0 && ahead.length === 0 && now.length === 0 && passed.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
       {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} from={sentBy(board, o)} seen={o.phone ? board.seen?.[o.phone] : undefined} who={withWhom(board.shop, o)} mine={o.phone ? board.notes?.[o.phone] : undefined} />)}
       {passed.length > 0 && <Passed list={passed} mark={(id, status) => { void act({ action: 'decide', id, status }); }} />}
@@ -417,7 +426,10 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
       {days.map((d) => (
         <View key={d} style={{ gap: 8 }}>
           <H size={18}>{dayLabel(d)}</H>
-          {ahead.filter((o) => dateOf(o.starts_at as string) === d).map((o) => (o.kind === 'block'
+          {/* the people in a class are shown inside their session, not one by one */}
+          {ahead.filter((o) => dateOf(o.starts_at as string) === d && !o.class_id).map((o) => (o.kind === 'class'
+            ? <ClassCard key={o.id} o={o} people={board.next.filter((x) => x.class_id === o.id)} p={p} me={me} board={board} who={person ? null : staffName(board.shop, o.seat)} act={act} load={load} onDropped={setDropped} />
+            : o.kind === 'block'
             ? (
               <Panel key={o.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: B.ground, borderWidth: 1, borderColor: B.line, paddingVertical: 8 }}>
                 <T style={{ flex: 1, color: B.soft }}>{timeOf(o.starts_at as string) === '00:00' && timeOf(o.ends_at as string) === '00:00' ? 'כל היום' : `${timeOf(o.starts_at as string)}-${timeOf(o.ends_at as string)}`} {o.note || 'חסום'}{team.length > 0 && !person ? `, ${staffName(board.shop, o.seat) ?? ''}` : ''}</T>
@@ -454,6 +466,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
           {(board.cals ?? []).map((c) => <CopyAction key={c.seat} value={c.url} label={`להעתיק את היומן של ${c.name}`} style={{ alignSelf: 'flex-start' }} />)}
         </Panel>
       )}
+      <MonthExport me={me} service={board.mode === 'service'} />
       {past.length > 0 && <H size={17}>לפני כן</H>}
       {past.map((o) => <Small key={o.id}>{{ done: 'הסתיים', declined: 'נדחה', cancelled: o.cancelled_by === 'business' ? 'ביטלת' : 'בוטל', noshow: 'לא הגיעו', new: '', confirmed: '' }[o.status]}: {o.name}, {what(o)}, {o.starts_at ? when(o) : ago(o.created_at)}</Small>)}
     </View>
@@ -573,7 +586,7 @@ const EVERY: [number, string][] = [[0, 'פעם אחת'], [1, 'כל שבוע'], [
 
 /** An appointment made by phone or in person: into the same calendar, so nothing is booked twice. */
 function AddBooking({ p, me, items, team, cuts, address, load }: { p: RepProfile; me: ManagedRep; items: ShopBoard['items']; team: Team; cuts: number; address: string; load: () => Promise<void> }) {
-  const services = items.filter((x) => x.kind === 'service' && x.state === 'on');
+  const services = items.filter((x) => x.kind === 'service' && x.state === 'on' && !x.cap); // a class has sessions of its own
   const [on, setOn] = useState(false);
   const [ids, setIds] = useState<number[]>([]);
   const [chosen, setSeat] = useState(0); // 0 = whoever does it and is free
@@ -755,6 +768,333 @@ function Block({ me, team, load }: { me: ManagedRep; team: Team; load: () => Pro
         <Action label="לחסום" disabled={kind === 'days' && (!a || badSpan)} onPress={() => { void save(); }} />
         <Action kind="side" label="סגירה" onPress={() => setOn(false)} />
       </View>
+    </Panel>
+  );
+}
+
+/* ───────── group classes ───────── */
+
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+type Act = (body: Record<string, unknown>) => Promise<void>;
+interface DropInfo { what: string; n: number; people: { id: number; name: string; phone: string | null; starts_at: string }[] }
+
+/** A class was cancelled: the people who had a place, a message to each. */
+function Dropped({ x, p, close }: { x: DropInfo; p: RepProfile; close: () => void }) {
+  const [sent, setSent] = useState<number[]>([]);
+  const reach = x.people.filter((m) => m.phone);
+  return (
+    <Panel style={{ gap: 8, borderWidth: 1, borderColor: '#EBCF8E' }}>
+      <H size={18}>{x.n === 1 ? `בוטל: ${x.what}` : `בוטלו ${x.n} מפגשים: ${x.what}`}</H>
+      <Small color={B.ink}>{x.people.length === 0 ? 'לא היו רשומים.' : `${x.people.length === 1 ? 'הרשמה אחת בוטלה' : `${x.people.length} הרשמות בוטלו`}. כדאי לכתוב לכל אחד:`}</Small>
+      {reach.map((m) => (
+        <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 6 }}>
+          <T style={{ flex: 1, color: sent.includes(m.id) ? B.soft : B.ink }}>{m.name}, {at(m.starts_at)}</T>
+          <Action kind="side" label={sent.includes(m.id) ? 'לפתוח שוב' : 'לכתוב בוואטסאפ'} onPress={() => {
+            setSent([...sent, m.id]);
+            void Linking.openURL(`https://wa.me/${m.phone}?text=${encodeURIComponent(`היי ${m.name}, כאן ${p.name}. מצטערים, ${x.what} ${at(m.starts_at)} בוטל. אפשר להירשם למפגש אחר כאן: ${repLink(p.slug)}`)}`);
+          }} />
+        </View>
+      ))}
+      {x.people.length > reach.length && <Small>{x.people.length - reach.length === 1 ? 'לאחד מהם' : `ל-${x.people.length - reach.length} מהם`} אין טלפון.</Small>}
+      <Action kind="text" label="סגירה" onPress={close} style={{ alignSelf: 'flex-start' }} />
+    </Panel>
+  );
+}
+
+/** A session of a group class: who has a place, how many are left, and what the owner can do with it. */
+function ClassCard({ o, people, p, me, board, who, act, load, onDropped }: { o: ShopOrder; people: ShopOrder[]; p: RepProfile; me: ManagedRep; board: ShopBoard; who: string | null; act: Act; load: () => Promise<void>; onDropped: (x: DropInfo) => void }) {
+  const [open, setOpen] = useState<'add' | 'cap' | 'drop' | null>(null);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [places, setPlaces] = useState(String(o.cap ?? ''));
+  const [added, setAdded] = useState<{ name: string; phone: string | null; here: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const cap = o.cap ?? 0;
+  const left = Math.max(0, cap - people.length);
+  const teacher = atWho(staffName(board.shop, o.seat));
+  const where = board.shop.address ? `, ${board.shop.address}` : '';
+  const run = async (job: () => Promise<void>) => {
+    setBusy(true); setErr(null);
+    try { await job(); haptic.success(); setOpen(null); await load(); } catch (e) { haptic.warning(); setErr(said(e)); }
+    setBusy(false);
+  };
+  const enroll = () => run(async () => {
+    const r = await shop<{ order: ShopOrder; here: string }>({ action: 'enroll', slug: me.slug, key: me.key, id: o.id, name: name.trim(), phone: phone.trim() });
+    setAdded({ name: r.order.name, phone: r.order.phone, here: r.here }); setName(''); setPhone('');
+  });
+  const drop = (all: boolean) => run(async () => {
+    const r = await shop<{ n: number; people: DropInfo['people'] }>({ action: 'unclass', slug: me.slug, key: me.key, id: o.id, all });
+    onDropped({ what: what(o), n: r.n, people: r.people });
+  });
+  const share = `${what(o)} אצל ${p.name}: ${when(o)}${teacher}${where}. ${left === 1 ? 'נשאר מקום אחד' : `נשארו ${left} מקומות`}, ${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''}. להרשמה: ${repLink(p.slug)}&class=${o.id}`;
+  return (
+    <Panel style={{ gap: 6, paddingVertical: 12, borderWidth: 1, borderColor: B.line }}>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <T w="600" style={{ color: B.green }}>{timeOf(o.starts_at as string)}</T>
+        <T w="500" style={{ flex: 1, color: B.ink }}>שיעור: {what(o)}</T>
+        <T style={{ color: left === 0 ? B.amber : B.ink }}>{people.length} מתוך {cap}</T>
+      </View>
+      <Small>{[who ? `אצל ${who}` : '', `${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''} לאדם`, left === 0 ? 'מלא' : left === 1 ? 'נשאר מקום אחד' : `נשארו ${left} מקומות`, o.series ? 'שיעור קבוע' : '', o.note].filter(Boolean).join(' · ')}</Small>
+      {people.map((x) => <Member key={x.id} x={x} o={o} p={p} card={cardFor(board.cards, x)} mine={x.phone ? board.notes?.[x.phone] : undefined} act={act} />)}
+      {people.length === 0 && <Small>עוד אין רשומים.</Small>}
+      {!!added && (
+        <View style={{ gap: 6 }}>
+          <Small color={B.green}>{added.name} ברשימה.</Small>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {!!added.phone && <Action kind="side" label="לשלוח אישור בוואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/${added.phone}?text=${encodeURIComponent(`היי ${added.name}, כאן ${p.name}. נרשמת ל${what(o)}, ${when(o)}${teacher}${where}.\nלאשר הגעה או לבטל: ${repLink(p.slug)}&here=${added.here}`)}`); }} />}
+            <Action kind="text" label="סגירה" onPress={() => setAdded(null)} />
+          </View>
+        </View>
+      )}
+      {open === 'add' && (
+        <View style={{ gap: 8, marginTop: 4 }}>
+          <Field label="שם" value={name} onChangeText={setName} maxLength={60} />
+          <Field label="טלפון (לא חובה, אבל בלעדיו אין תזכורת)" value={phone} onChangeText={setPhone} maxLength={20} keyboardType="phone-pad" />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Action label={busy ? 'רושם…' : 'לרשום'} disabled={busy || name.trim().length < 2} onPress={() => { void enroll(); }} />
+            <Action kind="text" label="לא" onPress={() => setOpen(null)} />
+          </View>
+        </View>
+      )}
+      {open === 'cap' && (
+        <View style={{ gap: 8, marginTop: 4 }}>
+          <Field label="כמה מקומות במפגש הזה" value={places} onChangeText={setPlaces} keyboardType="number-pad" maxLength={3} hint={`רשומים עכשיו: ${people.length}. אי אפשר פחות מזה.`} />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Action label="לשמור" disabled={busy || !(Number(places) >= Math.max(1, people.length) && Number(places) <= 200)} onPress={() => { void run(async () => { await shop({ action: 'recap', slug: me.slug, key: me.key, id: o.id, cap: Number(places) }); }); }} />
+            <Action kind="text" label="לא" onPress={() => setOpen(null)} />
+          </View>
+        </View>
+      )}
+      {open === 'drop' && (
+        <View style={{ gap: 6, marginTop: 4 }}>
+          <Small color={B.ink}>{people.length ? `${people.length === 1 ? 'ההרשמה תבוטל' : `כל ${people.length} ההרשמות יבוטלו`}, ואחר כך תופיע למעלה רשימה עם הודעה לכל אחד.` : 'אין רשומים, אז אין למי להודיע.'}</Small>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Action kind="danger" label="לבטל את השיעור" disabled={busy} onPress={() => { void drop(false); }} />
+            {!!o.series && <Action kind="side" label="לבטל גם את המפגשים הבאים" disabled={busy} onPress={() => { void drop(true); }} />}
+            <Action kind="text" label="לא" onPress={() => setOpen(null)} />
+          </View>
+        </View>
+      )}
+      <Oops text={err} />
+      {!open && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
+          {left > 0 && <Action kind="text" label="לרשום מישהו" onPress={() => { setOpen('add'); setAdded(null); }} />}
+          {left > 0 && <Action kind="text" label="לשתף בוואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(share)}`); }} />}
+          <Action kind="text" label="מקומות" onPress={() => { setPlaces(String(cap)); setOpen('cap'); }} />
+          <Action kind="text" label="לבטל את השיעור" onPress={() => setOpen('drop')} />
+        </View>
+      )}
+    </Panel>
+  );
+}
+
+/** One person with a place in a session. */
+function Member({ x, o, p, card, mine, act }: { x: ShopOrder; o: ShopOrder; p: RepProfile; card?: ShopCard; mine?: string; act: Act }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <View style={{ gap: 2, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <T style={{ flex: 1, color: B.ink }}>{x.name}{x.status === 'new' ? ', מחכה לאישור שלך' : ''}</T>
+        {!!x.phone && <Action kind="text" label={prettyPhone(x.phone)} onPress={() => { void Linking.openURL(`tel:+${x.phone}`); }} />}
+        {!sure && <Action kind="text" label="לבטל" onPress={() => setSure(true)} />}
+      </View>
+      {x.coming_at ? <Small color={B.green}>אישרו הגעה {ago(x.coming_at)}</Small> : !!x.reminded_at && <Small>תזכורת נפתחה בוואטסאפ {ago(x.reminded_at)}</Small>}
+      {!!x.note && <Small color={B.ink}>״{x.note}״</Small>}
+      {!!mine && <Small color={B.ink}>ההערה שלך: {mine}</Small>}
+      {!!card && <Small color={card.ended ? B.amber : B.green}>{cardLine(card)}</Small>}
+      <Deposit o={x} mark={(got) => { void act({ action: 'deposit', id: x.id, got }); }} />
+      {sure && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Action kind="danger" label="לבטל את המקום" onPress={() => { setSure(false); void act({ action: 'unbook', id: x.id }); }} />
+          {!!x.phone && <Action kind="side" label="לבטל ולכתוב בוואטסאפ" onPress={() => { setSure(false); wa(x, `היי ${x.name}, כאן ${p.name}. המקום שלך ב${what(o)}, ${when(o)}, בוטל.`); void act({ action: 'unbook', id: x.id }); }} />}
+          <Action kind="text" label="לא" onPress={() => setSure(false)} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Sessions of a group class: once, or every week or few. Each holds the hour of whoever gives it. */
+function NewClass({ p, me, items, team, address, load }: { p: RepProfile; me: ManagedRep; items: ShopBoard['items']; team: Team; address: string; load: () => Promise<void> }) {
+  const classes = items.filter((x) => x.kind === 'service' && x.state === 'on' && !!x.cap);
+  const [on, setOn] = useState(false);
+  const [pick, setPick] = useState(0);
+  const [chosen, setSeat] = useState(0); // 0 = whoever gives it and is free
+  const [day, setDay] = useState(0);
+  const [time, setTime] = useState('');
+  const [places, setPlaces] = useState('');
+  const [every, setEvery] = useState(0);
+  const [count, setCount] = useState('8');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<{ made: { id: number; starts_at: string; seat: number }[]; skipped: NonNullable<ShopBooked['skipped']>; what: string; cap: number; price: string; every: number } | null>(null);
+  if (classes.length === 0) return null;
+  const it = classes.find((x) => x.id === pick) ?? (classes.length === 1 ? classes[0] : undefined);
+  const able = team.filter((t) => !it || !t.not.includes(it.id));
+  const seat = able.some((t) => t.seat === chosen) ? chosen : 0;
+  const days = Array.from({ length: 14 }, (_, i) => dateOf(new Date(Date.now() + i * 864e5)));
+  const cap = Number(places.replace(/\D/g, '')) || it?.cap || 0;
+  const save = async () => {
+    if (!it) return;
+    setBusy(true); setErr(null);
+    try {
+      const r = await shop<{ made: { id: number; starts_at: string; seat: number }[]; skipped: NonNullable<ShopBooked['skipped']> }>({
+        action: 'class', slug: me.slug, key: me.key, item: it.id, date: days[day], time: time.trim().padStart(5, '0'), seat: seat || undefined, cap, every, count: every ? Number(count) || 1 : 1,
+      });
+      haptic.success();
+      await load();
+      setDone({ made: r.made, skipped: r.skipped, what: it.name, cap, price: it.price === null ? 'המחיר בתיאום' : `${money(it.price)} לאדם`, every });
+      setOn(false); setTime(''); setPlaces('');
+    } catch (e) { haptic.warning(); setErr(said(e)); }
+    setBusy(false);
+  };
+  if (!on) {
+    const first = done?.made[0];
+    const whom = first ? atWho(team.find((t) => t.seat === first.seat)?.name ?? null) : '';
+    const often = EVERY.find(([n]) => n === done?.every)?.[1] ?? '';
+    return (
+      <View style={{ gap: 12 }}>
+        {!!done && !!first && (
+          <Panel style={{ gap: 8, borderWidth: 1, borderColor: B.green }}>
+            <H size={18}>{done.made.length === 1 ? `נפתח: ${done.what}, ${at(first.starts_at)}${whom}` : `נפתחו ${done.made.length} מפגשים: ${done.what}`}</H>
+            {done.made.length > 1 && <Small color={B.ink}>{done.made.map((m) => short(dateOf(m.starts_at))).join(', ')}, ב-{timeOf(first.starts_at)}{whom}</Small>}
+            {done.skipped.length > 0 && <Small color={B.amber}>לא נפתח: {done.skipped.map((s) => `${short(s.date)} (${s.why === 'taken' ? 'השעה תפוסה' : 'תאריך לא אפשרי'})`).join(', ')}</Small>}
+            <Small>לקוחות רואים את המפגשים בקטלוג ונרשמים בעצמם. אפשר גם לשלוח להם קישור.</Small>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Action kind="side" label="לשתף בוואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(`${done.what} אצל ${p.name}: ${done.made.length > 1 ? `${often}, החל מ` : ''}${at(first.starts_at)}${whom}${address ? `, ${address}` : ''}. ${done.cap} מקומות, ${done.price}. להרשמה: ${repLink(p.slug)}&class=${first.id}`)}`); }} />
+              <Action kind="text" label="סגירה" onPress={() => setDone(null)} />
+            </View>
+          </Panel>
+        )}
+        <Action kind="side" label="שיעור קבוצתי חדש" onPress={() => { setOn(true); setDone(null); }} style={{ alignSelf: 'flex-start' }} />
+      </View>
+    );
+  }
+  return (
+    <Panel style={{ gap: 10 }}>
+      <H size={18}>שיעור קבוצתי חדש</H>
+      <Small>המפגש תופס את השעה של מי שמעביר אותו, כך שלא ייקבע עליה תור אחר. לקוחות רואים כמה מקומות נשארו ונרשמים בעצמם.</Small>
+      {classes.length > 1 && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {classes.map((c) => <Action key={c.id} kind={it?.id === c.id ? 'main' : 'side'} label={c.name} onPress={() => setPick(c.id)} style={{ paddingHorizontal: 12 }} />)}
+        </View>
+      )}
+      {team.length > 1 && !!it && (able.length === 0
+        ? <Small color={B.amber}>אף אחד בצוות לא מסומן על השיעור הזה. אפשר לפתוח בכל זאת, או לסמן בהגדרות הצוות.</Small>
+        : <People team={able} seat={seat} set={setSeat} all="מי שפנוי" />)}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {days.map((d, i) => <Action key={d} kind={i === day ? 'main' : 'side'} label={dayLabel(d)} onPress={() => setDay(i)} style={{ paddingHorizontal: 12 }} />)}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}><Field label="שעה" value={time} onChangeText={setTime} placeholder="18:00" maxLength={5} keyboardType="numbers-and-punctuation" /></View>
+        <View style={{ flex: 1 }}><Field label="מקומות" value={places} onChangeText={setPlaces} placeholder={String(it?.cap ?? '')} maxLength={3} keyboardType="number-pad" /></View>
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {EVERY.map(([n, l]) => <Action key={n} kind={n === every ? 'main' : 'side'} label={l} onPress={() => setEvery(n)} style={{ paddingHorizontal: 12 }} />)}
+      </View>
+      {every > 0 && <Field label="כמה מפגשים (עד 26)" value={count} onChangeText={setCount} maxLength={2} keyboardType="number-pad" />}
+      <Oops text={err} />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Action label={busy ? 'פותח…' : 'לפתוח'} disabled={busy || !it || !/^\d{1,2}:\d{2}$/.test(time.trim()) || cap < 1 || cap > 200} onPress={() => { void save(); }} />
+        <Action kind="side" label="סגירה" onPress={() => setOn(false)} />
+      </View>
+    </Panel>
+  );
+}
+
+/* ───────── free time, and the month ───────── */
+
+/** Free time today and tomorrow that could still be filled, and who of the people waiting to hear from the business fits in it. */
+function Gaps({ list, due, rules, p, offer }: { list: ShopGap[]; due: ShopDue[]; rules: ShopRules; p: RepProfile; offer: (g: ShopGap, d: ShopDue) => void }) {
+  const [all, setAll] = useState(false);
+  const named = (rules.staff ?? []).length > 0;
+  // numbered chairs with no names: the same free hour on two chairs is one line
+  const same = (a: ShopGap, b: ShopGap) => a.date === b.date && a.from === b.from && a.to === b.to;
+  const rows = named ? list : list.filter((g, i) => list.findIndex((x) => same(x, g)) === i).map((g) => ({ ...g, who: [...new Set(list.filter((x) => same(x, g)).flatMap((x) => x.who))] }));
+  if (rows.length === 0) return null;
+  const shown = all ? rows : rows.slice(0, 4);
+  const text = `היי, כאן ${p.name}. התפנו שעות: ${rows.map((g) => `${dayLabel(g.date)} ${g.from}-${g.to}${named ? ` (${staffName(rules, g.seat) ?? ''})` : ''}`).join(', ')}. לקביעה: ${repLink(p.slug)}`;
+  return (
+    <Panel style={{ gap: 8 }}>
+      <H size={18}>זמן פנוי היום ומחר</H>
+      <Small>שעות פתיחה שעוד אין בהן כלום{named ? ', לכל איש צוות' : ''}, ארוכות מספיק לשירות הכי קצר שלך.{rows.some((g) => g.who.length) ? ' מתחת לשעה: לקוחות שביקשו לשמוע כשמגיע הזמן, והשירות הרגיל שלהם נכנס בה.' : ''}</Small>
+      {shown.map((g) => (
+        <View key={`${g.date}${g.seat}${g.from}`} style={{ gap: 6, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 8 }}>
+          <T w="500" style={{ color: B.ink }}>{dayLabel(g.date)}, {g.from}-{g.to}{named ? `, ${staffName(rules, g.seat) ?? ''}` : ''}</T>
+          {g.who.map((id) => due.find((d) => d.id === id)).filter((d): d is ShopDue => !!d).map((d) => (
+            <Action key={d.id} kind="side" label={`להציע ל${d.name} (${d.what})`} onPress={() => offer(g, d)} style={{ alignSelf: 'flex-start' }} />
+          ))}
+        </View>
+      ))}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
+        {rows.length > shown.length && <Action kind="text" label={`עוד ${rows.length - shown.length}`} onPress={() => setAll(true)} />}
+        <Action kind="text" label="לפרסם את השעות בוואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`); }} />
+      </View>
+    </Panel>
+  );
+}
+
+const cell = (v: string | number) => { const s = String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const dmy = (d: string) => d.split('-').reverse().join('/');
+const monthName = (m: string) => new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-15T12:00:00Z`));
+/** What took place in a month, as a file for the accountant. From the calendar and the price list, not receipts. */
+function MonthExport({ me, service }: { me: ManagedRep; service: boolean }) {
+  const thisMonth = dateOf(new Date()).slice(0, 7);
+  const [y, m] = thisMonth.split('-').map(Number);
+  const lastMonth = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  const [month, setMonth] = useState(lastMonth);
+  const [got, setGot] = useState<ShopMonth | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const make = async () => {
+    setBusy(true); setErr(null);
+    try { setGot(await shop<ShopMonth>({ action: 'month', slug: me.slug, key: me.key, month })); } catch (e) { setErr(said(e)); }
+    setBusy(false);
+  };
+  const r = got?.month === month ? got : null;
+  const came = r ? r.rows.filter((x) => x.came) : [];
+  const paid = came.filter((x) => !x.card); // a visit on a punch card was paid when the card was sold
+  const onCard = came.length - paid.length;
+  const noshow = r ? r.rows.length - came.length : 0;
+  const unit = (n: number) => (service ? (n === 1 ? 'תור אחד' : `${n} תורים`) : (n === 1 ? 'הזמנה אחת' : `${n} הזמנות`));
+  const file = () => {
+    if (!r) return;
+    const kind = (x: ShopMonthRow) => (x.class ? 'שיעור' : x.kind === 'booking' ? 'תור' : 'הזמנה');
+    const lines: (string | number)[][] = [
+      ['תאריך', 'שעה', 'סוג', 'לקוח', 'טלפון', 'מה', 'אצל', 'סכום לפי המחירון', 'חלק במחיר בתיאום', 'הגיעו', 'נקבע על ידי העסק', 'מקדמה שהתקבלה', 'על כרטיסייה'],
+      ...r.rows.map((x) => [dmy(x.date), x.time, kind(x), x.name, x.phone ? prettyPhone(x.phone) : '', x.what, x.who ?? '', (x.total / 100).toFixed(2), x.open ? 'כן' : '', x.came ? 'כן' : 'לא', x.by_owner ? 'כן' : '', x.deposit ? (x.deposit / 100).toFixed(2) : '', x.card ?? '']),
+      ...(r.cards.length ? [[], ['כרטיסיות שנמכרו'], ['תאריך', 'לקוח', 'טלפון', 'מה', 'כמה פעמים', 'מחיר'], ...r.cards.map((c) => [dmy(c.date), c.name, prettyPhone(c.phone), c.what, c.total, (c.price / 100).toFixed(2)])] : []),
+    ];
+    const csv = `﻿${lines.map((l) => l.map(cell).join(',')).join('\r\n')}\r\n`; // the mark tells Excel it's Hebrew
+    const name = `${me.slug}-${r.month}.csv`;
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else void Share.share({ title: name, message: csv });
+  };
+  return (
+    <Panel style={{ gap: 8 }}>
+      <H size={17}>החודש לרואה החשבון</H>
+      <Small>כל מה שהתקיים בחודש, שורה לכל {service ? 'תור' : 'הזמנה'}, בקובץ שנפתח באקסל.</Small>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {[lastMonth, thisMonth].map((x) => <Action key={x} kind={x === month ? 'main' : 'side'} label={monthName(x)} onPress={() => setMonth(x)} style={{ paddingHorizontal: 12 }} />)}
+      </View>
+      {!!r && (
+        <T style={{ color: B.ink }}>
+          {came.length === 0 ? `בחודש הזה לא התקיים אף ${service ? 'תור' : 'הזמנה'}.` : `${came.length === 1 ? (service ? 'התקיים תור אחד' : 'התקיימה הזמנה אחת') : `התקיימו ${unit(came.length)}`}, ${money(paid.reduce((n, x) => n + x.total, 0))} לפי המחירון${paid.some((x) => x.open) ? ' ועוד מה שבתיאום' : ''}.`}
+          {onCard > 0 ? ` ${onCard === 1 ? 'ביקור אחד היה' : `${onCard} ביקורים היו`} על כרטיסייה, ולא נכנסו לסכום.` : ''}
+          {noshow > 0 ? ` ${noshow === 1 ? 'פעם אחת' : `${noshow} פעמים`} סימנת ״לא הגיעו״.` : ''}
+          {r.cards.length > 0 ? ` ${r.cards.length === 1 ? 'נמכרה כרטיסייה אחת' : `נמכרו ${r.cards.length} כרטיסיות`}, ${money(r.cards.reduce((n, c) => n + c.price, 0))}.` : ''}
+        </T>
+      )}
+      <Oops text={err} />
+      {!r ? <Action label={busy ? 'מכין…' : 'להכין'} disabled={busy} onPress={() => { void make(); }} style={{ alignSelf: 'flex-start' }} />
+        : r.rows.length + r.cards.length > 0 && <Action label={Platform.OS === 'web' ? 'להוריד את הקובץ' : 'לשתף'} onPress={file} style={{ alignSelf: 'flex-start' }} />}
+      <Small>לפי היומן והמחירון, לא קבלות: כמה שולם בפועל ואיך, יודע רק העסק.{service ? ' תור מאושר שהזמן שלו עבר ולא סומן אחרת נספר כתור שהתקיים.' : ''}</Small>
     </Panel>
   );
 }

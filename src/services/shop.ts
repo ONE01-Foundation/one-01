@@ -6,6 +6,7 @@ export interface ItemOption { name: string; min: number; max: number; choices: {
 export interface ShopItem {
   id: number; kind: 'service' | 'product'; section: string; name: string; about: string; price: number | null; minutes: number | null;
   options: ItemOption[]; state: 'on' | 'out' | 'off'; photo?: string | null;
+  /** a group class: how many places a new session has. null = one customer at a time */ cap?: number | null;
 }
 export interface ShopRules {
   hours: Record<string, [string, string][]>; step: number; notice: number; ahead: number; seats: number; auto: boolean;
@@ -19,7 +20,7 @@ export interface ShopRules {
 export interface ShopStaff { seat: number; name: string; not: number[]; hours: Record<string, [string, string][]> | null }
 export const staffName = (rules: ShopRules, seat: number) => rules.staff?.find((s) => s.seat === seat)?.name ?? null;
 export interface ShopOrder {
-  id: number; kind: 'booking' | 'order' | 'block'; lines: { id?: number; name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
+  id: number; kind: 'booking' | 'order' | 'block' | 'class'; lines: { id?: number; name: string; qty: number; picks: string[]; sum: number | null }[]; total: number; open_total: boolean;
   starts_at: string | null; ends_at: string | null; seat: number; how: 'pickup' | 'delivery' | null; address: string; name: string; phone: string | null;
   note: string; reply: string; status: 'new' | 'confirmed' | 'declined' | 'cancelled' | 'done' | 'noshow'; created_at: string; via: number | null;
   /** the customer pressed "I'll come" in the reminder link */ coming_at: string | null;
@@ -31,7 +32,17 @@ export interface ShopOrder {
   /** where it was before its last move */ moved_from?: string | null;
   /** when the customer moved it (an owner's move leaves this empty) */ moved_at?: string | null;
   /** the deposit asked (agorot), when the customer said they paid it, and when the owner saw it arrive */ deposit?: number; deposit_said_at?: string | null; deposit_at?: string | null;
+  /** a place in this group class session */ class_id?: number | null;
+  /** on a session (kind 'class'): how many places it has */ cap?: number | null;
 }
+/** A free stretch in somebody's day, and the customers due again whose usual service fits in it. */
+export interface ShopGap { date: string; seat: number; from: string; to: string; minutes: number; who: number[] }
+/** One line of the month for the accountant: what took place as the calendar says, not receipts. */
+export interface ShopMonthRow {
+  id: number; date: string; time: string; kind: string; name: string; phone: string | null; what: string; seat: number; who: string | null;
+  total: number; open: boolean; came: boolean; by_owner: boolean; deposit: number; card: string | null; class: boolean;
+}
+export interface ShopMonth { month: string; rows: ShopMonthRow[]; cards: { date: string; name: string; phone: string; what: string; total: number; price: number }[] }
 /** What `book` answers: without a time the free times of that day; with one, what was booked and what wasn't. */
 export interface ShopBooked { times?: string[]; minutes?: number; made?: { id: number; starts_at: string; seat: number; here: string }[]; skipped?: { date: string; why: 'taken' | 'time' }[]; series?: string | null }
 export interface ShopBoard {
@@ -48,6 +59,7 @@ export interface ShopBoard {
   /** a calendar link for each person on the team, with only their appointments */ cals?: { seat: number; name: string; url: string }[];
   /** the owner's own notes, by phone, for the people on the board */ notes?: Record<string, string>;
   /** last week (what took place) and this one (what is booked, and the free minutes left; null = no hours or a shop) */ weekly?: ShopWeekly;
+  /** free stretches today and tomorrow, long enough for the shortest service */ gaps?: ShopGap[];
 }
 export interface ShopWeekly {
   last: { from: string; to: string; n: number; sum: number; open: boolean; noshow: number; fresh: number };

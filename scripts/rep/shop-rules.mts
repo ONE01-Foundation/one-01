@@ -198,3 +198,43 @@ ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261
   ok('week: no hours written = the room is not counted', m.weekly([], [], m.cleanShop({}), [], now).now.free === null);
   ok('deposit: only with an amount and an https link', m.depositOf(m.cleanShop({ deposit: 5000, pay: 'https://pay.example.com/x' })) === 5000 && m.depositOf(m.cleanShop({ deposit: 5000 })) === 0 && m.depositOf(m.cleanShop({ deposit: 5000, pay: 'http://pay.example.com/x' })) === 0 && m.depositOf(m.cleanShop({ pay: 'https://pay.example.com/x' })) === 0 && m.cleanShop({ deposit: 10 ** 9 }).deposit === 100000 && m.cleanShop({ pay: 'javascript:alert(1)' }).pay === '');
 }
+{ // batch 7: group classes, free time in the day, a month for the accountant
+  const m = r;
+  const now = new Date('2026-12-03T07:10:00Z'); // Thursday 09:10 in Israel
+  const yoga = m.cleanItem({ name: 'Yoga', price: 6000, minutes: 60, cap: 12, options: [{ name: 'x', min: 1, max: 1, choices: [{ name: 'a' }] }] }, 'service');
+  ok('class: places kept (2..200), no choices, never on a product', yoga.cap === 12 && yoga.options.length === 0 && m.cleanItem({ name: 'a', cap: 1 }, 'service').cap === null && m.cleanItem({ name: 'a', cap: 900 }, 'service').cap === 200 && m.cleanItem({ name: 'a', cap: 12 }, 'product').cap === null && m.cleanItem({ name: 'a' }, 'service').cap === null);
+  const its = [{ ...yoga, id: 5 }, { ...m.cleanItem({ name: 'Cut', price: 9000, minutes: 30 }, 'service'), id: 6 }];
+  ok('class: never booked as a time of its own, only as a place', m.priceLines([{ id: 5 }], its) === 'class' && m.priceLines([{ id: 6 }], its, true) === 'not_class' && m.priceLines([{ id: 5 }, { id: 5 }], its, true) === 'too_many' && m.priceLines([{ id: 5 }], its, true)[0].sum === 6000);
+  ok('class: a partner\'s class is not "the same service"', m.twin(['Yoga'], [{ ...its[0], state: 'on' }]) === null);
+  const day = m.cleanShop({ hours: { 4: [['09:00', '18:00']] }, step: 30, seats: 1 });
+  const busy = [
+    { starts_at: '2026-12-03T08:00:00Z', ends_at: '2026-12-03T09:00:00Z', seat: 1 }, // 10:00-11:00
+    { starts_at: '2026-12-03T09:00:00Z', ends_at: '2026-12-03T09:30:00Z', seat: 1 }, // 11:00-11:30
+    { starts_at: '2026-12-03T12:00:00Z', ends_at: '2026-12-03T13:00:00Z', seat: 1 }, // 14:00-15:00
+  ];
+  const g = (min: number) => m.gaps(day, busy, '2026-12-03', now, min).map((x: any) => `${x.from}-${x.to}`).join();
+  ok('free time: from now (rounded up to the step), between what is held', g(30) === '09:30-10:00,11:30-14:00,15:00-18:00', g(30));
+  ok('free time: only stretches long enough for the shortest service', g(60) === '11:30-14:00,15:00-18:00' && m.gaps(day, busy, '2026-12-03', now, 60)[0].minutes === 150);
+  ok('free time: a closed day, a day that passed, and a day that ends at midnight', m.gaps(day, [], '2026-12-04', now, 30).length === 0 && m.gaps(day, [], '2026-12-02', now, 30).length === 0
+    && m.gaps(m.cleanShop({ hours: { 4: [['20:00', '24:00']] }, step: 30 }), [], '2026-12-03', now, 30).map((x: any) => `${x.from}-${x.to}:${x.minutes}`).join() === '20:00-24:00:240');
+  const team = m.cleanShop({ hours: { 4: [['09:00', '18:00']] }, step: 30, staff: [{ seat: 1, name: 'Yossi', not: [], hours: { 4: [['14:00', '18:00']] } }, { seat: 2, name: 'Dana', not: [] }] });
+  const tg = m.gaps(team, [{ starts_at: '2026-12-03T07:30:00Z', ends_at: '2026-12-03T14:00:00Z', seat: 2 }], '2026-12-03', now, 30).map((x: any) => `${x.seat}:${x.from}-${x.to}`).join();
+  ok('free time: each person in their own hours', tg === '2:16:00-18:00,1:14:00-18:00' || tg === '1:14:00-18:00,2:16:00-18:00', tg);
+  const b = (o: object) => ({ id: 0, kind: 'booking', name: 'x', phone: '972501111111', lines: [{ id: 5, name: 'Yoga' }], total: 6000, open_total: false, starts_at: null, created_at: '2026-10-01T00:00:00Z', status: 'confirmed', seat: 1, by_owner: false, deposit: 0, deposit_at: null, class_id: null, ...o });
+  const rows = [
+    b({ id: 1, status: 'done', starts_at: '2026-11-10T08:00:00Z', deposit: 5000, deposit_at: '2026-11-09T10:00:00Z' }),
+    b({ id: 2, starts_at: '2026-11-20T08:00:00Z', class_id: 77, deposit: 5000 }),
+    b({ id: 3, status: 'noshow', starts_at: '2026-11-21T08:00:00Z', phone: '972502222222' }),
+    b({ id: 4, status: 'new', starts_at: '2026-11-22T08:00:00Z' }),
+    b({ id: 5, starts_at: '2026-12-01T08:00:00Z' }),
+    b({ id: 6, kind: 'order', created_at: '2026-11-15T08:00:00Z' }),
+    b({ id: 7, kind: 'order', status: 'done', created_at: '2026-11-16T08:00:00Z', open_total: true }),
+    b({ id: 8, starts_at: '2026-11-30T23:30:00Z' }), // 1.12 at 01:30 in Israel
+    b({ id: 9, starts_at: '2026-10-31T22:30:00Z' }), // 1.11 at 00:30 in Israel
+  ];
+  const card = { id: 1, phone: '972501111111', name: 'x', items: [5], what: 'Yoga x1', total: 1, price: 5000, manual: 0, until: null, created_at: '2026-10-30T00:00:00Z', closed_at: null };
+  const mo = m.monthOf(rows, [card], rows.filter((x) => x.kind === 'booking'), '2026-11', now);
+  ok('month: what took place in that month (Israeli dates), in order', mo.map((x: any) => x.id).join() === '9,1,7,2,3', mo.map((x: any) => x.id));
+  ok('month: "didn\'t come" marked, a deposit only once it arrived, a class said', mo.find((x: any) => x.id === 3).came === false && mo.find((x: any) => x.id === 1).deposit === 5000 && mo.find((x: any) => x.id === 2).deposit === 0 && mo.find((x: any) => x.id === 2).class && mo.find((x: any) => x.id === 7).open);
+  ok('month: the visits a punch card counted, and not past its end', mo.find((x: any) => x.id === 9).card === 'Yoga x1' && mo.find((x: any) => x.id === 1).card === null && mo.find((x: any) => x.id === 2).card === null, mo.map((x: any) => [x.id, x.card]));
+}
