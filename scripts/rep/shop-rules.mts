@@ -237,4 +237,40 @@ ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261
   ok('month: what took place in that month (Israeli dates), in order', mo.map((x: any) => x.id).join() === '9,1,7,2,3', mo.map((x: any) => x.id));
   ok('month: "didn\'t come" marked, a deposit only once it arrived, a class said', mo.find((x: any) => x.id === 3).came === false && mo.find((x: any) => x.id === 1).deposit === 5000 && mo.find((x: any) => x.id === 2).deposit === 0 && mo.find((x: any) => x.id === 2).class && mo.find((x: any) => x.id === 7).open);
   ok('month: the visits a punch card counted, and not past its end', mo.find((x: any) => x.id === 9).card === 'Yoga x1' && mo.find((x: any) => x.id === 1).card === null && mo.find((x: any) => x.id === 2).card === null, mo.map((x: any) => [x.id, x.card]));
+  const paid = m.monthOf(rows, [], [], '2026-11', now, new Map([[1, 'abcd (200 ₪)']]));
+  ok('month: a visit paid with a used voucher says so', paid.find((x: any) => x.id === 1).gift === 'abcd (200 ₪)' && paid.find((x: any) => x.id === 3).gift === null);
+}
+
+/* ── batch 8: a health declaration, gift vouchers ── */
+{
+  const m = r;
+  const now = new Date('2026-12-03T10:00:00Z');
+  const h = m.cleanShop({ health: { q: ['  אלרגיה? ', '', 'x'.repeat(300), ...Array.from({ length: 20 }, (_, i) => `q${i}`)], items: [5, '5', -1, 2.5, 'x'], days: 9999 } }).health;
+  ok('health: questions trimmed, empty ones dropped, at most 15, each at most 200; services cleaned; period held', h.q.length === 15 && h.q[0] === 'אלרגיה?' && h.q[1].length === 200 && h.items.join() === '5' && h.days === 1095, h);
+  ok('health: no questions = not asked, and no services kept', (() => { const x = m.cleanShop({ health: { q: [], items: [5] } }).health; return x.q.length === 0 && x.items.length === 0 && x.days === 365; })());
+  const sh = m.cleanShop({ health: { q: ['a', 'b'], items: [5], days: 365 } });
+  ok('health: needed when there is none, for the services it is asked for only', m.healthDue(sh, [5], null, now) && !m.healthDue(sh, [6], null, now) && m.healthDue(m.cleanShop({ health: { q: ['a'] } }), [6], null, now));
+  ok('health: one from this year holds, one older than the period does not', !m.healthDue(sh, [5], '2026-06-01T00:00:00Z', now) && m.healthDue(sh, [5], '2025-11-01T00:00:00Z', now));
+  ok('health: a business that asks nothing never needs one', !m.healthDue(m.cleanShop({}), [5], null, now));
+  const a = m.cleanAnswers(['a', 'b'], [{ yes: true, more: ' penicillin ' }, { yes: false, more: 'ignored' }]);
+  ok('health: answers keep the question as asked, details only with a yes', a && a[0].q === 'a' && a[0].more === 'penicillin' && a[1].more === '' && a[1].yes === false, a);
+  ok('health: a missing answer, an extra one, or a non-boolean is refused', m.cleanAnswers(['a', 'b'], [{ yes: true }]) === null && m.cleanAnswers(['a'], [{ yes: true }, { yes: false }]) === null && m.cleanAnswers(['a'], [{ yes: 'yes' }]) === null && m.cleanAnswers(['a'], 'x') === null && m.cleanAnswers([], []) === null);
+  const g = m.cleanShop({ gifts: { on: true, amounts: [20000, 20000, 5, 10000, 'x', 99999999, 30000, 40000, 50000, 60000, 70000] } }).gifts;
+  ok('gifts: sums kept once, sorted, between 10 and 10,000 shekels, at most 6', g.on === true && g.amounts.join() === '10000,20000,30000,40000,50000,60000', g);
+  ok('gifts: off unless turned on', m.cleanShop({ gifts: { on: 'yes', amounts: [10000] } }).gifts.on === false);
+  const codes = new Set(Array.from({ length: 2000 }, () => m.giftCode(crypto.getRandomValues(new Uint8Array(10)))));
+  ok('gifts: codes are 10 letters and digits that can\'t be confused, and don\'t repeat', codes.size === 2000 && [...codes].every((c) => m.isGiftCode(c) && !/[01lo]/.test(c)));
+  ok('gifts: anything else isn\'t a code', !m.isGiftCode('abc') && !m.isGiftCode('ABCDEFGHJK') && !m.isGiftCode('abcdefghj0') && !m.isGiftCode(null) && !m.isGiftCode('abcdefghjkm'));
+  ok('gifts: good for five calendar years', m.giftUntil('2026-12-03') === '2031-12-03' && m.giftUntil('2028-02-29') === '2033-02-28' && m.giftUntil('2027-01-10') === '2032-01-10', m.giftUntil('2026-12-03'));
+  ok('gifts: what the holder sees: expired after its last day, used, waiting', m.giftState({ status: 'active', until: '2026-12-02' }, '2026-12-03') === 'expired' && m.giftState({ status: 'active', until: '2026-12-03' }, '2026-12-03') === 'active' && m.giftState({ status: 'used', until: '2020-01-01' }, '2026-12-03') === 'used' && m.giftState({ status: 'asked', until: '2031-01-01' }, '2026-12-03') === 'asked');
+  const v = (o: object) => ({ id: 1, code: 'abcdefghjk', amount: 20000, what: '', from_name: 'א', to_name: 'ב', buyer_name: 'ג', buyer_phone: '972501111111', status: 'active', by_owner: false, active_at: null, used_at: null, until: '2031-01-01', ...o });
+  const mg = m.monthGifts([
+    v({ id: 1, active_at: '2026-11-05T10:00:00Z' }),
+    v({ id: 2, status: 'used', active_at: '2026-10-05T10:00:00Z', used_at: '2026-11-07T10:00:00Z' }),
+    v({ id: 3, status: 'used', active_at: '2026-11-02T10:00:00Z', used_at: '2026-11-03T10:00:00Z' }),
+    v({ id: 4, status: 'void', active_at: '2026-11-02T10:00:00Z' }),
+    v({ id: 5, active_at: '2026-10-31T22:30:00Z' }), // 1.11 in Israel
+    v({ id: 6, status: 'asked' }),
+  ], '2026-11');
+  ok('gifts: the month lists the ones that became good in it, and the ones used in it', mg.sold.length === 3 && mg.sold[0].date === '2026-11-01' && mg.used.length === 2 && mg.used.map((x: any) => x.date).join() === '2026-11-03,2026-11-07', mg);
 }

@@ -189,6 +189,22 @@ function Edit({ mode, me, from, busy, onSave, onClose, run }: { mode: ShopMode; 
 }
 
 const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+/** Questions to start from; the owner edits them. Not advice: what to ask is the business's own call. */
+const HEALTH_STARTER = [
+  'יש אלרגיה ידועה (לתרופות, לחומרים, לקוסמטיקה)?',
+  'נלקחות תרופות באופן קבוע?',
+  'יש מחלת עור, פצע או גירוי באזור הטיפול?',
+  'יש היריון או הנקה?',
+  'היה טיפול רפואי או אסתטי באזור הזה בחודש האחרון?',
+  'יש מצב רפואי שחשוב לדעת עליו?',
+];
+/** "150, 250" → agorot, sorted, each 10-10,000 ₪. Null when one isn't a sum. */
+const readSums = (v: string): number[] | null => {
+  const parts = v.split(/[,\s]+/).filter(Boolean);
+  const out = parts.map((x) => agorot(x));
+  if (out.some((a) => a == null || a < 1000 || a > 1000000)) return null;
+  return [...new Set(out as number[])].sort((a, b) => a - b);
+};
 /** A person while editing: their hours as written, and whether they differ from the business. */
 interface Person { seat: number; name: string; not: number[]; own: boolean; hours: string[] }
 const toPerson = (s: ShopStaff, rules: ShopRules): Person => ({ seat: s.seat, name: s.name, not: s.not, own: !!s.hours, hours: DAYS.map((_, i) => writeHours((s.hours ?? rules.hours)[i])) });
@@ -199,6 +215,10 @@ function Rules({ mode, rules, items, me, run, busy, err }: { mode: ShopMode; rul
   const [fee, setFee] = useState(String(rules.fee / 100));
   const [min, setMin] = useState(String(rules.min / 100));
   const [deposit, setDeposit] = useState(rules.deposit ? String(rules.deposit / 100) : '');
+  // the business's own health questions, one per line; and the sums a voucher can be bought for, in shekels
+  const [askHealth, setAskHealth] = useState(!!rules.health?.q.length);
+  const [questions, setQuestions] = useState((rules.health?.q ?? []).join('\n'));
+  const [sums, setSums] = useState((rules.gifts?.amounts ?? []).map((a) => String(a / 100)).join(', '));
   const set = (x: Partial<ShopRules>) => setR({ ...r, ...x });
   const parsed = hours.map(readHours);
   const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
@@ -208,7 +228,17 @@ function Rules({ mode, rules, items, me, run, busy, err }: { mode: ShopMode; rul
   const noPay = !!depositAg && !r.pay; // a deposit nobody can pay
   const badTeam = team.some((t) => !t.name.trim() || (t.own && t.hours.some((h) => readHours(h) === null)));
   const staff = team.map((t) => ({ seat: t.seat, name: t.name.trim(), not: t.not, hours: t.own ? Object.fromEntries(t.hours.map((h, i) => [i, readHours(h) ?? []])) : null }));
-  const save = (m: ShopMode | null = mode) => run(() => shop({ action: 'setup', slug: me.slug, key: me.key, mode: m, shop: { ...r, staff, fee: agorot(fee) ?? 0, min: agorot(min) ?? 0, deposit: mode === 'service' ? depositAg ?? 0 : 0, pay: r.pay ?? '', hours: Object.fromEntries(parsed.map((w, i) => [i, w ?? []])) } }));
+  const q = askHealth && mode === 'service' ? questions.split('\n').map((l) => l.trim()).filter(Boolean) : [];
+  const badHealth = askHealth && mode === 'service' && (q.length === 0 || q.length > 15 || q.some((l) => l.length > 200));
+  const giftOn = !!r.gifts?.on;
+  const amounts = readSums(sums);
+  const badGifts = giftOn && (amounts === null || amounts.length === 0 || amounts.length > 6);
+  const save = (m: ShopMode | null = mode) => run(() => shop({ action: 'setup', slug: me.slug, key: me.key, mode: m, shop: {
+    ...r, staff, fee: agorot(fee) ?? 0, min: agorot(min) ?? 0, deposit: mode === 'service' ? depositAg ?? 0 : 0, pay: r.pay ?? '', hours: Object.fromEntries(parsed.map((w, i) => [i, w ?? []])),
+    health: { q, items: r.health?.items ?? [], days: r.health?.days ?? 365 }, gifts: { on: giftOn, amounts: amounts ?? [] },
+  } }));
+  // the payment link also serves vouchers, so it shows when either needs it
+  const payShown = mode === 'service' && (!!depositAg || !!r.pay);
   return (
     <View style={{ gap: 12 }}>
       <Panel style={{ gap: 10 }}>
@@ -262,9 +292,51 @@ function Rules({ mode, rules, items, me, run, busy, err }: { mode: ShopMode; rul
         <Small>התשלום הוא מול העסק. ONE לא גובה ולא שומרת כרטיסים.</Small>
       </Panel>
       {mode === 'service' && <Team team={team} setTeam={setTeam} rules={r} items={items} />}
+      {mode === 'service' && (
+        <Panel style={{ gap: 10 }}>
+          <H size={18}>הצהרת בריאות</H>
+          <Tick on={askHealth} onChange={setAskHealth} label="לבקש הצהרת בריאות לפני תור" />
+          {askHealth && (
+            <>
+              <Small>הלקוחות עונים כן או לא על כל שאלה, ואם כן אפשר לפרט. הם חותמים בשם ומאשרים שהפרטים נכונים. את התשובות רואה רק העסק, והן נמחקות אחרי שנתיים.</Small>
+              <Field label="השאלות, אחת בכל שורה" value={questions} onChangeText={setQuestions} multiline style={{ minHeight: 140, textAlignVertical: 'top' }}
+                hint={q.length > 15 ? 'עד 15 שאלות.' : q.some((l) => l.length > 200) ? 'שאלה אחת ארוכה מ-200 תווים.' : q.length === 0 ? 'צריך לפחות שאלה אחת.' : undefined} />
+              {!questions.trim() && <Action kind="side" label="להתחיל משאלות לדוגמה" onPress={() => setQuestions(HEALTH_STARTER.join('\n'))} style={{ alignSelf: 'flex-start' }} />}
+              <Small>השאלות הן שלך. ONE לא נותנת ייעוץ רפואי או משפטי, וכדאי לוודא שהן מתאימות לטיפולים שלך.</Small>
+              <Small color={B.ink}>לאילו שירותים:</Small>
+              {items.filter((x) => x.kind === 'service' && x.state !== 'off').map((s) => {
+                const only = r.health?.items ?? [];
+                const on = only.length === 0 || only.includes(s.id);
+                const all = items.filter((x) => x.kind === 'service' && x.state !== 'off').map((x) => x.id);
+                const next = on ? (only.length ? only : all).filter((x) => x !== s.id) : [...only, s.id];
+                return <Tick key={s.id} on={on} onChange={() => set({ health: { q: [], days: r.health?.days ?? 365, ...r.health, items: next.length === all.length ? [] : next } })} label={s.name} />;
+              })}
+              <Small color={B.ink}>כל כמה זמן לבקש שוב מאותו לקוח:</Small>
+              <Choice value={String(r.health?.days ?? 365)} onChange={(v) => set({ health: { q: [], items: [], ...r.health, days: Number(v) } })}
+                options={[{ v: '365', label: 'פעם בשנה' }, { v: '182', label: 'פעם בחצי שנה' }, { v: '90', label: 'פעם ב-3 חודשים' }, { v: '30', label: 'פעם בחודש' }]} />
+            </>
+          )}
+        </Panel>
+      )}
+      <Panel style={{ gap: 10 }}>
+        <H size={18}>שוברי מתנה</H>
+        <Tick on={giftOn} onChange={(on) => set({ gifts: { amounts: [], ...r.gifts, on } })} label="אפשר לקנות שובר מתנה בעמוד" />
+        {giftOn && (
+          <>
+            <Field label="סכומים לבחירה, בשקלים" value={sums} onChangeText={setSums} placeholder="150, 250, 400" keyboardType="numbers-and-punctuation"
+              hint={amounts === null ? 'כל סכום בין 10 ל-10,000 ₪, מופרדים בפסיקים.' : amounts.length === 0 ? 'צריך לפחות סכום אחד.' : amounts.length > 6 ? 'עד 6 סכומים.' : undefined} />
+            <Small>אפשר גם לבחור שירות {mode === 'service' ? '' : 'או מוצר '}במחיר שלו. מי שקונה משאיר שם וטלפון ומשלם {r.pay ? 'בקישור התשלום שלך' : 'כמו שתסכמו (אין קישור תשלום)'}. השובר נפתח רק אחרי שבדקת שהתשלום הגיע ולחצת ״להפעיל״ בטאב היומן. בתוקף 5 שנים.</Small>
+            {!payShown && (
+              <Field label="קישור לתשלום (ביט, פייבוקס או אחר)" value={r.pay ?? ''} onChangeText={(pay) => set({ pay: pay.trim() })} maxLength={300} autoCapitalize="none" keyboardType="url" placeholder="https://…" style={{ textAlign: 'left', writingDirection: 'ltr' }}
+                hint={badPay ? 'צריך קישור מלא שמתחיל ב-https://' : 'הקישור שלך עצמו. ONE לא רואה את התשלום.'} />
+            )}
+            <Small>שובר שנמכר אצלך בקופה מוסיפים בטאב היומן.</Small>
+          </>
+        )}
+      </Panel>
       {/* the error shows here, next to the button: the form is long */}
       <Oops text={err} />
-      <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || badLink || badPay || depositAg === undefined || badTeam || parsed.some((x) => x === null) || agorot(fee) === undefined || agorot(min) === undefined} onPress={() => { void save(); }} />
+      <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || badLink || badPay || badHealth || badGifts || depositAg === undefined || badTeam || parsed.some((x) => x === null) || agorot(fee) === undefined || agorot(min) === undefined} onPress={() => { void save(); }} />
       <Action kind="text" label="לכבות הזמנות ותורים ולהשאיר רק שיחה" disabled={busy} onPress={() => { void save(null); }} style={{ alignSelf: 'flex-start' }} />
     </View>
   );

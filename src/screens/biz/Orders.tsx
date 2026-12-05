@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, Platform, Share, View } from 'react-native';
 import { haptic } from '../../utils/haptics';
 import { prettyPhone, repLink, siteOrigin, type RepProfile } from '../../services/rep';
-import { dateOf, dayLabel, money, onDay, shop, staffName, timeOf, type ShopAsk, type ShopBoard, type ShopBooked, type ShopCard, type ShopDue, type ShopGap, type ShopMissed, type ShopMonth, type ShopMonthRow, type ShopOrder, type ShopPartner, type ShopPassed, type ShopRules, type ShopShows, type ShopWait, type ShopWeekly } from '../../services/shop';
+import { agorot, dateOf, dayLabel, money, onDay, shop, staffName, timeOf, type ShopAsk, type ShopBoard, type ShopBooked, type ShopCard, type ShopDue, type ShopGap, type ShopGift, type ShopGiftLine, type ShopHealth, type ShopMissed, type ShopMonth, type ShopMonthRow, type ShopOrder, type ShopPartner, type ShopPassed, type ShopRules, type ShopShows, type ShopWait, type ShopWeekly } from '../../services/shop';
 import type { ManagedRep } from '../../stores/bizStore';
 import { T } from '../now/ui';
 import { Action, ago, B, Choice, CopyAction, Field, H, Oops, Panel, Small } from './kit';
@@ -43,7 +43,7 @@ const before = (s: { visits: number; noshow: number }) => {
 const weeks = (days: number) => { const w = Math.max(1, Math.round(days / 7)); return w === 1 ? 'שבוע' : w === 2 ? 'שבועיים' : `${w} שבועות`; };
 
 /** One request that waits for a yes or a no. */
-export function Request({ o, me, p, load, from, seen, who, mine }: { o: ShopOrder; me: ManagedRep; p: RepProfile; load: () => Promise<void>; from?: string; seen?: { visits: number; noshow: number }; who?: string | null; mine?: string }) {
+export function Request({ o, me, p, load, from, seen, who, mine, gifts }: { o: ShopOrder; me: ManagedRep; p: RepProfile; load: () => Promise<void>; from?: string; seen?: { visits: number; noshow: number }; who?: string | null; mine?: string; gifts?: ShopGift[] }) {
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -67,6 +67,8 @@ export function Request({ o, me, p, load, from, seen, who, mine }: { o: ShopOrde
       {!!o.note && <Small color={B.ink}>״{o.note}״</Small>}
       {!!mine && <Small color={B.ink}>ההערה שלך: {mine}</Small>}
       <Deposit o={o} mark={(got) => { void shop({ action: 'deposit', slug: me.slug, key: me.key, id: o.id, got }).then(load, () => undefined); }} />
+      <HealthLine o={o} p={p} me={me} load={load} />
+      <GiftOn o={o} gifts={gifts ?? []} act={async (body) => { await shop({ ...body, slug: me.slug, key: me.key }).catch(() => undefined); await load(); }} />
       {!!o.phone && <Small>בקשה מספר {o.id}. אם הגיעה בוואטסאפ הודעה עם המספר הזה מ-{prettyPhone(o.phone)}, הטלפון באמת של מי שביקש.</Small>}
       <Field label="הודעה ללקוח (לא חובה)" value={reply} onChangeText={setReply} maxLength={300} placeholder={o.kind === 'booking' ? 'נתראה' : 'מוכן בעוד 30 דקות'} />
       <Oops text={err} />
@@ -409,7 +411,8 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
       {board.mode === 'service' && <AddBooking p={p} me={me} items={board.items} team={team} cuts={cuts} address={board.shop.address} load={load} />}
       {board.mode === 'service' && <NewClass p={p} me={me} items={board.items} team={team} address={board.shop.address} load={load} />}
       {fresh.length === 0 && ahead.length === 0 && now.length === 0 && passed.length === 0 && <Panel><H size={18}>אין בקשות כרגע</H><Small>כשלקוח ישלח, זה יופיע כאן ותגיע התראה אם הפעלת אותה.</Small></Panel>}
-      {fresh.map((o) => <Request key={o.id} o={o} me={me} p={p} load={load} from={sentBy(board, o)} seen={o.phone ? board.seen?.[o.phone] : undefined} who={withWhom(board.shop, o)} mine={o.phone ? board.notes?.[o.phone] : undefined} />)}
+      {fresh.map((o) => <Request key={o.id} o={{ ...o, here: board.next.find((x) => x.id === o.id)?.here }} me={me} p={p} load={load} from={sentBy(board, o)} seen={o.phone ? board.seen?.[o.phone] : undefined} who={withWhom(board.shop, o)} mine={o.phone ? board.notes?.[o.phone] : undefined} gifts={board.gifts} />)}
+      <GiftAsks list={(board.gifts ?? []).filter((g) => g.status === 'asked')} p={p} me={me} act={act} load={load} />
       {passed.length > 0 && <Passed list={passed} mark={(id, status) => { void act({ action: 'decide', id, status }); }} />}
       {soon.length > 0 && <Tomorrow list={soon} remind={remind} />}
       <Due list={due} stats={board.invites} invite={invite} drop={(d) => { void act({ action: 'invited', id: d.id, stop: true }); }} />
@@ -439,7 +442,8 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
             : <Row key={o.id} o={o} card={o.kind === 'booking' ? cardFor(board.cards, o) : undefined} onDone={o.kind === 'booking' ? undefined : () => { void act({ action: 'decide', id: o.id, status: 'done', reply: o.reply }); }}
                 onRemind={soon.includes(o) ? () => remind(o) : undefined} onCancel={o.kind === 'booking' ? (all, tell) => cancel(o, all, tell) : undefined}
                 shift={o.kind === 'booking' ? shift(o) : undefined} onMoved={(to) => moved(o, to)} who={person ? null : withWhom(board.shop, o)} team={team} mine={o.phone ? board.notes?.[o.phone] : undefined}
-                onDeposit={(got) => { void act({ action: 'deposit', id: o.id, got }); }} />))}
+                onDeposit={(got) => { void act({ action: 'deposit', id: o.id, got }); }}
+                more={<><HealthLine o={o} p={p} me={me} load={load} /><GiftOn o={o} gifts={board.gifts ?? []} act={act} /></>} />))}
         </View>
       ))}
       {board.waits.length > 0 && (
@@ -466,6 +470,7 @@ export function Orders({ p, me, board, load }: { p: RepProfile; me: ManagedRep; 
           {(board.cals ?? []).map((c) => <CopyAction key={c.seat} value={c.url} label={`להעתיק את היומן של ${c.name}`} style={{ alignSelf: 'flex-start' }} />)}
         </Panel>
       )}
+      <Gifts board={board} p={p} me={me} act={act} load={load} />
       <MonthExport me={me} service={board.mode === 'service'} />
       {past.length > 0 && <H size={17}>לפני כן</H>}
       {past.map((o) => <Small key={o.id}>{{ done: 'הסתיים', declined: 'נדחה', cancelled: o.cancelled_by === 'business' ? 'ביטלת' : 'בוטל', noshow: 'לא הגיעו', new: '', confirmed: '' }[o.status]}: {o.name}, {what(o)}, {o.starts_at ? when(o) : ago(o.created_at)}</Small>)}
@@ -493,7 +498,7 @@ export const cardLine = (c: ShopCard) => (c.ended
   : `בכרטיסייה: נוצלו ${c.used} מתוך ${c.total}.`);
 const day = (date: string) => { const [, m, d] = date.split('-').map(Number); return `${d}.${m}`; };
 
-function Row({ o, card, onDone, onRemind, onCancel, shift, onMoved, who, team = [], mine, onDeposit }: { o: ShopOrder; card?: ShopCard; onDeposit?: (got: boolean) => void; onDone?: () => void; onRemind?: () => void; onCancel?: (all: boolean, tell: boolean) => void; shift?: Shift; onMoved?: (to: ShopOrder) => void; who?: string | null; team?: Team; mine?: string }) {
+function Row({ o, card, onDone, onRemind, onCancel, shift, onMoved, who, team = [], mine, onDeposit, more }: { o: ShopOrder; card?: ShopCard; onDeposit?: (got: boolean) => void; onDone?: () => void; onRemind?: () => void; onCancel?: (all: boolean, tell: boolean) => void; shift?: Shift; onMoved?: (to: ShopOrder) => void; who?: string | null; team?: Team; mine?: string; more?: React.ReactNode }) {
   const [sure, setSure] = useState(false);
   const [moving, setMoving] = useState(false);
   return (
@@ -508,6 +513,7 @@ function Row({ o, card, onDone, onRemind, onCancel, shift, onMoved, who, team = 
       {!!mine && <Small color={B.ink}>ההערה שלך: {mine}</Small>}
       {!!card && <Small color={card.ended ? B.amber : B.green}>{cardLine(card)}</Small>}
       {!!onDeposit && <Deposit o={o} mark={onDeposit} />}
+      {more}
       {o.coming_at ? <Small color={B.green}>אישרו הגעה {ago(o.coming_at)}</Small> : !!o.reminded_at && <Small>תזכורת נפתחה בוואטסאפ {ago(o.reminded_at)}</Small>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
         {!!o.phone && <Action kind="text" label={prettyPhone(o.phone)} onPress={() => { void Linking.openURL(`tel:+${o.phone}`); }} />}
@@ -836,7 +842,8 @@ function ClassCard({ o, people, p, me, board, who, act, load, onDropped }: { o: 
         <T style={{ color: left === 0 ? B.amber : B.ink }}>{people.length} מתוך {cap}</T>
       </View>
       <Small>{[who ? `אצל ${who}` : '', `${money(o.total)}${o.open_total ? ' ועוד בתיאום' : ''} לאדם`, left === 0 ? 'מלא' : left === 1 ? 'נשאר מקום אחד' : `נשארו ${left} מקומות`, o.series ? 'שיעור קבוע' : '', o.note].filter(Boolean).join(' · ')}</Small>
-      {people.map((x) => <Member key={x.id} x={x} o={o} p={p} card={cardFor(board.cards, x)} mine={x.phone ? board.notes?.[x.phone] : undefined} act={act} />)}
+      {people.map((x) => <Member key={x.id} x={x} o={o} p={p} card={cardFor(board.cards, x)} mine={x.phone ? board.notes?.[x.phone] : undefined} act={act}
+        more={<><HealthLine o={x} p={p} me={me} load={load} /><GiftOn o={x} gifts={board.gifts ?? []} act={act} /></>} />)}
       {people.length === 0 && <Small>עוד אין רשומים.</Small>}
       {!!added && (
         <View style={{ gap: 6 }}>
@@ -890,7 +897,7 @@ function ClassCard({ o, people, p, me, board, who, act, load, onDropped }: { o: 
 }
 
 /** One person with a place in a session. */
-function Member({ x, o, p, card, mine, act }: { x: ShopOrder; o: ShopOrder; p: RepProfile; card?: ShopCard; mine?: string; act: Act }) {
+function Member({ x, o, p, card, mine, act, more }: { x: ShopOrder; o: ShopOrder; p: RepProfile; card?: ShopCard; mine?: string; act: Act; more?: React.ReactNode }) {
   const [sure, setSure] = useState(false);
   return (
     <View style={{ gap: 2, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 6 }}>
@@ -904,6 +911,7 @@ function Member({ x, o, p, card, mine, act }: { x: ShopOrder; o: ShopOrder; p: R
       {!!mine && <Small color={B.ink}>ההערה שלך: {mine}</Small>}
       {!!card && <Small color={card.ended ? B.amber : B.green}>{cardLine(card)}</Small>}
       <Deposit o={x} mark={(got) => { void act({ action: 'deposit', id: x.id, got }); }} />
+      {more}
       {sure && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Action kind="danger" label="לבטל את המקום" onPress={() => { setSure(false); void act({ action: 'unbook', id: x.id }); }} />
@@ -1037,6 +1045,212 @@ function Gaps({ list, due, rules, p, offer }: { list: ShopGap[]; due: ShopDue[];
 
 const cell = (v: string | number) => { const s = String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const dmy = (d: string) => d.split('-').reverse().join('/');
+
+/* ── a health declaration ── */
+
+/**
+ * The business asks for a declaration before this appointment: missing (ask for it with the reminder link), or there
+ * (read it; delete it if the customer asks). The answers are fetched only when the owner opens them.
+ */
+function HealthLine({ o, p, me, load }: { o: ShopOrder; p: RepProfile; me: ManagedRep; load: () => Promise<void> }) {
+  const [list, setList] = useState<ShopHealth[] | null>(null);
+  const [sure, setSure] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!o.health) return null;
+  const read = async () => {
+    setErr(null);
+    try { setList((await shop<{ list: ShopHealth[] }>({ action: 'health', slug: me.slug, key: me.key, phone: o.phone })).list); } catch (e) { setErr(said(e)); }
+  };
+  const drop = async (id: number) => {
+    setErr(null);
+    try { await shop({ action: 'unhealth', slug: me.slug, key: me.key, id }); haptic.success(); setList(null); setSure(false); await load(); } catch (e) { setErr(said(e)); }
+  };
+  const h = list?.[0];
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+        <Small color={o.health === 'ok' ? B.green : B.amber}>
+          {o.health === 'need' ? 'חסרה הצהרת בריאות.' : o.health === 'flag' ? `בהצהרת הבריאות${o.health_at ? ` (${ago(o.health_at)})` : ''} יש תשובה ״כן״ או פרטים. כדאי לקרוא לפני התור.` : `הצהרת בריאות מולאה${o.health_at ? ` ${ago(o.health_at)}` : ''}, כל התשובות ״לא״.`}
+        </Small>
+        {o.health === 'need' && !!o.phone && !!o.here && (
+          <Action kind="text" label="לבקש בוואטסאפ" onPress={() => wa(o, `היי ${o.name}, כאן ${p.name}. לפני ${what(o)} ${when(o)} צריך למלא הצהרת בריאות קצרה, זה לוקח דקה: ${repLink(p.slug)}&here=${o.here}`)} />
+        )}
+        {o.health !== 'need' && <Action kind="text" label={list ? 'לסגור' : 'לקרוא'} onPress={() => { if (list) setList(null); else void read(); }} />}
+      </View>
+      {!!h && (
+        <View style={{ gap: 3, backgroundColor: B.ground, borderRadius: 10, padding: 10 }}>
+          <Small color={B.ink}>נחתם בשם {h.name}, {ago(h.created_at)}.</Small>
+          {h.answers.map((a, i) => <Small key={i} color={a.yes ? B.amber : B.ink}>{a.q} {a.yes ? `כן${a.more ? `: ${a.more}` : ''}` : 'לא'}</Small>)}
+          {!!h.more && <Small color={B.amber}>עוד: {h.more}</Small>}
+          {!sure ? <Action kind="text" label="למחוק (אם הלקוח ביקש)" onPress={() => setSure(true)} style={{ alignSelf: 'flex-start' }} /> : (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Action kind="danger" label="למחוק לצמיתות" onPress={() => { void drop(h.id); }} />
+              <Action kind="text" label="לא" onPress={() => setSure(false)} />
+            </View>
+          )}
+        </View>
+      )}
+      <Oops text={err} />
+    </View>
+  );
+}
+
+/* ── gift vouchers ── */
+
+const giftWhat = (g: Pick<ShopGift, 'what' | 'amount'>) => (g.what ? `${g.what}${g.amount ? ` (${money(g.amount)})` : ''}` : g.amount ? `${money(g.amount)}` : '');
+const expired = (g: ShopGift) => g.status === 'active' && g.until < dateOf(new Date());
+const giftLink = (p: RepProfile, code: string) => `${repLink(p.slug)}&gift=${code}`;
+
+/** On an appointment booked with a voucher: which one, and the mark that it was used. */
+function GiftOn({ o, gifts, act }: { o: ShopOrder; gifts: ShopGift[]; act: Act }) {
+  if (!o.gift_id) return null;
+  const g = gifts.find((x) => x.id === o.gift_id);
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+      <Small color={g && (expired(g) || g.status === 'void') ? B.amber : B.green}>
+        עם שובר מתנה{g ? ` ${g.code}, ${giftWhat(g)}` : ''}{!g ? '.' : g.status === 'used' ? `. סימנת שנוצל${g.used_at ? ` ${ago(g.used_at)}` : ''}.` : expired(g) ? `. התוקף עבר ב-${dmy(g.until)}.` : g.status === 'void' ? '. השובר בוטל.' : '.'}
+      </Small>
+      {g?.status === 'active' && !expired(g) && <Action kind="text" label="לסמן שנוצל" onPress={() => { void act({ action: 'giftuse', id: g.id }); }} />}
+      {g?.status === 'used' && <Action kind="text" label="לבטל את הסימון" onPress={() => { void act({ action: 'giftuse', id: g.id, used: false }); }} />}
+    </View>
+  );
+}
+
+/** A voucher that just became good: the link to send, to the buyer or to whoever gets it. */
+function GiftReady({ g, p, close }: { g: ShopGift; p: RepProfile; close: () => void }) {
+  const link = giftLink(p, g.code);
+  return (
+    <View style={{ gap: 6, borderWidth: 1, borderColor: B.green, borderRadius: 12, padding: 10 }}>
+      <Small color={B.green}>השובר פעיל, קוד {g.code}, בתוקף עד {dmy(g.until)}.</Small>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {!!g.buyer_phone && <Action kind="side" label="לשלוח לקונה בוואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/${g.buyer_phone}?text=${encodeURIComponent(`היי ${g.buyer_name}, כאן ${p.name}. ${g.by_owner ? 'הנה' : 'התשלום התקבל, והנה'} שובר המתנה${g.to_name ? ` ל${g.to_name}` : ''}: ${link}\nאפשר להעביר את הקישור הלאה. בתוקף עד ${dmy(g.until)}.`)}`); }} />}
+        <Action kind="side" label="לשתף בוואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(`שובר מתנה ב${p.name}${g.to_name ? ` ל${g.to_name}` : ''}${g.from_name ? `, מ${g.from_name}` : ''}: ${link}`)}`); }} />
+        <CopyAction value={link} label="להעתיק קישור" />
+        <Action kind="text" label="סגירה" onPress={close} />
+      </View>
+    </View>
+  );
+}
+
+/** Vouchers asked for on the page: the owner checks the payment arrived in their own app, then turns it on. */
+function GiftAsks({ list, p, me, act, load }: { list: ShopGift[]; p: RepProfile; me: ManagedRep; act: Act; load: () => Promise<void> }) {
+  const [ready, setReady] = useState<ShopGift | null>(null);
+  const [no, setNo] = useState(0);
+  const [err, setErr] = useState<string | null>(null);
+  if (list.length === 0 && !ready) return null;
+  const turnOn = async (g: ShopGift) => {
+    setErr(null);
+    try { setReady((await shop<{ gift: ShopGift }>({ action: 'giftok', slug: me.slug, key: me.key, id: g.id })).gift); haptic.success(); await load(); } catch (e) { haptic.warning(); setErr(said(e)); }
+  };
+  return (
+    <Panel style={{ gap: 10, borderWidth: 1, borderColor: '#EBCF8E' }}>
+      <H size={18}>בקשות לשובר מתנה</H>
+      {!!ready && <GiftReady g={ready} p={p} close={() => setReady(null)} />}
+      {list.map((g) => (
+        <View key={g.id} style={{ gap: 4, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 8 }}>
+          <T style={{ color: B.ink }}>{giftWhat(g)}{g.to_name ? ` ל${g.to_name}` : ''}{g.from_name ? `, מ${g.from_name}` : ''}</T>
+          <Small>{[g.buyer_name, prettyPhone(g.buyer_phone), ago(g.created_at)].filter(Boolean).join(' · ')}</Small>
+          <Small color={g.paid_said_at ? B.amber : B.soft}>{g.paid_said_at ? `סימנו ששילמו, ${ago(g.paid_said_at)}. כדאי לבדוק באפליקציית התשלום לפני שמפעילים.` : 'עוד לא סימנו תשלום.'}</Small>
+          {no !== g.id ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Action label="התשלום הגיע, להפעיל" onPress={() => { void turnOn(g); }} />
+              {!!g.buyer_phone && <Action kind="text" label="וואטסאפ" onPress={() => { void Linking.openURL(`https://wa.me/${g.buyer_phone}?text=${encodeURIComponent(`היי ${g.buyer_name}, כאן ${p.name}, לגבי שובר המתנה${g.to_name ? ` ל${g.to_name}` : ''}.`)}`); }} />}
+              <Action kind="text" label="לא למכור" onPress={() => setNo(g.id)} />
+            </View>
+          ) : (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Action kind="danger" label="לבטל את הבקשה" onPress={() => { setNo(0); void act({ action: 'giftvoid', id: g.id }); }} />
+              <Action kind="text" label="לא" onPress={() => setNo(0)} />
+            </View>
+          )}
+        </View>
+      ))}
+      <Oops text={err} />
+      <Small>ONE לא רואה את התשלום. אם כבר שולם ולא מוכרים, ההחזר הוא בינך לבין הקונה.</Small>
+    </Panel>
+  );
+}
+
+/** Vouchers that are good or were used lately, a search by code or name, and one sold at the counter. */
+function Gifts({ board, p, me, act, load }: { board: ShopBoard; p: RepProfile; me: ManagedRep; act: Act; load: () => Promise<void> }) {
+  const list = (board.gifts ?? []).filter((g) => g.status !== 'asked');
+  const priced = board.items.filter((x) => x.state === 'on' && x.price !== null && !x.cap);
+  const [find, setFind] = useState('');
+  const [all, setAll] = useState(false);
+  const [selling, setSelling] = useState(false);
+  const [item, setItem] = useState(0); // 0 = a sum
+  const [sum, setSum] = useState('');
+  const [to, setTo] = useState('');
+  const [from, setFrom] = useState('');
+  const [greeting, setGreeting] = useState('');
+  const [buyer, setBuyer] = useState('');
+  const [phone, setPhone] = useState('');
+  const [ready, setReady] = useState<ShopGift | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const ag = agorot(sum);
+  const okSum = item > 0 || (!!ag && ag >= 1000 && ag <= 1000000);
+  const sell = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await shop<{ gift: ShopGift }>({ action: 'sellgift', slug: me.slug, key: me.key, ...(item ? { item } : { amount: ag }), to: to.trim(), from: from.trim(), greeting: greeting.trim(), name: buyer.trim(), phone: phone.trim() });
+      setReady(r.gift); setSelling(false); setSum(''); setTo(''); setFrom(''); setGreeting(''); setBuyer(''); setPhone(''); setItem(0);
+      haptic.success(); await load();
+    } catch (e) { haptic.warning(); setErr(said(e)); }
+    setBusy(false);
+  };
+  const q = find.trim().toLowerCase();
+  const shown = list.filter((g) => !q || g.code.includes(q) || g.to_name.includes(find.trim()) || g.buyer_name.includes(find.trim()) || g.from_name.includes(find.trim()));
+  return (
+    <Panel style={{ gap: 10 }}>
+      <H size={17}>שוברי מתנה</H>
+      {!!ready && <GiftReady g={ready} p={p} close={() => setReady(null)} />}
+      {list.length > 0 && (
+        <>
+          {list.length > 5 && <Field label="לחפש לפי קוד או שם" value={find} onChangeText={setFind} maxLength={40} autoCapitalize="none" />}
+          {(all || q ? shown : shown.slice(0, 8)).map((g) => (
+            <View key={g.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 6 }}>
+              <T style={{ flex: 1, minWidth: 180, color: g.status === 'used' || expired(g) ? B.soft : B.ink }}>
+                {g.code} · {giftWhat(g)}{g.to_name ? ` · ל${g.to_name}` : ''} · {g.status === 'used' ? `נוצל${g.used_at ? ` ${ago(g.used_at)}` : ''}` : expired(g) ? `התוקף עבר ב-${dmy(g.until)}` : `עד ${dmy(g.until)}`}
+              </T>
+              {g.status === 'active' && !expired(g) && <Action kind="text" label="נוצל" onPress={() => { void act({ action: 'giftuse', id: g.id }); }} />}
+              {g.status === 'used' && <Action kind="text" label="לבטל את הסימון" onPress={() => { void act({ action: 'giftuse', id: g.id, used: false }); }} />}
+              {g.status === 'active' && <CopyAction value={giftLink(p, g.code)} label="קישור" />}
+            </View>
+          ))}
+          {!all && !q && shown.length > 8 && <Action kind="text" label={`להראות את כל ה-${shown.length}`} onPress={() => setAll(true)} style={{ alignSelf: 'flex-start' }} />}
+          {!!q && shown.length === 0 && <Small>לא נמצא שובר כזה בין הפעילים ומה שנוצל בחודש האחרון.</Small>}
+        </>
+      )}
+      {!selling ? (
+        <>
+          {list.length === 0 && <Small>{board.shop.gifts?.on ? 'כשמישהו יקנה שובר בעמוד, הבקשה תופיע כאן למעלה.' : 'אפשר למכור שובר כאן, ואפשר גם לאפשר קנייה בעמוד בטאב הקטלוג.'}</Small>}
+          <Action kind="side" label="שובר שנמכר בקופה" onPress={() => { setSelling(true); setReady(null); }} style={{ alignSelf: 'flex-start' }} />
+        </>
+      ) : (
+        <View style={{ gap: 8 }}>
+          {priced.length > 0 && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {[{ id: 0, name: 'סכום' }, ...priced.slice(0, 12)].map((x) => <Action key={x.id} kind={x.id === item ? 'main' : 'side'} label={x.name} onPress={() => setItem(x.id)} style={{ paddingHorizontal: 12 }} />)}
+            </View>
+          )}
+          {item === 0 && <Field label="סכום בשקלים" value={sum} onChangeText={setSum} keyboardType="decimal-pad" placeholder="200" hint={sum && !okSum ? 'בין 10 ל-10,000 ₪.' : undefined} />}
+          <Field label="למי (לא חובה)" value={to} onChangeText={setTo} maxLength={60} />
+          <Field label="ממי (לא חובה)" value={from} onChangeText={setFrom} maxLength={60} />
+          <Field label="ברכה (לא חובה)" value={greeting} onChangeText={setGreeting} maxLength={300} />
+          <Field label="שם הקונה (לא חובה)" value={buyer} onChangeText={setBuyer} maxLength={60} />
+          <Field label="טלפון הקונה (לא חובה, כדי לשלוח את הקישור בוואטסאפ)" value={phone} onChangeText={setPhone} maxLength={20} keyboardType="phone-pad" />
+          <Small>השובר פעיל מיד ובתוקף 5 שנים. התשלום אצלך בקופה, ONE לא רואה אותו.</Small>
+          <Oops text={err} />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Action label={busy ? 'יוצר…' : 'ליצור שובר'} disabled={busy || !okSum} onPress={() => { void sell(); }} />
+            <Action kind="text" label="לא" onPress={() => setSelling(false)} />
+          </View>
+        </View>
+      )}
+    </Panel>
+  );
+}
 const monthName = (m: string) => new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-15T12:00:00Z`));
 /** What took place in a month, as a file for the accountant. From the calendar and the price list, not receipts. */
 function MonthExport({ me, service }: { me: ManagedRep; service: boolean }) {
@@ -1054,17 +1268,22 @@ function MonthExport({ me, service }: { me: ManagedRep; service: boolean }) {
   };
   const r = got?.month === month ? got : null;
   const came = r ? r.rows.filter((x) => x.came) : [];
-  const paid = came.filter((x) => !x.card); // a visit on a punch card was paid when the card was sold
-  const onCard = came.length - paid.length;
+  const paid = came.filter((x) => !x.card && !x.gift); // a visit on a punch card or a gift voucher was paid when that was sold
+  const onCard = came.filter((x) => !!x.card).length;
+  const onGift = came.filter((x) => !x.card && !!x.gift).length;
+  const sold = r?.gifts?.sold ?? [];
+  const used = r?.gifts?.used ?? [];
   const noshow = r ? r.rows.length - came.length : 0;
   const unit = (n: number) => (service ? (n === 1 ? 'תור אחד' : `${n} תורים`) : (n === 1 ? 'הזמנה אחת' : `${n} הזמנות`));
   const file = () => {
     if (!r) return;
     const kind = (x: ShopMonthRow) => (x.class ? 'שיעור' : x.kind === 'booking' ? 'תור' : 'הזמנה');
     const lines: (string | number)[][] = [
-      ['תאריך', 'שעה', 'סוג', 'לקוח', 'טלפון', 'מה', 'אצל', 'סכום לפי המחירון', 'חלק במחיר בתיאום', 'הגיעו', 'נקבע על ידי העסק', 'מקדמה שהתקבלה', 'על כרטיסייה'],
-      ...r.rows.map((x) => [dmy(x.date), x.time, kind(x), x.name, x.phone ? prettyPhone(x.phone) : '', x.what, x.who ?? '', (x.total / 100).toFixed(2), x.open ? 'כן' : '', x.came ? 'כן' : 'לא', x.by_owner ? 'כן' : '', x.deposit ? (x.deposit / 100).toFixed(2) : '', x.card ?? '']),
+      ['תאריך', 'שעה', 'סוג', 'לקוח', 'טלפון', 'מה', 'אצל', 'סכום לפי המחירון', 'חלק במחיר בתיאום', 'הגיעו', 'נקבע על ידי העסק', 'מקדמה שהתקבלה', 'על כרטיסייה', 'שובר מתנה'],
+      ...r.rows.map((x) => [dmy(x.date), x.time, kind(x), x.name, x.phone ? prettyPhone(x.phone) : '', x.what, x.who ?? '', (x.total / 100).toFixed(2), x.open ? 'כן' : '', x.came ? 'כן' : 'לא', x.by_owner ? 'כן' : '', x.deposit ? (x.deposit / 100).toFixed(2) : '', x.card ?? '', x.gift ?? '']),
       ...(r.cards.length ? [[], ['כרטיסיות שנמכרו'], ['תאריך', 'לקוח', 'טלפון', 'מה', 'כמה פעמים', 'מחיר'], ...r.cards.map((c) => [dmy(c.date), c.name, prettyPhone(c.phone), c.what, c.total, (c.price / 100).toFixed(2)])] : []),
+      ...[['שוברי מתנה שנמכרו (הופעלו)', sold], ['שוברי מתנה שנוצלו', used]].flatMap(([title, list]) => ((list as ShopGiftLine[]).length ? [[], [title as string], ['תאריך', 'קוד', 'על מה', 'סכום', 'למי', 'ממי', 'קונה', 'טלפון'],
+        ...(list as ShopGiftLine[]).map((g) => [dmy(g.date), g.code, g.what || 'סכום', g.amount === null ? 'בתיאום' : (g.amount / 100).toFixed(2), g.to, g.from, g.buyer, g.phone ? prettyPhone(g.phone) : ''])] : [])),
     ];
     const csv = `﻿${lines.map((l) => l.map(cell).join(',')).join('\r\n')}\r\n`; // the mark tells Excel it's Hebrew
     const name = `${me.slug}-${r.month}.csv`;
@@ -1087,13 +1306,16 @@ function MonthExport({ me, service }: { me: ManagedRep; service: boolean }) {
         <T style={{ color: B.ink }}>
           {came.length === 0 ? `בחודש הזה לא התקיים אף ${service ? 'תור' : 'הזמנה'}.` : `${came.length === 1 ? (service ? 'התקיים תור אחד' : 'התקיימה הזמנה אחת') : `התקיימו ${unit(came.length)}`}, ${money(paid.reduce((n, x) => n + x.total, 0))} לפי המחירון${paid.some((x) => x.open) ? ' ועוד מה שבתיאום' : ''}.`}
           {onCard > 0 ? ` ${onCard === 1 ? 'ביקור אחד היה' : `${onCard} ביקורים היו`} על כרטיסייה, ולא נכנסו לסכום.` : ''}
+          {onGift > 0 ? ` ${onGift === 1 ? 'ביקור אחד שולם' : `${onGift} ביקורים שולמו`} בשובר מתנה, ולא נכנסו לסכום.` : ''}
+          {sold.length > 0 ? ` ${sold.length === 1 ? 'הופעל שובר מתנה אחד' : `הופעלו ${sold.length} שוברי מתנה`}, ${money(sold.reduce((n, g) => n + (g.amount ?? 0), 0))}${sold.some((g) => g.amount === null) ? ' ועוד בתיאום' : ''}.` : ''}
+          {used.length > 0 ? ` ${used.length === 1 ? 'שובר אחד סומן כמנוצל' : `${used.length} שוברים סומנו כמנוצלים`}.` : ''}
           {noshow > 0 ? ` ${noshow === 1 ? 'פעם אחת' : `${noshow} פעמים`} סימנת ״לא הגיעו״.` : ''}
           {r.cards.length > 0 ? ` ${r.cards.length === 1 ? 'נמכרה כרטיסייה אחת' : `נמכרו ${r.cards.length} כרטיסיות`}, ${money(r.cards.reduce((n, c) => n + c.price, 0))}.` : ''}
         </T>
       )}
       <Oops text={err} />
       {!r ? <Action label={busy ? 'מכין…' : 'להכין'} disabled={busy} onPress={() => { void make(); }} style={{ alignSelf: 'flex-start' }} />
-        : r.rows.length + r.cards.length > 0 && <Action label={Platform.OS === 'web' ? 'להוריד את הקובץ' : 'לשתף'} onPress={file} style={{ alignSelf: 'flex-start' }} />}
+        : r.rows.length + r.cards.length + sold.length + used.length > 0 && <Action label={Platform.OS === 'web' ? 'להוריד את הקובץ' : 'לשתף'} onPress={file} style={{ alignSelf: 'flex-start' }} />}
       <Small>לפי היומן והמחירון, לא קבלות: כמה שולם בפועל ואיך, יודע רק העסק.{service ? ' תור מאושר שהזמן שלו עבר ולא סומן אחרת נספר כתור שהתקיים.' : ''}</Small>
     </Panel>
   );

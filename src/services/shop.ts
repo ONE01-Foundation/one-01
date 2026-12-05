@@ -15,7 +15,20 @@ export interface ShopRules {
   /** hours before a confirmed appointment after which customers can't cancel or move it alone; 0 = until it starts */ cutoff?: number;
   /** named people, each on a chair of their own; empty = `seats` chairs with no names */ staff?: ShopStaff[];
   /** a deposit (agorot) for a new appointment, paid through the business's own link `pay`; ONE never sees the payment. 0 or no link = none */ deposit?: number; pay?: string;
+  /** a health declaration before an appointment: the business's own questions (none = not asked), for `items` ([] = all services), good for `days` */
+  health?: { q: string[]; items: number[]; days: number };
+  /** gift vouchers on the page: whether customers can ask for one, and the sums offered (agorot) */ gifts?: { on: boolean; amounts: number[] };
 }
+/** A gift voucher. Asked for on the page (paid through the business's own link, then turned on by the business) or sold at the counter. */
+export interface ShopGift {
+  id: number; code: string; amount: number | null; items: number[]; what: string; from_name: string; to_name: string; greeting: string;
+  buyer_name: string; buyer_phone: string | null; until: string; status: 'asked' | 'active' | 'used' | 'void'; by_owner: boolean;
+  paid_said_at: string | null; active_at: string | null; used_at: string | null; created_at: string;
+}
+/** One health declaration as the business reads it: the questions as they were asked then. */
+export interface ShopHealth { id: number; name: string; answers: { q: string; yes: boolean; more: string }[]; more: string; order_id: number | null; created_at: string }
+/** A line of the month's vouchers: sold (became good) or used. */
+export interface ShopGiftLine { date: string; code: string; what: string; amount: number | null; to: string; from: string; buyer: string; phone: string | null }
 /** One person on the team. `not`: services they don't do (a new service is everybody's). `hours` null = the business hours. */
 export interface ShopStaff { seat: number; name: string; not: number[]; hours: Record<string, [string, string][]> | null }
 export const staffName = (rules: ShopRules, seat: number) => rules.staff?.find((s) => s.seat === seat)?.name ?? null;
@@ -34,6 +47,9 @@ export interface ShopOrder {
   /** the deposit asked (agorot), when the customer said they paid it, and when the owner saw it arrive */ deposit?: number; deposit_said_at?: string | null; deposit_at?: string | null;
   /** a place in this group class session */ class_id?: number | null;
   /** on a session (kind 'class'): how many places it has */ cap?: number | null;
+  /** booked with this gift voucher (the business marks it used) */ gift_id?: number | null;
+  /** the business asks for a health declaration: still needed, there, or there with a yes in it; and when it was signed */
+  health?: 'need' | 'ok' | 'flag'; health_at?: string | null;
 }
 /** A free stretch in somebody's day, and the customers due again whose usual service fits in it. */
 export interface ShopGap { date: string; seat: number; from: string; to: string; minutes: number; who: number[] }
@@ -41,8 +57,12 @@ export interface ShopGap { date: string; seat: number; from: string; to: string;
 export interface ShopMonthRow {
   id: number; date: string; time: string; kind: string; name: string; phone: string | null; what: string; seat: number; who: string | null;
   total: number; open: boolean; came: boolean; by_owner: boolean; deposit: number; card: string | null; class: boolean;
+  /** paid with a gift voucher the business marked used (its code and sum): the money came when it was sold */ gift?: string | null;
 }
-export interface ShopMonth { month: string; rows: ShopMonthRow[]; cards: { date: string; name: string; phone: string; what: string; total: number; price: number }[] }
+export interface ShopMonth {
+  month: string; rows: ShopMonthRow[]; cards: { date: string; name: string; phone: string; what: string; total: number; price: number }[];
+  gifts?: { sold: ShopGiftLine[]; used: ShopGiftLine[] };
+}
 /** What `book` answers: without a time the free times of that day; with one, what was booked and what wasn't. */
 export interface ShopBooked { times?: string[]; minutes?: number; made?: { id: number; starts_at: string; seat: number; here: string }[]; skipped?: { date: string; why: 'taken' | 'time' }[]; series?: string | null }
 export interface ShopBoard {
@@ -60,6 +80,7 @@ export interface ShopBoard {
   /** the owner's own notes, by phone, for the people on the board */ notes?: Record<string, string>;
   /** last week (what took place) and this one (what is booked, and the free minutes left; null = no hours or a shop) */ weekly?: ShopWeekly;
   /** free stretches today and tomorrow, long enough for the shortest service */ gaps?: ShopGap[];
+  /** gift vouchers asked for or good, and the ones used in the last month */ gifts?: ShopGift[];
 }
 export interface ShopWeekly {
   last: { from: string; to: string; n: number; sum: number; open: boolean; noshow: number; fresh: number };

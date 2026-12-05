@@ -1,6 +1,12 @@
 // shop — what a business sells, its calendar, and the requests customers send.
-//   public:  catalog · slots · place · mine · cancel · times · move · wait · leave · here (the link in a reminder: "I'll come", another time, or cancel) · paid · classes · join
-//   owner:   board · customers · setup · item · items · drop · parse · decide · reminded · invited · review · book · unbook · shift · block · unblock · unwait · partner · partnered · card · punch · uncard · note · import · deposit · class · unclass · recap · enroll · month   (slug + management key)
+//   public:  catalog · slots · place · mine · cancel · times · move · wait · leave · here (the link in a reminder: "I'll come", another time, or cancel) · paid · classes · join · declare · gift · giftask · mygifts · giftpaid
+//   owner:   board · customers · setup · item · items · drop · parse · decide · reminded · invited · review · book · unbook · shift · block · unblock · unwait · partner · partnered · card · punch · uncard · note · import · deposit · class · unclass · recap · enroll · month · sellgift · giftok · giftvoid · giftuse · health · unhealth   (slug + management key)
+// A health declaration: the business writes its own questions (`shop.health`), for some services or all, good for a
+// period. The customer answers from the page or the reminder link (`declare`); only the business reads the answers
+// (`health`), and the page is told only whether one is still needed. Deleted two years after it was signed.
+// A gift voucher: sold at the business (`sellgift`, good at once), or asked for on the page (`giftask`) and paid through
+// the business's own link, then turned on by the business (`giftok`). Good for five years; the link (`gift`) shows what
+// it is for, never who bought it. Booked with it, the business sees it and marks it used (`giftuse`).
 // A group class: the owner opens sessions (`class`, once or every week) with a number of places; each session holds
 // the instructor's time. A customer takes a place (`join`); that place is an ordinary appointment pointing at the
 // session, so reminders, cancelling, no-shows and punch cards work as for any appointment. The database counts
@@ -27,7 +33,7 @@
 // the AI or from what the browser sends. No card details, no online payment.
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import {
-  addDays, type Booked, type Busy, type Card, chairs, cleanItem, cleanShop, closest, covers, customers, type Dealt, days, depositOf, type Done, due, freeAt, freeSeats, gaps, history, ics, instant, invites, type Item, lockAt, locked, missed, missing, money, monthOf, opened, openNow,
+  addDays, type Answer, type Booked, type Busy, type Card, chairs, cleanAnswers, cleanItem, cleanShop, closest, covers, customers, type Dealt, days, depositOf, type Done, due, freeAt, freeSeats, gaps, giftCode, giftState, giftUntil, healthDue, history, ics, instant, invites, isGiftCode, type Item, lockAt, locked, missed, missing, money, monthGifts, monthOf, opened, openNow, type Voucher,
   PARSE_PROMPT, parsedItems, passed, priceLines, type Priced, punches, seatsOf, type Served, type Shop, shows, slotsOn, spanDays, staffName, toAsk, total, twin, type Visit, type Wait, waitWho, wall, week, weekly, weekOf,
 } from './rules.ts'
 
@@ -107,7 +113,7 @@ const busyOf = async (p: P, from: Date, to: Date): Promise<(Busy & { id: number 
       .lt('starts_at', to.toISOString()).gt('ends_at', from.toISOString()).limit(2000),
   )
 const span = (date: string): [Date, Date] => [new Date(Date.parse(`${date}T00:00:00Z`) - DAY * 1000), new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY * 1000)]
-const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at, reminded_at, by_owner, series, cancelled_by, moved_from, moved_at, deposit, deposit_said_at, deposit_at, class_id, cap'
+const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at, reminded_at, by_owner, series, cancelled_by, moved_from, moved_at, deposit, deposit_said_at, deposit_at, class_id, cap, gift_id'
 /** Places taken in these sessions: requests waiting for a yes hold one too. */
 async function placesIn(ids: number[]): Promise<Record<number, number>> {
   if (ids.length === 0) return {}
@@ -249,10 +255,13 @@ async function place(b: Body, ip: string) {
   const via: number | null = sender && (await partnersOf(p.id)).includes(sender.id) ? sender.id : null
   const refs = REFS(b.miss)
   const ref = hex(crypto.getRandomValues(new Uint8Array(20)))
+  // a gift voucher of this business that is still good: the business sees it on the appointment (and marks it used there)
+  const voucher = !demo && isGiftCode(b.gift) ? await must(db.from('rep_gifts').select('id, status, until').eq('code', String(b.gift)).eq('profile_id', p.id).maybeSingle()) : null
   const row: Body = {
     profile_id: p.id, ref_hash: await sha(ref), kind: length > 0 ? 'booking' : 'order', lines, total: t.sum, open_total: t.open,
     name, phone, note: demo ? '' : clip(b.note, 300), via,
     again_ok: !demo && length > 0 && b.again === true, // only a box the customer ticked
+    gift_id: voucher && giftState(voucher, wall(at).date) === 'active' ? voucher.id : null,
   }
   const date = clip(b.date, 10)
   const time = clip(b.time, 5)
@@ -399,7 +408,9 @@ async function told(p: P, b: Body, ref: string, o: any) {
       if (o.phone) await must(db.from('rep_conversations').update({ customer_name: o.name, customer_phone: o.phone, last_at: now() }).eq('id', c.id))
     }
   }
-  return { ref, order: o, auto: p.shop.auto }
+  // the business asks for a health declaration first, and this phone has no good one here
+  const health = o.kind === 'booking' && o.phone && p.shop.health.q.length ? healthMark(p.shop, o, (await lastHealth([p.id], [o.phone])).get(`${p.id}:${o.phone}`), new Date()) === 'need' : false
+  return { ref, order: o, auto: p.shop.auto, health }
 }
 
 async function parse(p: P, b: Body) {
@@ -454,6 +465,69 @@ async function sell(p: P, b: Body) {
   return data as Card
 }
 
+/* ───────── a health declaration ───────── */
+
+interface Last { id: number; at: string; yes: boolean }
+/** Each phone's last declaration at this business: when, and whether anything in it was a yes or a note. */
+async function lastHealth(profileIds: number[], phones: string[]): Promise<Map<string, Last>> {
+  const out = new Map<string, Last>()
+  if (!phones.length || !profileIds.length) return out
+  const rows = await must(db.from('rep_health').select('id, profile_id, phone, answers, more, created_at').in('profile_id', [...new Set(profileIds)].slice(0, 50)).in('phone', [...new Set(phones)].slice(0, 400))
+    .order('created_at', { ascending: false }).limit(2000)) as { id: number; profile_id: number; phone: string; answers: Answer[]; more: string; created_at: string }[]
+  for (const r of rows) {
+    const k = `${r.profile_id}:${r.phone}`
+    if (!out.has(k)) out.set(k, { id: r.id, at: r.created_at, yes: r.answers.some((a) => a.yes) || !!r.more.trim() })
+  }
+  return out
+}
+type Mark = 'need' | 'ok' | 'flag' | null
+/** For an upcoming appointment: is a declaration asked for, and is there a good one. 'flag': there is, with something in it. */
+function healthMark(shop: Shop, o: { kind: string; status: string; phone: string | null; lines: { id?: number }[] }, last: Last | undefined, at: Date): Mark {
+  if (o.kind !== 'booking' || !o.phone || !['new', 'confirmed'].includes(o.status) || !shop.health.q.length) return null
+  const ids = (o.lines ?? []).map((l) => Number(l.id)).filter((x) => x > 0)
+  if (shop.health.items.length && !ids.some((id) => shop.health.items.includes(id))) return null
+  if (healthDue(shop, ids, last?.at ?? null, at)) return 'need'
+  return last?.yes ? 'flag' : 'ok'
+}
+
+/* ───────── gift vouchers ───────── */
+
+const GIFT = 'id, code, amount, items, what, from_name, to_name, greeting, buyer_name, buyer_phone, until, status, by_owner, paid_said_at, active_at, used_at, created_at'
+/** What a voucher is for: a sum, or one service or product at today's price. A customer picks only what the business offers. */
+async function voucherOf(p: P, b: Body, owner: boolean): Promise<{ amount: number | null; items: number[]; what: string }> {
+  const id = Number(b.item) || 0
+  if (id) {
+    const it = (await itemsOf(p.id)).find((x) => x.id === id && x.state === 'on')
+    if (!it || (!owner && it.price === null)) throw new Fail('item_gone')
+    return { amount: it.price, items: [it.id], what: it.name }
+  }
+  const amount = Math.round(Number(b.amount))
+  if (!Number.isFinite(amount) || amount < 10_00 || amount > 10_000_00) throw new Fail('amount')
+  if (!owner && !p.shop.gifts.amounts.includes(amount)) throw new Fail('amount')
+  return { amount, items: [], what: '' }
+}
+async function newGift(p: P, b: Body, v: { amount: number | null; items: number[]; what: string }, status: 'asked' | 'active', owner: boolean, ref?: string) {
+  await limit(`gifts:${p.id}`, DAY, 200)
+  const buyer = clip(b.name, 60)
+  const phone = clip(b.phone, 20) ? phoneOf(b.phone) : null
+  if (clip(b.phone, 20) && !phone) throw new Fail('phone')
+  if (!owner && (!buyer || !phone)) throw new Fail(buyer ? 'phone' : 'name')
+  const today = wall(new Date()).date
+  for (let i = 0; i < 3; i++) { // a code that already exists (1 in 10^15) gets another
+    const { data, error } = await db.from('rep_gifts').insert({
+      profile_id: p.id, code: giftCode(crypto.getRandomValues(new Uint8Array(10))), ref_hash: ref ? await sha(ref) : null, ...v,
+      from_name: clip(b.from, 60), to_name: clip(b.to, 60), greeting: clip(b.greeting, 300), buyer_name: buyer, buyer_phone: phone,
+      until: giftUntil(today), status, by_owner: owner, active_at: status === 'active' ? now() : null,
+    }).select(GIFT).single()
+    if (!error) return data
+    if (error.code !== '23505') { console.error('[shop] gift', error.message); throw new Fail('server', 500) }
+  }
+  throw new Fail('server', 500)
+}
+/** A voucher as its holder sees it: no buyer, no phone. */
+// deno-lint-ignore no-explicit-any
+const giftView = (g: any, today: string) => ({ code: g.code, amount: g.amount, items: g.items, what: g.what, to: g.to_name, from: g.from_name, greeting: g.greeting, until: g.until, state: giftState(g, today) })
+
 /** A calendar link: the whole business, or one person's (a different secret, so it opens nothing else). */
 const calSecret = async (p: P, seat = 0) => (await sha(`cal:${p.key_hash}${seat ? `:${seat}` : ''}`)).slice(0, 32)
 const calLink = async (p: P, seat = 0) => `${Deno.env.get('SUPABASE_URL')}/functions/v1/shop?cal=${p.slug}.${await calSecret(p, seat)}${seat ? `.${seat}` : ''}`
@@ -471,7 +545,10 @@ async function route(b: Body, ip: string): Promise<unknown> {
       // the names the owner wrote, and what each one doesn't do; their hours show up as free times
       const staff = p.mode === 'service' ? p.shop.staff.map((s) => ({ seat: s.seat, name: s.name, not: s.not })) : []
       // a deposit is asked only with the business's own link to pay it; the link itself is shown after booking
-      return { mode: p.mode, demo: p.status === 'demo', open: openNow(p.shop, new Date()), shop: { hours, pickup, delivery, fee, min, area, address, auto, cutoff, deposit: p.mode === 'service' ? depositOf(p.shop) : 0 }, staff, items: (await itemsOf(p.id)).filter((x) => x.state !== 'off') }
+      // the health questions are the business's own and not secret; the answers are
+      const health = p.mode === 'service' && p.shop.health.q.length ? p.shop.health : null
+      const gifts = p.shop.gifts.on && p.status === 'live' ? { amounts: p.shop.gifts.amounts, pay: !!p.shop.pay } : null
+      return { mode: p.mode, demo: p.status === 'demo', open: openNow(p.shop, new Date()), shop: { hours, pickup, delivery, fee, min, area, address, auto, cutoff, deposit: p.mode === 'service' ? depositOf(p.shop) : 0, health, gifts }, staff, items: (await itemsOf(p.id)).filter((x) => x.state !== 'off') }
     }
     case 'slots': {
       await limit(`slots:${ip}`, 60, 60)
@@ -529,15 +606,24 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const refs = (Array.isArray(b.refs) ? b.refs : []).slice(0, 20).map((r) => clip(r, 80)).filter(Boolean)
       if (refs.length === 0) return { orders: [] }
       const hashes = await Promise.all(refs.map(sha))
-      const rows = await must(db.from('rep_orders').select(`${ORDER}, ref_hash, rep_profiles!inner(slug, name, phone, status, shop)`).in('ref_hash', hashes))
+      const rows = await must(db.from('rep_orders').select(`${ORDER}, profile_id, ref_hash, rep_profiles!inner(slug, name, phone, status, shop)`).in('ref_hash', hashes))
+      // only for businesses that ask for a declaration
+      // deno-lint-ignore no-explicit-any
+      const asking = rows.filter((o: any) => o.phone && cleanShop(o.rep_profiles.shop ?? {}).health.q.length)
+      // deno-lint-ignore no-explicit-any
+      const lasts = await lastHealth(asking.map((o: any) => o.profile_id), asking.map((o: any) => o.phone))
+      const at = new Date()
       // lock_at: from when only the business can change it (its cancellation policy)
       return {
         // deno-lint-ignore no-explicit-any
-        orders: rows.map(({ ref_hash, rep_profiles, ...o }: any) => {
+        orders: rows.map(({ ref_hash, rep_profiles, profile_id, ...o }: any) => {
           const shop = cleanShop(rep_profiles.shop ?? {})
+          // only whether one is needed and the questions; what was answered is never sent back
+          const health = Date.parse(o.starts_at ?? '') > at.getTime() ? healthMark(shop, o, lasts.get(`${profile_id}:${o.phone}`), at) : null
           return {
             ...o, ref: refs[hashes.indexOf(ref_hash)], slug: rep_profiles.slug, business: rep_profiles.name, business_phone: rep_profiles.status === 'live' ? rep_profiles.phone : null, lock_at: lockAt(shop, o),
             pay: o.deposit > 0 && !o.deposit_at && ['new', 'confirmed'].includes(o.status) ? shop.pay || null : null, // the business's own payment page
+            health: health === 'need' ? 'need' : health ? 'done' : null, health_q: health === 'need' ? shop.health.q : undefined,
           }
         }),
       }
@@ -641,7 +727,9 @@ async function route(b: Body, ip: string): Promise<unknown> {
         ? punches(card, await must(db.from('rep_orders').select('id, phone, lines, starts_at, status').eq('profile_id', p.id).eq('phone', row.phone).eq('kind', 'booking')
           .in('status', ['confirmed', 'done']).gte('starts_at', card.created_at).limit(500)), new Date())
         : null
+      const mark = open && p.shop.health.q.length ? healthMark(p.shop, row, row.phone ? (await lastHealth([p.id], [row.phone])).get(`${p.id}:${row.phone}`) : undefined, new Date()) : null
       return {
+        health: mark === 'need' ? 'need' : mark ? 'done' : null, health_q: mark === 'need' ? p.shop.health.q : undefined,
         business: p.name, address: p.shop.address, what: row.lines.map((l: { name: string }) => l.name).join(' + '), total: row.total, open_total: row.open_total, starts_at: row.starts_at,
         who: staffName(p.shop, row.seat), status: row.status, coming_at: row.coming_at, can: open && row.status !== 'cancelled', class: !!row.class_id, lock_at: lockAt(p.shop, row), locked: open && locked(p.shop, row, new Date()), again_ok: row.again_ok, can_again: !!row.phone && ['new', 'confirmed', 'done'].includes(row.status),
         card: card && used ? { what: card.what, total: card.total, used: used.used, until: card.until } : null,
@@ -651,6 +739,71 @@ async function route(b: Body, ip: string): Promise<unknown> {
       await limit(`mine:${ip}`, 60, 40)
       await must(db.from('rep_waits').delete().eq('ref_hash', await sha(clip(b.ref, 80))))
       return { ok: true }
+    }
+    case 'declare': { // a health declaration for an upcoming appointment: from the page it was booked on (ref), or the reminder link (code)
+      await limit(`declare:${ip}`, DAY, 20)
+      let p: P
+      // deno-lint-ignore no-explicit-any
+      let o: any
+      if (b.ref) {
+        o = await must(db.from('rep_orders').select('id, kind, status, phone, starts_at, rep_profiles!inner(slug)').eq('ref_hash', await sha(clip(b.ref, 80))).maybeSingle())
+        if (!o) throw new Fail('late', 409)
+        p = await bySlug(o.rep_profiles.slug)
+      } else {
+        p = await bySlug(b.slug)
+        const code = clip(b.code, 40)
+        const id = Number(code.split('.')[0]) || 0
+        if (!id || code !== await hereCode(p, id)) throw new Fail('not_found', 404)
+        o = await must(db.from('rep_orders').select('id, kind, status, phone, starts_at').eq('id', id).eq('profile_id', p.id).maybeSingle())
+      }
+      if (!o || o.kind !== 'booking' || !o.phone || !['new', 'confirmed'].includes(o.status) || Date.parse(o.starts_at ?? '') < Date.now()) throw new Fail('late', 409)
+      const q = p.shop.health.q
+      if (!q.length) throw new Fail('no_health')
+      const answers = cleanAnswers(q, b.answers)
+      if (!answers) throw new Fail('answers') // the questions changed since the page was opened
+      const name = clip(b.name, 60)
+      if (name.length < 2) throw new Fail('name')
+      if (b.agree !== true) throw new Fail('agree')
+      const row = await must(db.from('rep_health').insert({ profile_id: p.id, phone: o.phone, name, answers, more: clip(b.more, 500), order_id: o.id }).select('created_at').single())
+      return { ok: true, at: row.created_at }
+    }
+    case 'gift': { // a voucher somebody received: what it is for and until when. Nobody's phone.
+      await limit(`gift:${ip}`, 3600, 60)
+      const p = await bySlug(b.slug)
+      if (!isGiftCode(b.code)) throw new Fail('not_found', 404)
+      const g = await must(db.from('rep_gifts').select(GIFT).eq('code', String(b.code)).eq('profile_id', p.id).maybeSingle())
+      if (!g || g.status === 'asked' || g.status === 'void') throw new Fail('not_found', 404)
+      return { business: p.name, address: p.shop.address, ...giftView(g, wall(new Date()).date) }
+    }
+    case 'giftask': { // a voucher asked for on the page: paid to the business, turned on by the business
+      const p = await selling(b.slug)
+      if (!p.shop.gifts.on || p.status !== 'live') throw new Fail('no_gifts')
+      await limit(`order:${ip}`, DAY, 12)
+      const ref = hex(crypto.getRandomValues(new Uint8Array(20)))
+      const g = await newGift(p, b, await voucherOf(p, b, false), 'asked', false, ref)
+      return { ref, gift: { ...giftView(g, wall(new Date()).date), code: null } }
+    }
+    case 'mygifts': { // vouchers asked for from this browser: waiting, or good (then the link to send)
+      await limit(`mine:${ip}`, 60, 40)
+      const refs = (Array.isArray(b.refs) ? b.refs : []).slice(0, 20).map((x) => clip(x, 40)).filter((x) => /^[0-9a-f]{40}$/.test(x))
+      if (refs.length === 0) return { gifts: [] }
+      const hashes = await Promise.all(refs.map(sha))
+      const rows = await must(db.from('rep_gifts').select(`${GIFT}, ref_hash, rep_profiles!inner(slug, name, shop)`).in('ref_hash', hashes))
+      const today = wall(new Date()).date
+      return {
+        // deno-lint-ignore no-explicit-any
+        gifts: rows.map(({ ref_hash, rep_profiles, ...g }: any) => ({
+          ...giftView(g, today), ref: refs[hashes.indexOf(ref_hash)], slug: rep_profiles.slug, business: rep_profiles.name, id: g.id, created_at: g.created_at, paid_said_at: g.paid_said_at,
+          code: g.status === 'active' || g.status === 'used' ? g.code : null, // the link exists only once the business turned it on
+          pay: g.status === 'asked' && !g.paid_said_at ? cleanShop(rep_profiles.shop ?? {}).pay || null : null,
+        })),
+      }
+    }
+    case 'giftpaid': { // the buyer says they paid through the business's link; only the business turns it on
+      await limit(`mine:${ip}`, 60, 40)
+      const done = await must(db.from('rep_gifts').update({ paid_said_at: now() }).eq('ref_hash', await sha(clip(b.ref, 80))).eq('status', 'asked').is('paid_said_at', null).select('paid_said_at'))
+      if (done.length === 0) throw new Fail('late', 409)
+      return { ok: true, paid_said_at: done[0].paid_said_at }
     }
 
     /* ───────── owner ───────── */
@@ -720,12 +873,26 @@ async function route(b: Body, ip: string): Promise<unknown> {
       })
       // deno-lint-ignore no-explicit-any
       for (const o of next as any[]) if (o.kind === 'booking') o.here = await hereCode(p, o.id)
+      // a health declaration the business asks for: still needed, or there (and whether anything in it was a yes)
+      if (p.shop.health.q.length) {
+        // deno-lint-ignore no-explicit-any
+        const all = [...next, ...recent] as any[]
+        const lasts = await lastHealth([p.id], all.map((o) => o.phone).filter(Boolean))
+        for (const o of all) {
+          const last = lasts.get(`${p.id}:${o.phone}`)
+          const m = o.starts_at && Date.parse(o.starts_at) > at.getTime() ? healthMark(p.shop, o, last, at) : null
+          if (m) Object.assign(o, { health: m, health_at: m === 'need' ? null : last?.at })
+        }
+      }
+      // vouchers asked for or good, and the ones used in the last month
+      const gifts = await must(db.from('rep_gifts').select(GIFT).eq('profile_id', p.id).or(`status.in.(asked,active),and(status.eq.used,used_at.gt.${new Date(Date.now() - 31 * DAY * 1000).toISOString()})`)
+        .order('created_at', { ascending: false }).limit(300))
       // the owner's own notes about the people on the board
       const phones = [...new Set([...next, ...recent].map((o: { phone: string | null }) => o.phone).filter(Boolean))] as string[]
       const notes = phones.length ? await must(db.from('rep_notes').select('phone, note').eq('profile_id', p.id).in('phone', phones.slice(0, 400))) as { phone: string; note: string }[] : []
       return {
         notes: Object.fromEntries(notes.map((n) => [n.phone, n.note])),
-        mode: p.mode, shop: p.shop, items, next, recent, waits: waiting, weekly: report, gaps: room, partners, missed: missed(gone), week: week(seven, p.shop),
+        mode: p.mode, shop: p.shop, items, next, recent, waits: waiting, weekly: report, gaps: room, gifts, partners, missed: missed(gone), week: week(seven, p.shop),
         passed: passed(visits, at), shows: shows(visits, at), seen, due: again, invites: invites(visits, at),
         reviews: { ask: toAsk(served, new Set(asked.map((r) => r.phone)), at), sent: asked.filter((r) => r.review_sent && Date.parse(r.review_at) > at.getTime() - 30 * DAY * 1000).length },
         cards: cards.map((c) => ({ ...c, ...punches(c, visits, at) })),
@@ -1031,9 +1198,16 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const [y, m] = month.split('-').map(Number)
       const from = instant(`${month}-01`, 0)!.toISOString()
       const to = instant(m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`, 0)!.toISOString()
-      const rows = await must(db.from('rep_orders').select('id, kind, name, phone, lines, total, open_total, starts_at, created_at, status, seat, by_owner, deposit, deposit_at, class_id')
+      const rows = await must(db.from('rep_orders').select('id, kind, name, phone, lines, total, open_total, starts_at, created_at, status, seat, by_owner, deposit, deposit_at, class_id, gift_id')
         .eq('profile_id', p.id).in('kind', ['booking', 'order']).in('status', ['confirmed', 'done', 'noshow'])
-        .or(`and(starts_at.gte.${from},starts_at.lt.${to}),and(starts_at.is.null,created_at.gte.${from},created_at.lt.${to})`).limit(5000)) as Booked[]
+        .or(`and(starts_at.gte.${from},starts_at.lt.${to}),and(starts_at.is.null,created_at.gte.${from},created_at.lt.${to})`).limit(5000)) as (Booked & { gift_id: number | null })[]
+      // vouchers sold or used that month; and the visits paid with one that was marked used
+      const vouchers = await must(db.from('rep_gifts').select(GIFT).eq('profile_id', p.id).in('status', ['active', 'used'])
+        .or(`and(active_at.gte.${from},active_at.lt.${to}),and(used_at.gte.${from},used_at.lt.${to})`).limit(5000)) as Voucher[]
+      const usedIds = [...new Set(rows.map((r) => r.gift_id).filter(Boolean))] as number[]
+      const usedOnes = usedIds.length ? await must(db.from('rep_gifts').select('id, code, amount, what').eq('profile_id', p.id).eq('status', 'used').in('id', usedIds.slice(0, 1000))) as { id: number; code: string; amount: number | null; what: string }[] : []
+      const paidBy = new Map<number, string>()
+      for (const r of rows) { const g = usedOnes.find((x) => x.id === r.gift_id); if (g) paidBy.set(r.id, `${g.code}${g.amount ? ` (${money(g.amount)})` : ''}`) }
       // punch cards open during that month, and the visits they counted
       const cards = await must(db.from('rep_cards').select(CARD).eq('profile_id', p.id).lt('created_at', to).or(`closed_at.is.null,closed_at.gt.${from}`).limit(1000)) as Card[]
       const phones = [...new Set(cards.map((c) => c.phone))].slice(0, 300)
@@ -1042,9 +1216,46 @@ async function route(b: Body, ip: string): Promise<unknown> {
         .in('phone', phones).in('status', ['confirmed', 'done']).gte('starts_at', since).lt('starts_at', to).limit(10000)) : []
       return {
         month,
-        rows: monthOf(rows, cards, visits, month, new Date()).map((r) => ({ ...r, who: staffName(p.shop, r.seat) })),
+        rows: monthOf(rows, cards, visits, month, new Date(), paidBy).map((r) => ({ ...r, who: staffName(p.shop, r.seat) })),
         cards: cards.filter((c) => Date.parse(c.created_at) >= Date.parse(from) && Date.parse(c.created_at) < Date.parse(to)).map((c) => ({ date: wall(new Date(c.created_at)).date, name: c.name, phone: c.phone, what: c.what, total: c.total, price: c.price })),
+        gifts: monthGifts(vouchers, month),
       }
+    }
+    /* ── gift vouchers, by the owner ── */
+    case 'sellgift': { // sold at the business and paid there: good at once
+      const p = await owned(b, ip)
+      const v = await voucherOf(p, b, true)
+      const g = await newGift(p, b, v, 'active', true)
+      return { gift: g }
+    }
+    case 'giftok': // somebody asked on the page and the business saw the payment: now it is good for five years
+    case 'giftvoid': // the business won't sell it, or took it back (a refund is between them)
+    case 'giftuse': { // used at the business; with used: false, a mistake taken back
+      const p = await owned(b, ip)
+      const id = Number(b.id) || 0
+      const today = wall(new Date()).date
+      let q = db.from('rep_gifts').update(
+        b.action === 'giftok' ? { status: 'active', active_at: now(), until: giftUntil(today) }
+          : b.action === 'giftvoid' ? { status: 'void' }
+          : b.used === false ? { status: 'active', used_at: null } : { status: 'used', used_at: now() },
+      ).eq('id', id).eq('profile_id', p.id)
+      q = b.action === 'giftok' ? q.eq('status', 'asked') : b.action === 'giftvoid' ? q.in('status', ['asked', 'active']) : q.eq('status', b.used === false ? 'used' : 'active')
+      const done = await must(q.select(GIFT))
+      if (done.length === 0) throw new Fail('late', 409)
+      return { gift: done[0] }
+    }
+    /* ── health declarations, by the owner ── */
+    case 'health': { // the declarations of one phone at this business, newest first
+      const p = await owned(b, ip)
+      const phone = phoneOf(b.phone)
+      if (!phone) throw new Fail('phone')
+      return { list: await must(db.from('rep_health').select('id, name, answers, more, order_id, created_at').eq('profile_id', p.id).eq('phone', phone).order('created_at', { ascending: false }).limit(5)) }
+    }
+    case 'unhealth': { // the customer asked, or it was filled by mistake
+      const p = await owned(b, ip)
+      const done = await must(db.from('rep_health').delete().eq('id', Number(b.id) || 0).eq('profile_id', p.id).select('id'))
+      if (done.length === 0) throw new Fail('late', 409)
+      return { ok: true }
     }
     case 'unwait': {
       const p = await owned(b, ip)

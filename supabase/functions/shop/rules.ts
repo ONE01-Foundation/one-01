@@ -29,7 +29,13 @@ export interface Shop {
   pay: string
   /** named people, each on a chair of their own; empty = `seats` chairs with no names */
   staff: Staff[]
+  /** a health declaration before an appointment: the business's own questions (none = not asked) */
+  health: Health
+  /** gift vouchers on the page: whether customers can ask for one, and the sums offered (agorot) */
+  gifts: { on: boolean; amounts: number[] }
 }
+/** `items`: the services it is asked for ([] = all). `days`: how long one declaration holds for that phone. */
+export interface Health { q: string[]; items: number[]; days: number }
 /** One person on the team. `not`: services they don't do (a new service is everybody's). `hours` null = the business hours. */
 export interface Staff { seat: number; name: string; not: number[]; hours: Shop['hours'] | null }
 export interface Line { id: number; qty: number; picks: number[][] }
@@ -64,7 +70,7 @@ export function cleanItem(v: Record<string, unknown>, kind: Item['kind']): Omit<
   }
 }
 
-export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', cutoff: 0, deposit: 0, pay: '', staff: [] }
+export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', cutoff: 0, deposit: 0, pay: '', staff: [], health: { q: [], items: [], days: 365 }, gifts: { on: false, amounts: [] } }
 function cleanHours(v: unknown): Shop['hours'] {
   const hours: Shop['hours'] = {}
   const given = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
@@ -102,12 +108,64 @@ export function cleanShop(v: Record<string, unknown>): Shop {
     cutoff: int(v.cutoff, 0, 72, 0),
     review: link(v.review),
     deposit: int(v.deposit, 0, 1000_00, 0), pay: link(v.pay),
+    health: cleanHealth(v.health), gifts: cleanGifts(v.gifts),
   }
+}
+const ids = (v: unknown, max: number) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((x) => Number.isInteger(x) && x > 0))].slice(0, max)
+function cleanHealth(v: unknown): Health {
+  const h = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const q = (Array.isArray(h.q) ? h.q : []).map((x) => clip(x, 200)).filter(Boolean).slice(0, 15)
+  return { q, items: q.length ? ids(h.items, 250) : [], days: int(h.days, 30, 1095, 365) }
+}
+function cleanGifts(v: unknown): Shop['gifts'] {
+  const g = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const amounts = [...new Set((Array.isArray(g.amounts) ? g.amounts : []).map((x) => Math.round(Number(x))).filter((x) => Number.isFinite(x) && x >= 10_00 && x <= 10_000_00))].sort((a, b) => a - b).slice(0, 6)
+  return { on: g.on === true, amounts }
 }
 /** The owner's own https link (a review page, a payment page); anything else is dropped. */
 const link = (v: unknown) => (/^https:\/\/[^\s<>"']{4,300}$/.test(clip(v, 300)) ? clip(v, 300) : '')
 /** The deposit a new appointment asks for: only with an amount and a link to pay it. */
 export const depositOf = (shop: Shop) => (shop.deposit > 0 && shop.pay ? shop.deposit : 0)
+
+/* ── a health declaration ── */
+
+/** One answer as kept: the question as it was asked then (questions change), yes or no, and details only with a yes. */
+export interface Answer { q: string; yes: boolean; more: string }
+/**
+ * Whether an appointment still needs a declaration: the business asks for one, for these services, and that phone's
+ * last one (`last`, when it was signed) is missing or older than the business's period.
+ */
+export function healthDue(shop: Shop, lineIds: number[], last: string | null, now: Date): boolean {
+  const h = shop.health
+  if (h.q.length === 0) return false
+  if (h.items.length && !lineIds.some((id) => h.items.includes(Number(id)))) return false
+  return !last || Date.parse(last) < now.getTime() - h.days * 86400_000
+}
+/** The answers sent, against the questions asked now: one yes/no for each, nothing missing, nothing added. */
+export function cleanAnswers(q: string[], v: unknown): Answer[] | null {
+  if (!Array.isArray(v) || v.length !== q.length || q.length === 0) return null
+  const out: Answer[] = []
+  for (let i = 0; i < q.length; i++) {
+    const a = v[i] as Record<string, unknown> | null
+    if (!a || typeof a.yes !== 'boolean') return null
+    out.push({ q: q[i], yes: a.yes, more: a.yes ? clip(a.more, 200) : '' })
+  }
+  return out
+}
+
+/* ── gift vouchers ── */
+
+/** No 0/o or 1/l, so a code read aloud or copied by hand stays the same code. */
+export const GIFT_ABC = 'abcdefghijkmnpqrstuvwxyz23456789'
+export const giftCode = (bytes: Uint8Array) => [...bytes.slice(0, 10)].map((b) => GIFT_ABC[b % 32]).join('')
+export const isGiftCode = (v: unknown) => typeof v === 'string' && /^[a-km-np-z2-9]{10}$/.test(v)
+/** How long a voucher holds: five calendar years from when it became good (29.2 → 28.2). */
+export const giftUntil = (today: string) => `${Number(today.slice(0, 4)) + 5}-${today.slice(5) === '02-29' ? '02-28' : today.slice(5)}`
+export interface Gift { status: 'asked' | 'active' | 'used' | 'void'; until: string }
+/** What a voucher is now, as the person holding it sees it. */
+export function giftState(g: Gift, today: string): 'asked' | 'active' | 'used' | 'void' | 'expired' {
+  return g.status === 'active' && g.until < today ? 'expired' : g.status
+}
 
 /* ── the business's cancellation policy ── */
 
@@ -385,7 +443,7 @@ export interface Booked {
  * as everywhere), and what was marked "didn't come". Not receipts: what was actually paid, only the business knows.
  * `card`: the visit is one of those its punch card counted (from the calendar; the owner's manual corrections aside).
  */
-export function monthOf(rows: Booked[], cards: Card[], visits: Punch[], month: string, now: Date) {
+export function monthOf(rows: Booked[], cards: Card[], visits: Punch[], month: string, now: Date, vouchers: Map<number, string> = new Map()) {
   const covered = new Map<number, string>()
   for (const c of cards) for (const id of punches(c, visits, now).ids.slice(0, c.total)) covered.set(id, c.what)
   const when = (r: Booked) => r.starts_at ?? r.created_at
@@ -398,8 +456,20 @@ export function monthOf(rows: Booked[], cards: Card[], visits: Punch[], month: s
       return {
         id: r.id, date: w.date, time: w.time, kind: r.kind, name: r.name, phone: r.phone, what: r.lines.map((l) => l.name).join(' + '), seat: r.seat,
         total: r.total, open: r.open_total, came: r.status !== 'noshow', by_owner: r.by_owner, deposit: r.deposit_at ? r.deposit : 0, card: covered.get(r.id) ?? null, class: !!r.class_id,
+        // made with a gift voucher the business marked used: it was paid when the voucher was sold
+        gift: vouchers.get(r.id) ?? null,
       }
     })
+}
+export interface Voucher { id: number; code: string; amount: number | null; what: string; from_name: string; to_name: string; buyer_name: string; buyer_phone: string | null; status: string; by_owner: boolean; active_at: string | null; used_at: string | null; until: string }
+/** Vouchers that became good in a month (sold) and that were used in it. One that was asked for and never paid isn't either. */
+export function monthGifts(list: Voucher[], month: string) {
+  const inMonth = (t: string | null) => !!t && wall(new Date(t)).date.slice(0, 7) === month
+  const line = (g: Voucher, t: string) => ({ date: wall(new Date(t)).date, code: g.code, what: g.what, amount: g.amount, to: g.to_name, from: g.from_name, buyer: g.buyer_name, phone: g.buyer_phone })
+  return {
+    sold: list.filter((g) => g.status !== 'void' && inMonth(g.active_at)).sort((a, b) => Date.parse(a.active_at!) - Date.parse(b.active_at!)).map((g) => line(g, g.active_at!)),
+    used: list.filter((g) => g.status === 'used' && inMonth(g.used_at)).sort((a, b) => Date.parse(a.used_at!) - Date.parse(b.used_at!)).map((g) => line(g, g.used_at!)),
+  }
 }
 
 /* ── an hour somebody asked for and didn't get ── */

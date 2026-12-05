@@ -23,8 +23,11 @@ window.ONEshop = function (one) {
     slow_down: 'נשלחו הרבה בקשות היום מהחיבור הזה.', inactive: 'אי אפשר לשלוח בקשות כרגע.', late: 'כבר אי אפשר לבטל כאן. כדאי לכתוב לעסק.', how: 'אפשרות המסירה הזאת לא זמינה.',
     cutoff: 'לפי מדיניות הביטול של העסק, כבר מאוחר מדי לשנות כאן. אפשר לכתוב לעסק.', staff: 'איש הצוות הזה לא נותן את השירות הזה.',
     full: 'המקום האחרון במפגש הזה נתפס בינתיים. אפשר לבחור מפגש אחר.', gone: 'המפגש הזה בוטל או שכבר התחיל.', already: 'המספר הזה כבר רשום למפגש הזה.',
-    'class': 'זה שיעור קבוצתי: נרשמים דרך אחד המפגשים שלו.'
+    'class': 'זה שיעור קבוצתי: נרשמים דרך אחד המפגשים שלו.',
+    answers: 'השאלות של העסק השתנו בינתיים. צריך לרענן את העמוד ולמלא שוב.', agree: 'צריך לסמן שהפרטים נכונים.', no_health: 'העסק כבר לא מבקש הצהרת בריאות.',
+    amount: 'הסכום הזה לא מוצע. אפשר לבחור אחד מהסכומים.', no_gifts: 'העסק לא מציע כרגע שוברי מתנה.', not_found: 'לא נמצא.'
   };
+  var GK = 'one_gifts', GIFT = null; // vouchers asked for from this browser; a voucher this visit is booked with
   function why(e) { return ERR[e.message] || 'משהו לא עבד. כדאי לבדוק את החיבור ולנסות שוב.'; }
 
   /* ── days as people say them ── */
@@ -144,6 +147,13 @@ window.ONEshop = function (one) {
       panel.appendChild(s);
     });
     if (drawn.length) panel.appendChild(el('p', 'quiet info', drawn.length === pics.length ? 'התמונות להמחשה ונוצרו ב-AI.' : 'חלק מהתמונות להמחשה ונוצרו ב-AI. כתוב על כל אחת כשפותחים אותה.'));
+    if (sh.gifts) { // a voucher: asked for here, paid to the business, turned on by the business
+      var gs = el('section'), gb = button('it', '', function () { giftSheet(); }), gt = el('span', 't');
+      gs.appendChild(el('h2', '', 'שובר מתנה'));
+      gt.appendChild(el('strong', '', 'לקנות שובר מתנה'));
+      gt.appendChild(el('span', 'quiet', 'סכום' + (mode === 'service' ? ' או טיפול' : '') + ', עם ברכה, בקישור ששולחים למי שרוצים'));
+      gb.appendChild(gt); gb.appendChild(el('i', 'mark', '+')); gs.appendChild(gb); panel.appendChild(gs);
+    }
     marks();
   }
   function tap(it) {
@@ -158,7 +168,7 @@ window.ONEshop = function (one) {
     });
   }
   function marks() {
-    panel.querySelectorAll('.it').forEach(function (b) {
+    panel.querySelectorAll('.it[data-id]').forEach(function (b) {
       var n = cart.filter(function (l) { return l.id === Number(b.dataset.id); }).reduce(function (a, l) { return a + l.qty; }, 0), m = b.querySelector('.mark');
       m.textContent = n ? (mode === 'service' ? '✓' : n) : '+'; b.classList.toggle('on', n > 0);
     });
@@ -265,6 +275,7 @@ window.ONEshop = function (one) {
       call({ action: 'join', id: x.id, name: st.name, phone: st.phone, note: st.note, again: st.again === true, token: one.token() || undefined }).then(function (d) {
         set(OK, [{ ref: d.ref, slug: slug }].concat(get(OK, [])).slice(0, 20));
         s.d.close(); one.show('chat'); status(); one.down();
+        if (d.health) declareFor(d.ref, st.name);
       }).catch(function (e) { err.textContent = why(e); err.hidden = false; go.textContent = 'לנסות שוב'; ready(); });
     });
     s.body.appendChild(err); s.body.appendChild(go); ready();
@@ -332,10 +343,12 @@ window.ONEshop = function (one) {
     go = button('go wide', booking ? (sh.auto ? 'לקבוע את התור' : 'לשלוח בקשה לתור') : 'לשלוח את ההזמנה', function () {
       go.disabled = true; err.hidden = true; go.textContent = 'שולח…';
       set(WK, { name: st.name, phone: st.phone, address: st.address });
-      call({ action: 'place', lines: lines, date: st.asap ? undefined : st.date, time: st.asap ? undefined : st.time, how: booking ? undefined : st.how, seat: booking ? st.seat || undefined : undefined, name: st.name, phone: st.phone, address: st.address, note: st.note, again: booking && st.again === true, token: one.token() || undefined, by: BY, miss: misses }).then(function (d) {
+      call({ action: 'place', lines: lines, date: st.asap ? undefined : st.date, time: st.asap ? undefined : st.time, how: booking ? undefined : st.how, seat: booking ? st.seat || undefined : undefined, name: st.name, phone: st.phone, address: st.address, note: st.note, again: booking && st.again === true, token: one.token() || undefined, by: BY, miss: misses, gift: GIFT || undefined }).then(function (d) {
         set(OK, [{ ref: d.ref, slug: slug }].concat(get(OK, [])).slice(0, 20)); set(MK, []); misses = [];
         if (lines === cart) { cart = []; save(); }
+        GIFT = null; // one visit per voucher
         s.d.close(); one.show('chat'); status(); one.down();
+        if (d.health) declareFor(d.ref, st.name);
       }).catch(function (e) {
         err.textContent = why(e); err.hidden = false; go.textContent = 'לנסות שוב'; ready();
         if (e.message === 'taken' || e.message === 'time') { st.time = null; slots(); }
@@ -370,6 +383,8 @@ window.ONEshop = function (one) {
     if (booking && sh.cutoff) s.body.appendChild(el('p', 'quiet', policy(sh.cutoff)));
     // the business's own deposit, paid through its own link after booking; nothing is paid here
     if (booking && sh.deposit && !cat.demo) s.body.appendChild(el('p', 'quiet', 'העסק מבקש מקדמה של ' + money(sh.deposit) + '. ' + (sh.auto ? 'אחרי הקביעה' : 'אחרי שהעסק יאשר') + ' יופיע כאן הקישור של העסק לתשלום. ONE לא רואה את התשלום ולא מחזירה כסף.'));
+    if (GIFT) s.body.appendChild(el('p', 'yes', 'עם שובר המתנה: העסק יראה אותו יחד עם ' + (booking ? 'התור' : 'ההזמנה') + '.'));
+    if (booking && sh.health && !cat.demo && (!sh.health.items.length || lines.some(function (l) { return sh.health.items.indexOf(l.id) > -1; }))) s.body.appendChild(el('p', 'quiet', 'העסק מבקש הצהרת בריאות קצרה לפני הטיפול. אם אין לך אחת בתוקף אצלו, הטופס ייפתח אחרי הקביעה.'));
     s.body.appendChild(err); s.body.appendChild(go);
     drawLines(); slots(); ready();
   }
@@ -508,6 +523,13 @@ window.ONEshop = function (one) {
         c.appendChild(no);
         }
       }
+      // the business asks for a health declaration: only whether one is needed comes back, never the answers
+      if (d.health === 'need') {
+        c.appendChild(el('p', 'need', 'העסק מבקש הצהרת בריאות קצרה לפני התור.'));
+        c.appendChild(button('go wide', 'למלא הצהרת בריאות', function () {
+          healthForm(d.health_q, function (b) { return call(Object.assign({ action: 'declare', code: code }, b)); }, function () { call({ action: 'here', code: code }).then(draw); });
+        }));
+      } else if (d.health === 'done') c.appendChild(el('p', 'quiet', 'יש אצל העסק הצהרת בריאות בתוקף.'));
       if (d.can_again) { // somebody who booked by phone never saw this box; it is theirs to tick
         var tick = el('label', 'tick'), box = el('input'), says = el('span', '', 'להזכיר לי כשיגיע הזמן לתור הבא (הודעה מהעסק בוואטסאפ, אפשר לבטל בכל רגע)');
         box.type = 'checkbox'; box.checked = d.again_ok === true; says.id = 'here-again'; box.setAttribute('aria-labelledby', 'here-again');
@@ -536,7 +558,7 @@ window.ONEshop = function (one) {
     call({ action: 'mine', refs: refs }).then(function (d) {
       var cut = Date.now() - 2 * 864e5, list = d.orders.filter(function (o) { return Date.parse(o.starts_at || o.created_at) > cut && o.status !== 'cancelled'; }).sort(function (a, b) { return a.id - b.id; });
       // the seat too (another person at the same hour changes only that), and the policy closing while the page is open
-      var now = JSON.stringify(list.map(function (o) { return [o.id, o.status, o.reply, o.starts_at, o.seat, o.lock_at, isLocked(o.lock_at), o.deposit_said_at, o.deposit_at, o.pay]; }));
+      var now = JSON.stringify(list.map(function (o) { return [o.id, o.status, o.reply, o.starts_at, o.seat, o.lock_at, isLocked(o.lock_at), o.deposit_said_at, o.deposit_at, o.pay, o.health]; }));
       if (now === seen) return;
       var grew = seen !== ''; seen = now;
       document.querySelectorAll('.order').forEach(function (n) { n.remove(); });
@@ -560,6 +582,11 @@ window.ONEshop = function (one) {
             }
           }
         }
+        if (o.health === 'need') {
+          c.appendChild(el('p', 'need', 'העסק מבקש הצהרת בריאות קצרה לפני התור.'));
+          acts.appendChild(button('tx', 'למלא הצהרת בריאות', function () { healthForm(o.health_q, function (b) { return call(Object.assign({ action: 'declare', ref: o.ref }, b)); }, status, o.name); }));
+        } else if (o.health === 'done' && Date.parse(o.starts_at) > Date.now()) c.appendChild(el('p', 'quiet', 'יש אצל העסק הצהרת בריאות בתוקף.'));
+        if (o.gift_id && (o.status === 'new' || o.status === 'confirmed')) c.appendChild(el('p', 'quiet', 'עם שובר מתנה: העסק רואה אותו יחד עם התור.'));
         if (o.kind === 'booking' && (o.status === 'new' || o.status === 'confirmed')) {
           var z = function (i) { return new Date(i).toISOString().replace(/[-:]|\.\d{3}/g, ''); }, a = el('a', 'tx', 'להוסיף ליומן');
           a.href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(o.business + ': ' + o.lines.map(function (l) { return l.name; }).join(' + ')) + '&dates=' + z(o.starts_at) + '/' + z(o.ends_at) + (cat.shop.address ? '&location=' + encodeURIComponent(cat.shop.address) : '');
@@ -605,15 +632,142 @@ window.ONEshop = function (one) {
     one.log.appendChild(c); one.down();
   }
 
+  /* ── a health declaration: the business's own questions. The answers go to the business only, and never come back here. ── */
+  function declareFor(ref, name) {
+    if (!cat.shop.health) return;
+    healthForm(cat.shop.health.q, function (b) { return call(Object.assign({ action: 'declare', ref: ref }, b)); }, status, name);
+  }
+  function healthForm(q, send, done, name) {
+    var s = sheet('הצהרת בריאות'), ans = q.map(function () { return { yes: null, more: '' }; }), st = { more: '', name: name || get(WK, {}).name || '', agree: false }, err = el('p', 'oops'), go;
+    err.hidden = true; err.setAttribute('role', 'alert');
+    function ready() { go.disabled = ans.some(function (a) { return a.yes === null; }) || st.name.trim().length < 2 || !st.agree; }
+    var why1 = el('p', 'quiet', 'העסק מבקש לפני הטיפול. התשובות נשמרות רק אצל העסק, לא מוצגות כאן שוב, ונמחקות אחרי שנתיים. ');
+    var pl = el('a', '', 'מה נשמר'); pl.href = '/privacy/'; pl.target = '_blank'; pl.rel = 'noopener'; why1.appendChild(pl);
+    s.body.appendChild(why1);
+    q.forEach(function (text, i) {
+      var box = el('div', 'hq'), more = field('פרטים (לא חובה)', '', { rows: 2, maxlength: 200 }, function (v) { ans[i].more = v; });
+      more.hidden = true;
+      box.appendChild(el('h3', '', text));
+      box.appendChild(chips(['לא', 'כן'], function () { return false; }, function (c) { ans[i].yes = c === 1; more.hidden = c !== 1; ready(); }));
+      box.appendChild(more); s.body.appendChild(box);
+    });
+    s.body.appendChild(field('עוד משהו שחשוב שהעסק ידע (לא חובה)', '', { rows: 2, maxlength: 500 }, function (v) { st.more = v; }));
+    s.body.appendChild(field('שם מלא, בתור חתימה', st.name, { autocomplete: 'name', maxlength: 60 }, function (v) { st.name = v; ready(); }));
+    var tick = el('label', 'tick'), box = el('input'), says = el('span', '', 'הפרטים נכונים, ואעדכן את העסק אם משהו ישתנה');
+    box.type = 'checkbox'; says.id = 'health-ok'; box.setAttribute('aria-labelledby', 'health-ok');
+    box.onchange = function () { st.agree = box.checked; ready(); };
+    tick.appendChild(box); tick.appendChild(says); s.body.appendChild(tick);
+    go = button('go wide', 'לשלוח לעסק', function () {
+      go.disabled = true; err.hidden = true; go.textContent = 'שולח…';
+      send({ answers: ans.map(function (a) { return { yes: a.yes === true, more: a.yes ? a.more : '' }; }), more: st.more, name: st.name, agree: st.agree }).then(function () {
+        s.d.close(); done();
+      }).catch(function (e) { err.textContent = why(e); err.hidden = false; go.textContent = 'לנסות שוב'; ready(); });
+    });
+    s.body.appendChild(err); s.body.appendChild(go); ready();
+  }
+
+  /* ── gift vouchers: asked for here and paid to the business through its own link; good once the business turns it on ── */
+  function dmy(d) { var p = d.split('-'); return Number(p[2]) + '.' + Number(p[1]) + '.' + p[0]; }
+  function giftWhat(g) { return g.what ? g.what + (g.amount ? ' (' + money(g.amount) + ')' : '') : g.amount ? money(g.amount) : ''; }
+  function giftUrl(code) { return location.origin + '/r/?' + slug + '&gift=' + code; }
+  function copy(text, b) {
+    var said = function () { var t = b.textContent; b.textContent = 'הועתק'; setTimeout(function () { b.textContent = t; }, 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(said, function () { prompt('להעתיק:', text); });
+    else prompt('להעתיק:', text);
+  }
+  function giftSheet() {
+    var me = get(WK, {}), g = cat.shop.gifts, s = sheet('שובר מתנה'), err = el('p', 'oops'), go;
+    var st = { amount: g.amounts[0] || null, item: 0, to: '', from: '', greeting: '', name: me.name || '', phone: me.phone || '' };
+    err.hidden = true; err.setAttribute('role', 'alert');
+    var priced = mode === 'service' ? cat.items.filter(function (x) { return x.state === 'on' && x.price !== null && !x.cap; }).slice(0, 12) : [];
+    var opts = g.amounts.map(function (a) { return { amount: a, item: 0, label: money(a) }; }).concat(priced.map(function (x) { return { amount: null, item: x.id, label: x.name + ', ' + money(x.price) }; }));
+    if (!opts.length) { s.body.appendChild(el('p', 'quiet', 'העסק עוד לא בחר סכומים לשוברים. אפשר לכתוב לעסק כאן בשיחה.')); return; }
+    if (!st.amount) { st.item = opts[0].item; st.amount = opts[0].amount; }
+    function ready() { go.disabled = st.name.trim().length < 2 || st.phone.replace(/\D/g, '').length < 9; }
+    s.body.appendChild(el('h3', '', 'על מה'));
+    s.body.appendChild(chips(opts.map(function (o) { return o.label; }), function (i) { return opts[i].item === st.item && opts[i].amount === st.amount; }, function (i) { st.item = opts[i].item; st.amount = opts[i].amount; }));
+    s.body.appendChild(field('למי', '', { maxlength: 60 }, function (v) { st.to = v; }));
+    s.body.appendChild(field('ממי', '', { maxlength: 60 }, function (v) { st.from = v; }));
+    s.body.appendChild(field('ברכה (לא חובה)', '', { rows: 2, maxlength: 300 }, function (v) { st.greeting = v; }));
+    s.body.appendChild(el('h3', '', 'הפרטים שלך, בשביל העסק'));
+    s.body.appendChild(field('שם', st.name, { autocomplete: 'name', maxlength: 60 }, function (v) { st.name = v; ready(); }));
+    s.body.appendChild(field('טלפון', st.phone, { type: 'tel', autocomplete: 'tel', inputmode: 'tel', dir: 'ltr', maxlength: 20 }, function (v) { st.phone = v; ready(); }));
+    s.body.appendChild(el('p', 'quiet', (g.pay ? 'אחרי השליחה יופיע כאן הקישור של העסק לתשלום. ' : 'העסק ייצור איתך קשר לגבי התשלום. ') + 'השובר נפתח אחרי שהעסק רואה שהתשלום הגיע, ואז יופיע כאן קישור לשלוח במתנה. בתוקף 5 שנים. ONE לא רואה את התשלום.'));
+    go = button('go wide', 'לבקש שובר', function () {
+      go.disabled = true; err.hidden = true; go.textContent = 'שולח…';
+      set(WK, { name: st.name, phone: st.phone, address: me.address });
+      call({ action: 'giftask', amount: st.item ? undefined : st.amount, item: st.item || undefined, to: st.to, from: st.from, greeting: st.greeting, name: st.name, phone: st.phone }).then(function (d) {
+        set(GK, [{ ref: d.ref, slug: slug }].concat(get(GK, [])).slice(0, 20));
+        s.d.close(); one.show('chat'); gifts(); one.down();
+      }).catch(function (e) { err.textContent = why(e); err.hidden = false; go.textContent = 'לנסות שוב'; ready(); });
+    });
+    s.body.appendChild(err); s.body.appendChild(go); ready();
+  }
+  /** The vouchers asked for from this browser: waiting for payment, good (with the link to send), or what became of them. */
+  var gseen = '';
+  function gifts() {
+    var refs = get(GK, []).filter(function (x) { return x.slug === slug; }).map(function (x) { return x.ref; });
+    if (!refs.length) return;
+    call({ action: 'mygifts', refs: refs }).then(function (d) {
+      var cut = Date.now() - 30 * 864e5, list = d.gifts.filter(function (g) { return g.state === 'asked' || g.state === 'active' || Date.parse(g.created_at) > cut; }).sort(function (a, b) { return a.id - b.id; });
+      var now = JSON.stringify(list.map(function (g) { return [g.id, g.state, g.paid_said_at, g.code]; }));
+      if (now === gseen) return;
+      gseen = now;
+      document.querySelectorAll('.giftc').forEach(function (n) { n.remove(); });
+      list.forEach(function (g) {
+        var c = el('div', 'deal giftc'), acts = el('div', 'acts');
+        c.appendChild(el('p', 'st', { asked: g.paid_said_at ? 'מחכה שהעסק יראה את התשלום' : 'מחכה לתשלום', active: 'השובר פעיל', used: 'השובר נוצל', expired: 'התוקף עבר', 'void': 'העסק לא הפעיל את השובר' }[g.state]));
+        c.appendChild(el('strong', '', 'שובר מתנה: ' + giftWhat(g) + (g.to ? ', ל' + g.to : '')));
+        if (g.state === 'asked') {
+          if (g.pay) {
+            var pay = el('a', 'tx', 'לשלם לעסק'); pay.href = g.pay; pay.target = '_blank'; pay.rel = 'noopener'; acts.appendChild(pay);
+            var said = button('tx', 'שילמתי', function () { said.disabled = true; call({ action: 'giftpaid', ref: g.ref }).then(gifts).catch(function (e) { said.textContent = why(e); }); });
+            acts.appendChild(said);
+          } else if (!g.paid_said_at) c.appendChild(el('p', 'quiet', 'העסק ייצור איתך קשר לגבי התשלום.'));
+          if (g.paid_said_at) c.appendChild(el('p', 'quiet', 'סימנת ששילמת. השובר ייפתח כשהעסק יראה את התשלום.'));
+        }
+        if (g.state === 'active' && g.code) {
+          c.appendChild(el('p', 'quiet', 'בתוקף עד ' + dmy(g.until) + '. אפשר לשלוח את הקישור במתנה:'));
+          var w = el('a', 'tx', 'לשלוח בוואטסאפ'); w.href = 'https://wa.me/?text=' + encodeURIComponent('שובר מתנה' + (g.to ? ' ל' + g.to : '') + (g.from ? ', מ' + g.from : '') + ': ' + giftUrl(g.code)); w.target = '_blank'; w.rel = 'noopener'; acts.appendChild(w);
+          var cp = button('tx', 'להעתיק קישור', function () { copy(giftUrl(g.code), cp); }); acts.appendChild(cp);
+        }
+        if (g.state === 'void') c.appendChild(el('p', 'quiet', 'אם כבר שילמת, כדאי לכתוב לעסק.'));
+        c.appendChild(acts); one.log.appendChild(c);
+      });
+      if (list.length) one.down();
+    }).catch(function () { /* next round */ });
+  }
+  /** A voucher somebody got: what it is for, from whom, until when; and booking with it. Never who bought it. */
+  function giftView(code) {
+    var c = el('div', 'deal');
+    call({ action: 'gift', code: code }).then(function (d) {
+      c.appendChild(el('p', '', 'שובר מתנה ב' + d.business));
+      c.appendChild(el('strong', '', giftWhat(d) + (d.to ? ', ל' + d.to : '') + (d.from ? ', מ' + d.from : '')));
+      if (d.greeting) c.appendChild(el('p', '', '״' + d.greeting + '״'));
+      if (d.state === 'active') {
+        c.appendChild(el('p', 'quiet', ['בתוקף עד ' + dmy(d.until), d.address].filter(Boolean).join(' · ')));
+        c.appendChild(button('go wide', mode === 'service' ? 'לקבוע תור עם השובר' : 'להזמין עם השובר', function () {
+          GIFT = code;
+          var ids = (d.items || []).filter(function (id) { var it = item(Number(id)); return it && it.state === 'on'; });
+          if (ids.length) want({ items: ids.map(function (id) { return { id: Number(id), qty: 1, picks: [] }; }), day: null, time: null });
+          else one.show('cat');
+        }));
+        c.appendChild(el('p', 'quiet', 'העסק יראה את השובר עם ' + (mode === 'service' ? 'התור' : 'ההזמנה') + ' ויסמן אותו כמנוצל בביקור.'));
+      } else c.appendChild(el('p', 'quiet', d.state === 'used' ? 'השובר הזה כבר נוצל.' : d.state === 'expired' ? 'התוקף של השובר עבר ב-' + dmy(d.until) + '. אפשר לכתוב לעסק.' : 'השובר לא פעיל.'));
+      one.log.appendChild(c); one.down();
+    }).catch(function () { c.appendChild(el('p', 'quiet', 'הקישור הזה לא פותח שובר. אולי הוא הועתק חלקית.')); one.log.appendChild(c); one.down(); });
+  }
+
   call({ action: 'catalog' }).then(function (d) {
     if (!d.mode || !d.items.length) return;
     cat = d; mode = d.mode; food = one.category() === 'food';
     cart = get(CK, []).filter(function (l) { var it = item(l.id); return it && it.state === 'on' && !it.cap && Array.isArray(l.picks) && l.picks.length === it.options.length && l.picks.every(function (p, i) { return p.every(function (c) { return it.options[i].choices[c]; }); }); });
     one.tabs(mode === 'service' ? 'שירותים ומחירים' : food ? 'תפריט' : 'מוצרים');
-    draw(); bar(); status();
-    setInterval(function () { if (!document.hidden) status(); }, 15000);
+    draw(); bar(); status(); gifts();
+    setInterval(function () { if (!document.hidden) { status(); gifts(); } }, 15000);
     var q = new URLSearchParams(location.search);
-    if (q.has('here')) coming(q.get('here'));
+    if (q.has('gift')) giftView(q.get('gift'));
+    else if (q.has('here')) coming(q.get('here'));
     else if (q.has('class')) { // a link to one session, from the business
       var sid = Number(q.get('class')) || 0;
       sessionsOf(0).then(function (list) {
