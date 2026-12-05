@@ -187,10 +187,10 @@ window.ONEshop = function (one) {
   }
 
   /* ── a full day ── */
-  function waitFor(lines, date) {
+  function waitFor(lines, date, seat) {
     var me = get(WK, {}), s = sheet('להודיע לי אם מתפנה'), st = { date: date || today, name: me.name || '', phone: me.phone || '' }, err = el('p', 'oops'), go; err.hidden = true; err.setAttribute('role', 'alert');
     function ready() { go.disabled = !cat.demo && (st.name.trim().length < 2 || st.phone.replace(/\D/g, '').length < 9); }
-    s.body.appendChild(el('p', 'quiet', 'אם מישהו יבטל, העסק יכתוב לך בוואטסאפ עם קישור. מי שנכנס ראשון תופס את השעה.'));
+    s.body.appendChild(el('p', 'quiet', 'אם מתפנה שעה ' + (seat && staffOf(seat) ? 'אצל ' + staffOf(seat) + ' ' : '') + 'שמתאימה לך, העסק יכול לכתוב לך בוואטסאפ עם קישור. מי שנכנס ראשון תופס את השעה.'));
     var list = []; for (var i = 0; i < 7; i++) list.push(plus(today, i));
     if (list.indexOf(st.date) < 0) list.push(st.date);
     var dd = chips(list.map(dayName), function (i) { return list[i] === st.date; }, function (i) { st.date = list[i]; }); dd.classList.add('strip'); s.body.appendChild(dd);
@@ -201,7 +201,7 @@ window.ONEshop = function (one) {
     }
     go = button('go wide', 'להיכנס לרשימה', function () {
       go.disabled = true; err.hidden = true;
-      call({ action: 'wait', lines: lines, date: st.date, name: st.name, phone: st.phone }).then(function (d) {
+      call({ action: 'wait', lines: lines, date: st.date, seat: seat || undefined, name: st.name, phone: st.phone }).then(function (d) {
         if (!cat.demo) set(WK, { name: st.name, phone: st.phone, address: me.address });
         s.d.close(); one.show('chat');
         var c = el('div', 'deal'); c.appendChild(el('p', 'yes', dayName(st.date) + ': נכנסת לרשימת ההמתנה.')); c.appendChild(el('p', 'quiet', 'הפרטים נמחקים אחרי שהיום עובר.'));
@@ -219,7 +219,7 @@ window.ONEshop = function (one) {
   }
   function checkout(o) {
     var lines = o.lines, me = get(WK, {}), booking = minutes(lines) > 0, sh = cat.shop;
-    var st = { date: o.day || null, time: o.time || null, how: sh.pickup ? 'pickup' : 'delivery', asap: !booking && cat.open && !o.time, seat: 0, name: me.name || '', phone: me.phone || '', address: me.address || '', note: '', again: false };
+    var st = { date: o.day || null, time: o.time || null, how: sh.pickup ? 'pickup' : 'delivery', asap: !booking && cat.open && !o.time, seat: Number(o.seat) || 0, name: me.name || '', phone: me.phone || '', address: me.address || '', note: '', again: false };
     var s = sheet(booking ? 'לקבוע תור' : 'ההזמנה שלך'), list = el('div', 'ls'), whoBox = el('div'), timeBox = el('div'), sumEl = el('p', 'sum'), err = el('p', 'oops'), go; err.hidden = true; err.setAttribute('role', 'alert');
     function ready() {
       var t = sum(lines), fee = !booking && st.how === 'delivery' ? sh.fee : 0, low = fee !== undefined && !booking && st.how === 'delivery' && t.s < sh.min;
@@ -250,7 +250,7 @@ window.ONEshop = function (one) {
       if (can.length > 1) { var pick = [{ seat: 0, name: 'לא משנה' }].concat(can); whoBox.appendChild(el('h3', '', 'אצל מי')); whoBox.appendChild(chips(pick.map(function (x) { return x.name; }), function (i) { return pick[i].seat === st.seat; }, function (i) { st.seat = pick[i].seat; st.time = null; slots(); })); }
       else if (can.length === 1 && (cat.staff || []).length > 1) whoBox.appendChild(el('p', 'quiet', 'אצל ' + can[0].name));
       timeBox.replaceChildren(el('p', 'quiet', 'בודק שעות פנויות…'));
-      call({ action: 'slots', lines: lines, seat: st.seat || undefined }).then(function (d) { if (d.nobody) { timeBox.replaceChildren(el('p', 'quiet', 'אף אחד בצוות לא נותן את כל השירותים האלה באותו תור. אפשר לקבוע כל אחד בנפרד, או לכתוב לעסק כאן בשיחה.')); ready(); return; } timePicker(timeBox, d.days, st, ready); if (booking) timeBox.appendChild(button('tx', 'אין שעה שמתאימה? להודיע לי אם מתפנה', function () { s.d.close(); waitFor(lines, st.date); })); ready(); }).catch(function (e) { timeBox.replaceChildren(el('p', 'oops', why(e))); });
+      call({ action: 'slots', lines: lines, seat: st.seat || undefined }).then(function (d) { if (d.nobody) { timeBox.replaceChildren(el('p', 'quiet', 'אף אחד בצוות לא נותן את כל השירותים האלה באותו תור. אפשר לקבוע כל אחד בנפרד, או לכתוב לעסק כאן בשיחה.')); ready(); return; } timePicker(timeBox, d.days, st, ready); if (booking) timeBox.appendChild(button('tx', 'אין שעה שמתאימה? להודיע לי אם מתפנה', function () { s.d.close(); waitFor(lines, st.date, st.seat); })); ready(); }).catch(function (e) { timeBox.replaceChildren(el('p', 'oops', why(e))); });
     }
     go = button('go wide', booking ? (sh.auto ? 'לקבוע את התור' : 'לשלוח בקשה לתור') : 'לשלוח את ההזמנה', function () {
       go.disabled = true; err.hidden = true; go.textContent = 'שולח…';
@@ -291,6 +291,8 @@ window.ONEshop = function (one) {
     s.body.appendChild(sumEl);
     s.body.appendChild(el('p', 'quiet', 'התשלום הוא מול העסק. כאן לא משלמים ולא מכניסים כרטיס.' + (booking && sh.auto ? '' : ' הבקשה תקפה אחרי שהעסק מאשר.')));
     if (booking && sh.cutoff) s.body.appendChild(el('p', 'quiet', policy(sh.cutoff)));
+    // the business's own deposit, paid through its own link after booking; nothing is paid here
+    if (booking && sh.deposit && !cat.demo) s.body.appendChild(el('p', 'quiet', 'העסק מבקש מקדמה של ' + money(sh.deposit) + '. ' + (sh.auto ? 'אחרי הקביעה' : 'אחרי שהעסק יאשר') + ' יופיע כאן הקישור של העסק לתשלום. ONE לא רואה את התשלום ולא מחזירה כסף.'));
     s.body.appendChild(err); s.body.appendChild(go);
     drawLines(); slots(); ready();
   }
@@ -344,21 +346,21 @@ window.ONEshop = function (one) {
     if (lines.length > 1) c.appendChild(el('p', 'sum', 'ביחד: ' + total(lines) + (minutes(lines) ? ', ' + minutes(lines) + ' דק׳' : '')));
     var box = el('div'), st = { day: w.day, time: w.time };
     c.appendChild(box);
-    var open = function (time, day) { checkout({ lines: lines, day: day || st.day, time: time || st.time }); };
+    var open = function (time, day) { checkout({ lines: lines, day: day || st.day, time: time || st.time, seat: w.seat }); };
     if (minutes(lines) && lines.every(whole)) {
       box.appendChild(el('p', 'quiet', 'בודק שעות פנויות…'));
-      call({ action: 'slots', lines: lines, day: st.day || undefined, time: st.time || undefined }).then(function (d) {
+      call({ action: 'slots', lines: lines, day: st.day || undefined, time: st.time || undefined, seat: Number(w.seat) || undefined }).then(function (d) {
         if (d.miss) { misses = misses.concat(d.miss).slice(-5); set(MK, misses); }
         if (d.others && d.others.length) c.appendChild(partners(d));
         box.replaceChildren();
-        if (!d.days.length) { box.appendChild(el('p', 'quiet', 'אין כרגע שעות פנויות.')); box.appendChild(button('tx', 'להודיע לי אם מתפנה', function () { waitFor(lines, st.day); })); return; }
+        if (!d.days.length) { box.appendChild(el('p', 'quiet', 'אין כרגע שעות פנויות.')); box.appendChild(button('tx', 'להודיע לי אם מתפנה', function () { waitFor(lines, st.day, Number(w.seat) || 0); })); return; }
         var day = d.days.find(function (x) { return x.date === st.day; }), first = day || d.days[0], hit = day && st.time && day.slots.indexOf(st.time) > -1;
         box.appendChild(el('p', hit ? 'yes' : '', hit ? dayName(first.date) + ' ב-' + st.time + ' פנוי' : st.day && !day ? dayName(st.day) + ' אין מקום. הכי קרוב: ' + dayName(first.date) : st.time ? dayName(first.date) + ' ב-' + st.time + (d.why === 'closed' ? ' סגור' : ' לא פנוי') + '. הכי קרוב:' : dayName(first.date) + ':'));
         var some = (hit ? [st.time] : []).concat(near(first.slots, st.time).filter(function (x) { return x !== st.time; }).slice(0, hit ? 3 : 5)).sort();
         box.appendChild(chips(some, function (i) { return hit && some[i] === st.time; }, function (i) { open(some[i], first.date); }));
         if (hit) box.appendChild(button('go wide', 'לקחת את ' + st.time, function () { open(st.time, first.date); }));
-        box.appendChild(button('tx', 'לכל השעות', function () { checkout({ lines: lines, day: first.date }); }));
-        if (st.day && !hit) box.appendChild(button('tx', 'להודיע לי אם מתפנה ' + on(st.day), function () { waitFor(lines, st.day); }));
+        box.appendChild(button('tx', 'לכל השעות', function () { checkout({ lines: lines, day: first.date, seat: w.seat }); }));
+        if (st.day && !hit) box.appendChild(button('tx', 'להודיע לי אם מתפנה ' + on(st.day), function () { waitFor(lines, st.day, Number(w.seat) || 0); }));
         one.down();
       }).catch(function (e) { box.replaceChildren(el('p', 'oops', why(e))); });
     } else box.appendChild(button('go wide', lines.every(whole) ? 'להמשיך להזמנה, ' + total(lines) : 'להשלים בחירה ולהזמין', function () { if (mode === 'shop') { cart = cart.concat(lines); save(); checkout({ lines: cart }); } else open(); c.remove(); }));
@@ -454,7 +456,7 @@ window.ONEshop = function (one) {
     call({ action: 'mine', refs: refs }).then(function (d) {
       var cut = Date.now() - 2 * 864e5, list = d.orders.filter(function (o) { return Date.parse(o.starts_at || o.created_at) > cut && o.status !== 'cancelled'; }).sort(function (a, b) { return a.id - b.id; });
       // the seat too (another person at the same hour changes only that), and the policy closing while the page is open
-      var now = JSON.stringify(list.map(function (o) { return [o.id, o.status, o.reply, o.starts_at, o.seat, o.lock_at, isLocked(o.lock_at)]; }));
+      var now = JSON.stringify(list.map(function (o) { return [o.id, o.status, o.reply, o.starts_at, o.seat, o.lock_at, isLocked(o.lock_at), o.deposit_said_at, o.deposit_at, o.pay]; }));
       if (now === seen) return;
       var grew = seen !== ''; seen = now;
       document.querySelectorAll('.order').forEach(function (n) { n.remove(); });
@@ -465,6 +467,19 @@ window.ONEshop = function (one) {
         c.appendChild(el('p', 'quiet', [o.starts_at ? whenOf(o.starts_at) : o.kind === 'order' ? 'כמה שיותר מהר' : '', o.kind === 'booking' && staffOf(o.seat) ? 'אצל ' + staffOf(o.seat) : '', o.kind === 'order' ? (o.how === 'delivery' ? 'משלוח' : 'איסוף') : '', money(o.total) + (o.open_total ? ' ועוד בתיאום' : '')].filter(Boolean).join(' · ')));
         if (o.reply) c.appendChild(el('p', '', o.business + ': ' + o.reply));
         var acts = el('div', 'acts');
+        // a deposit: paid through the business's own link; only the business can say it arrived
+        if (o.deposit > 0 && (o.status === 'new' || o.status === 'confirmed')) {
+          if (o.deposit_at) c.appendChild(el('p', 'yes', 'העסק סימן שהמקדמה (' + money(o.deposit) + ') התקבלה.'));
+          else if (o.deposit_said_at) c.appendChild(el('p', 'quiet', 'סימנת ששילמת מקדמה של ' + money(o.deposit) + '. העסק יסמן כשיראה אותה.'));
+          else {
+            c.appendChild(el('p', '', 'העסק מבקש מקדמה של ' + money(o.deposit) + (o.status === 'new' ? '. הקישור לתשלום יופיע כאן אחרי שהעסק יאשר את התור.' : o.pay ? '.' : '. אפשר לשאול את העסק איך לשלם.')));
+            if (o.pay && o.status === 'confirmed') {
+              var pay = el('a', 'tx', 'לשלם מקדמה (' + money(o.deposit) + ')'); pay.href = o.pay; pay.target = '_blank'; pay.rel = 'noopener'; acts.appendChild(pay);
+              var said = button('tx', 'שילמתי', function () { said.disabled = true; call({ action: 'paid', ref: o.ref }).then(status).catch(function (e) { said.textContent = why(e); }); });
+              acts.appendChild(said);
+            }
+          }
+        }
         if (o.kind === 'booking' && (o.status === 'new' || o.status === 'confirmed')) {
           var z = function (i) { return new Date(i).toISOString().replace(/[-:]|\.\d{3}/g, ''); }, a = el('a', 'tx', 'להוסיף ליומן');
           a.href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(o.business + ': ' + o.lines.map(function (l) { return l.name; }).join(' + ')) + '&dates=' + z(o.starts_at) + '/' + z(o.ends_at) + (cat.shop.address ? '&location=' + encodeURIComponent(cat.shop.address) : '');
@@ -519,7 +534,7 @@ window.ONEshop = function (one) {
     setInterval(function () { if (!document.hidden) status(); }, 15000);
     var q = new URLSearchParams(location.search);
     if (q.has('here')) coming(q.get('here'));
-    else if (q.has('go')) want({ items: q.get('go').split(',').filter(Boolean).map(function (x) { return { id: Number(x), qty: 1, picks: [] }; }), day: q.get('day'), time: q.get('time') });
+    else if (q.has('go')) want({ items: q.get('go').split(',').filter(Boolean).map(function (x) { return { id: Number(x), qty: 1, picks: [] }; }), day: q.get('day'), time: q.get('time'), seat: Number(q.get('seat')) || 0 });
     else if (q.has('cat')) one.show('cat');
   }).catch(function () { /* the conversation works without it */ });
 

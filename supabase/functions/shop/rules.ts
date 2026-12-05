@@ -22,6 +22,9 @@ export interface Shop {
   review: string
   /** hours before a confirmed appointment after which the customer can't cancel or move it alone; 0 = until it starts */
   cutoff: number
+  /** a deposit (agorot) paid through the business's own payment link `pay`; ONE never sees the payment. 0 or no link = none */
+  deposit: number
+  pay: string
   /** named people, each on a chair of their own; empty = `seats` chairs with no names */
   staff: Staff[]
 }
@@ -57,7 +60,7 @@ export function cleanItem(v: Record<string, unknown>, kind: Item['kind']): Omit<
   }
 }
 
-export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', cutoff: 0, staff: [] }
+export const SHOP: Shop = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', cutoff: 0, deposit: 0, pay: '', staff: [] }
 function cleanHours(v: unknown): Shop['hours'] {
   const hours: Shop['hours'] = {}
   const given = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
@@ -93,9 +96,14 @@ export function cleanShop(v: Record<string, unknown>): Shop {
     auto: v.auto === true, delivery, pickup: v.pickup !== false || !delivery,
     fee: int(v.fee, 0, 1000_00, 0), min: int(v.min, 0, 10_000_00, 0), area: clip(v.area, 120), address: clip(v.address, 120),
     cutoff: int(v.cutoff, 0, 72, 0),
-    review: /^https:\/\/[^\s<>"']{4,300}$/.test(clip(v.review, 300)) ? clip(v.review, 300) : '',
+    review: link(v.review),
+    deposit: int(v.deposit, 0, 1000_00, 0), pay: link(v.pay),
   }
 }
+/** The owner's own https link (a review page, a payment page); anything else is dropped. */
+const link = (v: unknown) => (/^https:\/\/[^\s<>"']{4,300}$/.test(clip(v, 300)) ? clip(v, 300) : '')
+/** The deposit a new appointment asks for: only with an amount and a link to pay it. */
+export const depositOf = (shop: Shop) => (shop.deposit > 0 && shop.pay ? shop.deposit : 0)
 
 /* ── the business's cancellation policy ── */
 
@@ -248,6 +256,81 @@ export function days(shop: Shop, length: number, busy: Busy[], now: Date, max = 
 export function openNow(shop: Shop, now: Date): boolean {
   const w = wall(now)
   return (shop.hours[w.dow] ?? []).some(([a, b]) => w.min >= mins(a) && w.min < mins(b))
+}
+
+/* ── somebody waits for a full day ── */
+
+export interface Wait { id: number; ids: string; minutes: number; date: string; seat: number; had: string }
+/** The chairs a waiting customer can have: their person if that person is still on the team and does it all, else anybody who does. */
+export function waitWho(shop: Shop, w: Pick<Wait, 'ids' | 'seat'>): Chair[] {
+  const ids = w.ids.split(',').map(Number).filter((x) => x > 0)
+  const mine = w.seat && seatsOf(shop).includes(w.seat) ? chairs(shop, ids, w.seat) : []
+  return mine.length ? mine : chairs(shop, ids)
+}
+/**
+ * Times on the day they wait for that fit them (their services, their person) and were not free when they
+ * joined: only an hour that opened since then is news. `had` is the list of times free at that moment.
+ */
+export function opened(shop: Shop, w: Wait, busy: Busy[], now: Date): string[] {
+  const had = new Set(w.had.split(',').filter(Boolean))
+  return slotsOn(w.date, shop, w.minutes, busy, now, waitWho(shop, w)).filter((t) => !had.has(t))
+}
+
+/* ── the week, for the owner ── */
+
+/** Sunday to Saturday around a date. */
+export function weekOf(date: string): [string, string] {
+  const from = addDays(date, -new Date(`${date}T12:00:00Z`).getUTCDay())
+  return [from, addDays(from, 6)]
+}
+/** Minutes inside opening hours, between two instants, that nothing holds (summed over every person or chair). */
+export function freeMinutes(shop: Shop, busy: Busy[], from: Date, to: Date): number {
+  let total = 0
+  for (let d = wall(from).date; d <= wall(to).date; d = addDays(d, 1)) {
+    const dow = new Date(`${d}T12:00:00Z`).getUTCDay()
+    for (const c of chairs(shop)) {
+      for (const [a, b] of c.hours[dow] ?? []) {
+        const s = Math.max(instant(d, mins(a))?.getTime() ?? NaN, from.getTime())
+        const e = Math.min(instant(d, mins(b))?.getTime() ?? NaN, to.getTime())
+        if (!(e > s)) continue
+        const cuts = busy.filter((x) => x.seat === c.seat).map((x) => [Math.max(s, Date.parse(x.starts_at)), Math.min(e, Date.parse(x.ends_at))])
+          .filter(([p, q]) => q > p).sort((x, y) => x[0] - y[0])
+        let taken = 0
+        let end = s
+        for (const [p, q] of cuts) {
+          if (q <= end) continue
+          taken += q - Math.max(p, end)
+          end = q
+        }
+        total += e - s - taken
+      }
+    }
+  }
+  return Math.round(total / 60_000)
+}
+export interface Done { phone: string | null; kind: string; total: number; open_total: boolean; starts_at: string | null; created_at: string; status: string }
+/**
+ * Last week (Sunday to Saturday) in what took place, and this week in what is booked and how much room is left.
+ * Took place = marked done, or a confirmed appointment that started (unmarked counts, as everywhere).
+ * `fresh`: phones that came last week and had nothing that took place in the year before it.
+ */
+export function weekly(rows: Done[], year: { phone: string; starts_at: string; status: string }[], shop: Shop, busy: Busy[], now: Date) {
+  const [from, to] = weekOf(wall(now).date)
+  const [lastFrom, lastTo] = [addDays(from, -7), addDays(from, -1)]
+  const when = (r: Done) => Date.parse(r.starts_at ?? r.created_at)
+  const dayOf = (r: Done) => wall(new Date(when(r))).date
+  const tookPlace = (r: Done) => when(r) <= now.getTime() && (r.status === 'done' || (r.kind === 'booking' && r.status === 'confirmed'))
+  const last = rows.filter((r) => dayOf(r) >= lastFrom && dayOf(r) <= lastTo)
+  const came = last.filter(tookPlace)
+  const start = instant(lastFrom, 0)!.getTime()
+  const fresh = new Set(came.filter((r) => r.phone && !year.some((y) => y.phone === r.phone && Date.parse(y.starts_at) < start && ['confirmed', 'done'].includes(y.status))).map((r) => r.phone))
+  const ahead = rows.filter((r) => r.kind === 'booking' && when(r) > now.getTime() && dayOf(r) <= to && ['new', 'confirmed'].includes(r.status))
+  const end = instant(addDays(to, 1), 0)!
+  const sum = (l: Done[]) => l.reduce((n, r) => n + r.total, 0)
+  return {
+    last: { from: lastFrom, to: lastTo, n: came.length, sum: sum(came), open: came.some((r) => r.open_total), noshow: last.filter((r) => r.status === 'noshow').length, fresh: fresh.size },
+    now: { from, to, n: ahead.length, sum: sum(ahead), open: ahead.some((r) => r.open_total), free: chairs(shop).some((c) => Object.keys(c.hours).length) ? freeMinutes(shop, busy, now, end) : null },
+  }
 }
 
 /* ── an hour somebody asked for and didn't get ── */

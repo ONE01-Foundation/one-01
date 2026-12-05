@@ -13,6 +13,7 @@ export interface ShopRules {
   /** the owner's own link for writing a review (Google); '' = none */ review?: string;
   /** hours before a confirmed appointment after which customers can't cancel or move it alone; 0 = until it starts */ cutoff?: number;
   /** named people, each on a chair of their own; empty = `seats` chairs with no names */ staff?: ShopStaff[];
+  /** a deposit (agorot) for a new appointment, paid through the business's own link `pay`; ONE never sees the payment. 0 or no link = none */ deposit?: number; pay?: string;
 }
 /** One person on the team. `not`: services they don't do (a new service is everybody's). `hours` null = the business hours. */
 export interface ShopStaff { seat: number; name: string; not: number[]; hours: Record<string, [string, string][]> | null }
@@ -29,6 +30,7 @@ export interface ShopOrder {
   cancelled_by?: 'customer' | 'business' | null;
   /** where it was before its last move */ moved_from?: string | null;
   /** when the customer moved it (an owner's move leaves this empty) */ moved_at?: string | null;
+  /** the deposit asked (agorot), when the customer said they paid it, and when the owner saw it arrive */ deposit?: number; deposit_said_at?: string | null; deposit_at?: string | null;
 }
 /** What `book` answers: without a time the free times of that day; with one, what was booked and what wasn't. */
 export interface ShopBooked { times?: string[]; minutes?: number; made?: { id: number; starts_at: string; seat: number; here: string }[]; skipped?: { date: string; why: 'taken' | 'time' }[]; series?: string | null }
@@ -45,6 +47,11 @@ export interface ShopBoard {
   /** open punch cards, with what they used counted from the calendar */ cards?: ShopCard[];
   /** a calendar link for each person on the team, with only their appointments */ cals?: { seat: number; name: string; url: string }[];
   /** the owner's own notes, by phone, for the people on the board */ notes?: Record<string, string>;
+  /** last week (what took place) and this one (what is booked, and the free minutes left; null = no hours or a shop) */ weekly?: ShopWeekly;
+}
+export interface ShopWeekly {
+  last: { from: string; to: string; n: number; sum: number; open: boolean; noshow: number; fresh: number };
+  now: { from: string; to: string; n: number; sum: number; open: boolean; free: number | null };
 }
 /**
  * A punch card sold at the business (paid there, not through ONE). `used` counts visits that took place
@@ -59,6 +66,7 @@ export interface ShopAsk { id: number; name: string; phone: string; what: string
 export interface ShopCustomer {
   phone: string; name: string; visits: number; spent: number; noshow: number; cancelled: number; last: string | null; next: string | null; again: boolean; since: string;
   history: { id: number; kind: 'booking' | 'order'; what: string; at: string; status: ShopOrder['status']; total: number }[];
+  /** brought from the business's old system, nothing here yet */ imported?: boolean;
 }
 export interface ShopPassed { id: number; name: string; phone: string; what: string; starts_at: string; total: number }
 export interface ShopShows { n: number; missed: number; missed_sum: number; reminded: { n: number; missed: number }; not: { n: number; missed: number } }
@@ -68,7 +76,13 @@ export interface ShopPartner { id: number; other: number; slug: string; name: st
 /** Hours people asked for in the last 30 days and didn't get. No people in it. */
 export interface ShopMissed { n: number; sum: number; sent: number; groups: { dow: number; part: 'day' | 'am' | 'noon' | 'pm'; kind: 'full' | 'closed'; n: number; sum: number }[] }
 /** Somebody who wants to hear if a full day opens up. */
-export interface ShopWait { id: number; what: string; ids: string; minutes: number; date: string; name: string; phone: string; created_at: string }
+export interface ShopWait {
+  id: number; what: string; ids: string; minutes: number; date: string; name: string; phone: string; created_at: string;
+  /** the person they asked for (0 = anybody) */ seat?: number;
+  /** times on that day that fit them and opened after they joined */ free?: string[];
+}
+/** Somebody brought from the business's old system: a name and a phone, no visits here yet. */
+export interface ShopContact { phone: string; name: string; created_at: string }
 
 export const shop = <T>(body: Record<string, unknown>) => call<T>('shop', body);
 export const money = (a: number) => `${(a / 100).toFixed(a % 100 === 0 ? 0 : 2)} ₪`;
@@ -133,4 +147,4 @@ export const STARTERS: Record<ShopMode, { label: string; items: [string, string,
 };
 
 /** The rules a new business starts with: the owner approves each request, and customers collect. No opening hours are assumed. */
-export const SHOP_RULES: ShopRules = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', cutoff: 0, staff: [] };
+export const SHOP_RULES: ShopRules = { hours: {}, step: 15, notice: 60, ahead: 21, seats: 1, auto: false, pickup: true, delivery: false, fee: 0, min: 0, area: '', address: '', review: '', cutoff: 0, deposit: 0, pay: '', staff: [] };

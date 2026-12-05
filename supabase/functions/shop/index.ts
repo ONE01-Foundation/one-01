@@ -1,8 +1,12 @@
 // shop — what a business sells, its calendar, and the requests customers send.
-//   public:  catalog · slots · place · mine · cancel · times · move · wait · leave · here (the link in a reminder: "I'll come", another time, or cancel)
-//   owner:   board · customers · setup · item · items · drop · parse · decide · reminded · invited · review · book · unbook · shift · block · unblock · unwait · partner · partnered · card · punch · uncard · note   (slug + management key)
+//   public:  catalog · slots · place · mine · cancel · times · move · wait · leave · here (the link in a reminder: "I'll come", another time, or cancel) · paid
+//   owner:   board · customers · setup · item · items · drop · parse · decide · reminded · invited · review · book · unbook · shift · block · unblock · unwait · partner · partnered · card · punch · uncard · note · import · deposit   (slug + management key)
 // The business may set a cancellation policy (`cutoff` hours): after that a customer can't cancel or move a confirmed
 // appointment alone. A note is the owner's own line about a customer, never shown to them. `block` with `until` = a vacation.
+// A deposit is paid through the business's own payment link: the customer says they paid (`paid`), the owner marks
+// that it arrived (`deposit`). ONE never sees the payment. `import` keeps the names and phones of the business's
+// customers from its old system (and its notes); nobody is messaged. The waitlist offers only hours that opened
+// after somebody joined it, for their services and their person.
 // A punch card is sold by hand and paid at the business; what it used is counted from the calendar (rules.ts `punches`).
 // A team: every person sits on a chair of their own (`seat`), with their own hours and the services they don't do.
 // A customer picks a person or "anybody"; moving keeps the same person. Each person can have a calendar link of their own.
@@ -18,8 +22,8 @@
 // the AI or from what the browser sends. No card details, no online payment.
 import { createClient } from 'npm:@supabase/supabase-js@2.93.1'
 import {
-  addDays, type Busy, type Card, chairs, cleanItem, cleanShop, closest, covers, customers, type Dealt, days, due, freeAt, freeSeats, history, ics, instant, invites, type Item, lockAt, locked, missed, missing, money, openNow, PARSE_PROMPT,
-  parsedItems, passed, priceLines, type Priced, punches, seatsOf, type Served, type Shop, shows, slotsOn, spanDays, staffName, toAsk, total, twin, type Visit, wall, week,
+  addDays, type Busy, type Card, chairs, cleanItem, cleanShop, closest, covers, customers, type Dealt, days, depositOf, type Done, due, freeAt, freeSeats, history, ics, instant, invites, type Item, lockAt, locked, missed, missing, money, opened, openNow,
+  PARSE_PROMPT, parsedItems, passed, priceLines, type Priced, punches, seatsOf, type Served, type Shop, shows, slotsOn, spanDays, staffName, toAsk, total, twin, type Visit, type Wait, waitWho, wall, week, weekly, weekOf,
 } from './rules.ts'
 
 const CORS = {
@@ -97,7 +101,7 @@ const busyOf = async (p: P, from: Date, to: Date): Promise<(Busy & { id: number 
       .lt('starts_at', to.toISOString()).gt('ends_at', from.toISOString()).limit(2000),
   )
 const span = (date: string): [Date, Date] => [new Date(Date.parse(`${date}T00:00:00Z`) - DAY * 1000), new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY * 1000)]
-const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at, reminded_at, by_owner, series, cancelled_by, moved_from, moved_at'
+const ORDER = 'id, kind, lines, total, open_total, starts_at, ends_at, seat, how, address, name, phone, note, reply, status, created_at, via, coming_at, reminded_at, by_owner, series, cancelled_by, moved_from, moved_at, deposit, deposit_said_at, deposit_at'
 
 /* ───────── another time for the same appointment ───────── */
 
@@ -244,7 +248,7 @@ async function place(b: Body, ip: string) {
     const busy = await busyOf(p, ...span(date))
     if (!slotsOn(date, p.shop, length, busy, at, who).includes(time)) throw new Fail('taken', 409)
     const end = new Date(start.getTime() + length * 60_000)
-    Object.assign(row, { starts_at: start.toISOString(), ends_at: end.toISOString(), status: p.shop.auto ? 'confirmed' : 'new' })
+    Object.assign(row, { starts_at: start.toISOString(), ends_at: end.toISOString(), status: p.shop.auto ? 'confirmed' : 'new', deposit: demo ? 0 : depositOf(p.shop) })
     for (const seat of freeAt(who, busy, date, time, length)) {
       const { data, error } = await db.from('rep_orders').insert({ ...row, seat }).select(ORDER).single()
       if (!error) {
@@ -360,7 +364,8 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const { hours, pickup, delivery, fee, min, area, address, auto, cutoff } = p.shop
       // the names the owner wrote, and what each one doesn't do; their hours show up as free times
       const staff = p.mode === 'service' ? p.shop.staff.map((s) => ({ seat: s.seat, name: s.name, not: s.not })) : []
-      return { mode: p.mode, demo: p.status === 'demo', open: openNow(p.shop, new Date()), shop: { hours, pickup, delivery, fee, min, area, address, auto, cutoff }, staff, items: (await itemsOf(p.id)).filter((x) => x.state !== 'off') }
+      // a deposit is asked only with the business's own link to pay it; the link itself is shown after booking
+      return { mode: p.mode, demo: p.status === 'demo', open: openNow(p.shop, new Date()), shop: { hours, pickup, delivery, fee, min, area, address, auto, cutoff, deposit: p.mode === 'service' ? depositOf(p.shop) : 0 }, staff, items: (await itemsOf(p.id)).filter((x) => x.state !== 'off') }
     }
     case 'slots': {
       await limit(`slots:${ip}`, 60, 60)
@@ -401,8 +406,23 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const hashes = await Promise.all(refs.map(sha))
       const rows = await must(db.from('rep_orders').select(`${ORDER}, ref_hash, rep_profiles!inner(slug, name, phone, status, shop)`).in('ref_hash', hashes))
       // lock_at: from when only the business can change it (its cancellation policy)
-      // deno-lint-ignore no-explicit-any
-      return { orders: rows.map(({ ref_hash, rep_profiles, ...o }: any) => ({ ...o, ref: refs[hashes.indexOf(ref_hash)], slug: rep_profiles.slug, business: rep_profiles.name, business_phone: rep_profiles.status === 'live' ? rep_profiles.phone : null, lock_at: lockAt(cleanShop(rep_profiles.shop ?? {}), o) })) }
+      return {
+        // deno-lint-ignore no-explicit-any
+        orders: rows.map(({ ref_hash, rep_profiles, ...o }: any) => {
+          const shop = cleanShop(rep_profiles.shop ?? {})
+          return {
+            ...o, ref: refs[hashes.indexOf(ref_hash)], slug: rep_profiles.slug, business: rep_profiles.name, business_phone: rep_profiles.status === 'live' ? rep_profiles.phone : null, lock_at: lockAt(shop, o),
+            pay: o.deposit > 0 && !o.deposit_at && ['new', 'confirmed'].includes(o.status) ? shop.pay || null : null, // the business's own payment page
+          }
+        }),
+      }
+    }
+    case 'paid': { // the customer says they paid the deposit through the business's link; only the business can say it arrived
+      await limit(`mine:${ip}`, 60, 40)
+      const done = await must(db.from('rep_orders').update({ deposit_said_at: now() }).eq('ref_hash', await sha(clip(b.ref, 80))).gt('deposit', 0).is('deposit_said_at', null)
+        .in('status', ['new', 'confirmed']).select('deposit_said_at'))
+      if (done.length === 0) throw new Fail('late', 409)
+      return { ok: true, deposit_said_at: done[0].deposit_said_at }
     }
     case 'cancel': {
       await limit(`mine:${ip}`, 60, 40)
@@ -437,15 +457,21 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const date = clip(b.date, 10)
       const today = wall(new Date()).date
       if (minutes < 5 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || date < today || date > addDays(today, p.shop.ahead)) throw new Fail('time')
+      // the person they asked for, if any: then only that person's hours are news to them
+      const seat = Number(b.seat) || 0
+      if (seat && chairs(p.shop, lines.map((l) => l.id), seat).length === 0) throw new Fail('staff')
       if (p.status === 'demo') return { ok: true, demo: true } // nobody's details are kept in a demo
       const name = clip(b.name, 60)
       const phone = phoneOf(b.phone)
       if (!name) throw new Fail('name')
       if (!phone) throw new Fail('phone')
+      const ids = lines.map((l) => l.id).join(',').slice(0, 200).replace(/,$/, '')
+      // what was free when they joined: an hour that was already there and they didn't take is not news
+      const had = slotsOn(date, p.shop, Math.min(1200, minutes), await busyOf(p, ...span(date)), new Date(), waitWho(p.shop, { ids, seat })).slice(0, 200).join(',') // ≤ 1199 chars
       const ref = hex(crypto.getRandomValues(new Uint8Array(20)))
       await must(db.from('rep_waits').upsert({
-        profile_id: p.id, ref_hash: await sha(ref), what: lines.map((l) => l.name).join(' + ').slice(0, 300), ids: lines.map((l) => l.id).join(',').slice(0, 200).replace(/,$/, ''),
-        minutes: Math.min(1200, minutes), date, name, phone, created_at: now(),
+        profile_id: p.id, ref_hash: await sha(ref), what: lines.map((l) => l.name).join(' + ').slice(0, 300), ids,
+        minutes: Math.min(1200, minutes), date, name, phone, seat, had, created_at: now(),
       }, { onConflict: 'profile_id,date,phone' }))
       return { ok: true, ref }
     }
@@ -505,9 +531,13 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const p = await owned(b, ip)
       const since = new Date(Date.now() - DAY * 1000).toISOString()
       const week_ago = new Date(Date.now() - 8 * DAY * 1000).toISOString()
-      const [items, waits, seven, gone, pairs, next, recent, visits, served, asked, cards] = await Promise.all([
+      // last week and this one, Sunday to Saturday
+      const [thisFrom, thisTo] = weekOf(wall(new Date()).date)
+      const weekStart = instant(addDays(thisFrom, -7), 0)!
+      const weekEnd = instant(addDays(thisTo, 1), 0)!
+      const [items, waits, seven, gone, pairs, next, recent, visits, served, asked, cards, weekRows] = await Promise.all([
         itemsOf(p.id),
-        must(db.from('rep_waits').select('id, what, ids, minutes, date, name, phone, created_at').eq('profile_id', p.id).gte('date', wall(new Date()).date).order('date').order('id').limit(200)),
+        must(db.from('rep_waits').select('id, what, ids, minutes, date, name, phone, seat, had, created_at').eq('profile_id', p.id).gte('date', wall(new Date()).date).order('date').order('id').limit(200)),
         must(db.from('rep_orders').select('total, created_at').eq('profile_id', p.id).neq('kind', 'block').eq('by_owner', false).in('status', ['new', 'confirmed', 'done']).gte('created_at', new Date(Date.now() - 7 * DAY * 1000).toISOString()).limit(1000)),
         must(db.from('rep_misses').select('kind, date, time, price, status').eq('profile_id', p.id).neq('status', 'won').gte('created_at', new Date(Date.now() - 30 * DAY * 1000).toISOString()).limit(1000)),
         must(db.from('rep_partners').select('id, from_id, to_id, status, a:rep_profiles!rep_partners_from_id_fkey(slug, name), b:rep_profiles!rep_partners_to_id_fkey(slug, name)').or(pairOf(p.id)).order('id').limit(40)),
@@ -521,8 +551,23 @@ async function route(b: Body, ip: string): Promise<unknown> {
           .in('status', ['confirmed', 'done']).or(`starts_at.gte.${week_ago},and(starts_at.is.null,created_at.gte.${week_ago})`).limit(1000)) as Promise<Served[]>,
         must(db.from('rep_orders').select('phone, review_at, review_sent').eq('profile_id', p.id).not('review_at', 'is', null).order('review_at', { ascending: false }).limit(5000)) as Promise<{ phone: string; review_at: string; review_sent: boolean }[]>,
         openCards(p),
+        must(db.from('rep_orders').select('phone, kind, total, open_total, starts_at, created_at, status').eq('profile_id', p.id).in('kind', ['booking', 'order'])
+          .or(`and(starts_at.gte.${weekStart.toISOString()},starts_at.lt.${weekEnd.toISOString()}),and(starts_at.is.null,created_at.gte.${weekStart.toISOString()},created_at.lt.${weekEnd.toISOString()})`).limit(3000)) as Promise<Done[]>,
       ])
       const at = new Date()
+      // what is held from now to the end of this week and on the days people wait for: one read for both
+      const lastWait = (waits as Wait[]).reduce((d, w) => (w.date > d ? w.date : d), '')
+      const busyTo = new Date(Math.max(weekEnd.getTime(), lastWait ? Date.parse(`${lastWait}T00:00:00Z`) + 2 * DAY * 1000 : 0))
+      const held = p.mode === 'service' ? await busyOf(p, at, busyTo) : []
+      // an hour that opened for somebody waiting: their services, their person, and not there when they joined
+      const waiting = (waits as (Wait & Body)[]).map((w) => ({ ...w, free: p.mode === 'service' ? opened(p.shop, w, held, at).slice(0, 6) : [] }))
+      // who came before last week (for "new customers"): appointments, or for a shop its orders
+      type Before = { phone: string; starts_at: string; status: string }
+      const before: Before[] = p.mode === 'service' ? visits as Before[] : (await must(db.from('rep_orders').select('phone, starts_at, created_at, status').eq('profile_id', p.id).eq('kind', 'order').not('phone', 'is', null)
+        .in('status', ['confirmed', 'done']).gte('created_at', new Date(Date.now() - 365 * DAY * 1000).toISOString()).lt('created_at', weekStart.toISOString()).limit(5000)))
+        .map((r: { phone: string; starts_at: string | null; created_at: string; status: string }) => ({ phone: r.phone, starts_at: r.starts_at ?? r.created_at, status: r.status }))
+      const report = weekly(weekRows, before, p.shop, held, at)
+      if (p.mode !== 'service') report.now.free = null // a shop's room isn't counted in hours
       const asking = [...new Set((recent as { status: string; phone: string | null }[]).filter((o) => o.status === 'new' && o.phone).map((o) => o.phone as string))]
       const seen = Object.fromEntries(Object.entries(history(visits, asking, at)).filter(([, h]) => h.visits + h.noshow > 0))
       const live = new Set((items as { id: number; state: string }[]).filter((x) => x.state !== 'off').map((x) => x.id))
@@ -545,7 +590,7 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const notes = phones.length ? await must(db.from('rep_notes').select('phone, note').eq('profile_id', p.id).in('phone', phones.slice(0, 400))) as { phone: string; note: string }[] : []
       return {
         notes: Object.fromEntries(notes.map((n) => [n.phone, n.note])),
-        mode: p.mode, shop: p.shop, items, next, recent, waits, partners, missed: missed(gone), week: week(seven, p.shop),
+        mode: p.mode, shop: p.shop, items, next, recent, waits: waiting, weekly: report, partners, missed: missed(gone), week: week(seven, p.shop),
         passed: passed(visits, at), shows: shows(visits, at), seen, due: again, invites: invites(visits, at),
         reviews: { ask: toAsk(served, new Set(asked.map((r) => r.phone)), at), sent: asked.filter((r) => r.review_sent && Date.parse(r.review_at) > at.getTime() - 30 * DAY * 1000).length },
         cards: cards.map((c) => ({ ...c, ...punches(c, visits, at) })),
@@ -561,8 +606,41 @@ async function route(b: Body, ip: string): Promise<unknown> {
       const cards = await must(db.from('rep_cards').select(CARD).eq('profile_id', p.id).or(`closed_at.is.null,created_at.gte.${new Date(Date.now() - 365 * DAY * 1000).toISOString()}`)
         .order('created_at', { ascending: false }).limit(2000)) as Card[]
       const notes = await must(db.from('rep_notes').select('phone, note').eq('profile_id', p.id).limit(5000)) as { phone: string; note: string }[]
+      // names and phones brought from the business's old system (no visits here yet)
+      const contacts = await must(db.from('rep_contacts').select('phone, name, created_at').eq('profile_id', p.id).order('created_at', { ascending: false }).limit(5000))
       const at = new Date()
-      return { customers: customers(rows, at), cards: cards.map((c) => ({ ...c, ...punches(c, rows, at) })), notes: Object.fromEntries(notes.map((n) => [n.phone, n.note])) }
+      return { customers: customers(rows, at), cards: cards.map((c) => ({ ...c, ...punches(c, rows, at) })), notes: Object.fromEntries(notes.map((n) => [n.phone, n.note])), contacts }
+    }
+    case 'import': { // the business's customers from its old system: a name and a phone each, maybe a note. Nobody is messaged.
+      const p = await owned(b, ip)
+      await limit(`import:${p.id}`, DAY, 30)
+      const given = (Array.isArray(b.contacts) ? b.contacts : []).slice(0, 300) as Body[]
+      const seen = new Set<string>()
+      const rows: { profile_id: number; phone: string; name: string }[] = []
+      const notes: { profile_id: number; phone: string; note: string; updated_at: string }[] = []
+      let bad = 0
+      for (const c of given) {
+        const phone = phoneOf(c?.phone)
+        const name = clip(c?.name, 60)
+        if (!phone || !name) { bad++; continue }
+        if (seen.has(phone)) continue
+        seen.add(phone)
+        rows.push({ profile_id: p.id, phone, name })
+        const note = clip(c?.note, 300)
+        if (note) notes.push({ profile_id: p.id, phone, note, updated_at: now() })
+      }
+      const have: number = (await db.from('rep_contacts').select('phone', { count: 'exact', head: true }).eq('profile_id', p.id)).count ?? 0
+      if (have + rows.length > 5000) throw new Fail('contacts_full')
+      // a phone already in the list keeps its name; a note already written keeps its words
+      const added = rows.length ? await must(db.from('rep_contacts').upsert(rows, { onConflict: 'profile_id,phone', ignoreDuplicates: true }).select('phone')) : []
+      const noted = notes.length ? await must(db.from('rep_notes').upsert(notes, { onConflict: 'profile_id,phone', ignoreDuplicates: true }).select('phone')) : []
+      return { added: added.length, known: rows.length - added.length, bad, notes: noted.length }
+    }
+    case 'deposit': { // the owner saw the deposit arrive (or takes that back)
+      const p = await owned(b, ip)
+      const done = await must(db.from('rep_orders').update({ deposit_at: b.got === false ? null : now() }).eq('id', Number(b.id) || 0).eq('profile_id', p.id).gt('deposit', 0).select('id, deposit_at'))
+      if (done.length === 0) throw new Fail('late', 409)
+      return { ok: true, deposit_at: done[0].deposit_at }
     }
     case 'note': { // the owner's own line about a customer ("prefers light color"). The customer never sees it; empty removes it.
       const p = await owned(b, ip)

@@ -186,13 +186,17 @@ function Rules({ mode, rules, items, me, run, busy, err }: { mode: ShopMode; rul
   const [team, setTeam] = useState<Person[]>((rules.staff ?? []).map((s) => toPerson(s, rules)));
   const [fee, setFee] = useState(String(rules.fee / 100));
   const [min, setMin] = useState(String(rules.min / 100));
+  const [deposit, setDeposit] = useState(rules.deposit ? String(rules.deposit / 100) : '');
   const set = (x: Partial<ShopRules>) => setR({ ...r, ...x });
   const parsed = hours.map(readHours);
   const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
   const badLink = !!r.review && !/^https:\/\/[^\s<>"']{4,300}$/.test(r.review);
+  const badPay = !!r.pay && !/^https:\/\/[^\s<>"']{4,300}$/.test(r.pay);
+  const depositAg = (agorot(deposit) ?? 0) > 100000 ? undefined : agorot(deposit); // undefined = not a sum (or over 1,000 ₪)
+  const noPay = !!depositAg && !r.pay; // a deposit nobody can pay
   const badTeam = team.some((t) => !t.name.trim() || (t.own && t.hours.some((h) => readHours(h) === null)));
   const staff = team.map((t) => ({ seat: t.seat, name: t.name.trim(), not: t.not, hours: t.own ? Object.fromEntries(t.hours.map((h, i) => [i, readHours(h) ?? []])) : null }));
-  const save = (m: ShopMode | null = mode) => run(() => shop({ action: 'setup', slug: me.slug, key: me.key, mode: m, shop: { ...r, staff, fee: agorot(fee) ?? 0, min: agorot(min) ?? 0, hours: Object.fromEntries(parsed.map((w, i) => [i, w ?? []])) } }));
+  const save = (m: ShopMode | null = mode) => run(() => shop({ action: 'setup', slug: me.slug, key: me.key, mode: m, shop: { ...r, staff, fee: agorot(fee) ?? 0, min: agorot(min) ?? 0, deposit: mode === 'service' ? depositAg ?? 0 : 0, pay: r.pay ?? '', hours: Object.fromEntries(parsed.map((w, i) => [i, w ?? []])) } }));
   return (
     <View style={{ gap: 12 }}>
       <Panel style={{ gap: 10 }}>
@@ -233,12 +237,22 @@ function Rules({ mode, rules, items, me, run, busy, err }: { mode: ShopMode; rul
           <Field label="עד כמה שעות לפני התור לקוחות יכולים לבטל או להזיז בעצמם" value={String(r.cutoff ?? 0)} onChangeText={(v) => set({ cutoff: Math.min(72, num(v)) })} keyboardType="number-pad"
             hint={(r.cutoff ?? 0) > 0 ? `הלקוחות רואים את זה כשהם קובעים. פחות מ-${r.cutoff} שעות לפני תור שאישרת, הם מתבקשים לכתוב לך. בקשה שעוד לא אישרת אפשר תמיד לבטל.` : '0 = עד התור עצמו. עד 72 שעות.'} />
         )}
+        {mode === 'service' && (
+          <>
+            <Field label="מקדמה לתור בשקלים (לא חובה)" value={deposit} onChangeText={setDeposit} keyboardType="decimal-pad" placeholder="0"
+              hint={depositAg === undefined ? 'צריך סכום עד 1,000 ₪, לדוגמה 50.' : depositAg ? 'מי שקובע תור רואה את הסכום ואת הקישור לתשלום, ויכול לסמן ששילם. את סימון ״התקבלה״ עושים רק אחרי שבדקת באפליקציה של התשלום.' : 'בלי סכום, לא מבקשים מקדמה.'} />
+            {(!!depositAg || !!r.pay) && (
+              <Field label="קישור לתשלום המקדמה (ביט, פייבוקס או אחר)" value={r.pay ?? ''} onChangeText={(pay) => set({ pay: pay.trim() })} maxLength={300} autoCapitalize="none" keyboardType="url" placeholder="https://…" style={{ textAlign: 'left', writingDirection: 'ltr' }}
+                hint={badPay ? 'צריך קישור מלא שמתחיל ב-https://' : noPay ? 'בלי קישור לא מבקשים מקדמה.' : 'הקישור שלך עצמו. ONE לא רואה את התשלום ולא מחזירה כסף: החזר, אם יש, לפי המדיניות שלך.'} />
+            )}
+          </>
+        )}
         <Small>התשלום הוא מול העסק. ONE לא גובה ולא שומרת כרטיסים.</Small>
       </Panel>
       {mode === 'service' && <Team team={team} setTeam={setTeam} rules={r} items={items} />}
       {/* the error shows here, next to the button: the form is long */}
       <Oops text={err} />
-      <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || badLink || badTeam || parsed.some((x) => x === null) || agorot(fee) === undefined || agorot(min) === undefined} onPress={() => { void save(); }} />
+      <Action label={busy ? 'שומר…' : 'לשמור'} disabled={busy || badLink || badPay || depositAg === undefined || badTeam || parsed.some((x) => x === null) || agorot(fee) === undefined || agorot(min) === undefined} onPress={() => { void save(); }} />
       <Action kind="text" label="לכבות הזמנות ותורים ולהשאיר רק שיחה" disabled={busy} onPress={() => { void save(null); }} style={{ alignSelf: 'flex-start' }} />
     </View>
   );

@@ -165,3 +165,36 @@ ok('calendar file: escaped, folded, real line ends', cal.includes('DTSTART:20261
   ok('policy: a request not answered yet, an order, or no policy never lock', !m.locked(pol, b('new', 1), at) && m.lockAt(pol, { ...b('confirmed', 1), kind: 'order' }) === null && m.lockAt(m.cleanShop({}), b('confirmed', 1)) === null);
   ok('vacation: whole days, both ends, at most 31', m.spanDays('2026-12-24', '2026-12-26')?.join() === '2026-12-24,2026-12-25,2026-12-26' && m.spanDays('2026-12-24', '2026-12-24')?.length === 1 && m.spanDays('2026-12-26', '2026-12-24') === null && m.spanDays('2026-12-01', '2027-01-15') === null && m.spanDays('2026-02-30', '2026-03-02') === null && m.spanDays('2026-12-31', '2027-01-02')?.length === 3);
 }
+
+{ // batch 6: the waitlist per person, the week, the deposit
+  const m = r;
+  const now = new Date('2026-12-03T07:10:00Z'); // Thursday 09:10 in Israel
+  const team = m.cleanShop({ hours: { 4: [['09:00', '18:00']] }, step: 30, notice: 0, staff: [{ seat: 1, name: 'Yossi', not: [], hours: { 4: [['14:00', '18:00']] } }, { seat: 2, name: 'Dana', not: [] }] });
+  const dana = [{ starts_at: '2026-12-03T08:00:00Z', ends_at: '2026-12-03T10:00:00Z', seat: 2 }]; // Dana 10:00-12:00
+  const had = m.slotsOn('2026-12-03', team, 60, dana, now, m.waitWho(team, { ids: '', seat: 2 })).join();
+  const w = { id: 1, ids: '', minutes: 60, date: '2026-12-03', seat: 2, had };
+  ok('wait: nothing opened, nothing to offer', m.opened(team, w, dana, now).length === 0);
+  ok('wait: only the hours that opened since they joined', m.opened(team, w, [], now).join() === '09:30,10:00,10:30,11:00,11:30', m.opened(team, w, [], now));
+  ok('wait: their person only; somebody who left the team = anybody', m.waitWho(team, { ids: '', seat: 2 }).map((c: any) => c.seat).join() === '2' && m.waitWho(team, { ids: '', seat: 7 }).length === 2 && m.waitWho(team, { ids: '', seat: 0 }).length === 2);
+  ok('week: Sunday to Saturday', m.weekOf('2026-12-03').join() === '2026-11-29,2026-12-05' && m.weekOf('2026-11-29').join() === '2026-11-29,2026-12-05' && m.weekOf('2026-12-05').join() === '2026-11-29,2026-12-05');
+  const plain = m.cleanShop({ hours: { 4: [['09:00', '18:00']] }, seats: 1 });
+  const held = [{ starts_at: '2026-12-03T08:00:00Z', ends_at: '2026-12-03T09:00:00Z', seat: 1 }, { starts_at: '2026-12-03T08:30:00Z', ends_at: '2026-12-03T09:30:00Z', seat: 1 }];
+  ok('free minutes: from now to the end, overlaps counted once', m.freeMinutes(plain, held, now, new Date('2026-12-06T00:00:00Z')) === 530 - 90, m.freeMinutes(plain, held, now, new Date('2026-12-06T00:00:00Z')));
+  const row = (o: object) => ({ phone: '972501111111', kind: 'booking', total: 0, open_total: false, starts_at: null, created_at: '2026-11-01T00:00:00Z', status: 'confirmed', ...o });
+  const rows = [
+    row({ phone: '972500000001', total: 10000, status: 'done', starts_at: '2026-11-24T08:00:00Z' }),
+    row({ phone: '972500000002', total: 5000, starts_at: '2026-11-25T08:00:00Z' }),
+    row({ phone: '972500000003', total: 9000, status: 'noshow', starts_at: '2026-11-26T08:00:00Z' }),
+    row({ phone: '972500000004', total: 9000, status: 'cancelled', starts_at: '2026-11-26T09:00:00Z' }),
+    row({ phone: '972500000005', kind: 'order', total: 3000, open_total: true, status: 'done', created_at: '2026-11-23T10:00:00Z' }),
+    row({ phone: '972500000006', total: 7000, starts_at: '2026-12-04T08:00:00Z' }),
+    row({ phone: '972500000007', total: 7000, status: 'new', starts_at: '2026-12-06T08:00:00Z' }),
+    row({ phone: '972500000008', total: 4000, starts_at: '2026-12-03T06:00:00Z' }), // this week, already over: not "ahead"
+  ];
+  const year = [{ phone: '972500000001', starts_at: '2026-10-01T08:00:00Z', status: 'done' }, { phone: '972500000002', starts_at: '2026-10-01T08:00:00Z', status: 'cancelled' }];
+  const wk = m.weekly(rows, year, plain, held, now);
+  ok('week: last week = what took place, its sum, the no-shows and who was new', wk.last.from === '2026-11-22' && wk.last.to === '2026-11-28' && wk.last.n === 3 && wk.last.sum === 18000 && wk.last.open && wk.last.noshow === 1 && wk.last.fresh === 2, wk.last);
+  ok('week: this week = booked from now to Saturday, and the room left', wk.now.n === 1 && wk.now.sum === 7000 && !wk.now.open && wk.now.free === 440, wk.now);
+  ok('week: no hours written = the room is not counted', m.weekly([], [], m.cleanShop({}), [], now).now.free === null);
+  ok('deposit: only with an amount and an https link', m.depositOf(m.cleanShop({ deposit: 5000, pay: 'https://pay.example.com/x' })) === 5000 && m.depositOf(m.cleanShop({ deposit: 5000 })) === 0 && m.depositOf(m.cleanShop({ deposit: 5000, pay: 'http://pay.example.com/x' })) === 0 && m.depositOf(m.cleanShop({ pay: 'https://pay.example.com/x' })) === 0 && m.cleanShop({ deposit: 10 ** 9 }).deposit === 100000 && m.cleanShop({ pay: 'javascript:alert(1)' }).pay === '');
+}
